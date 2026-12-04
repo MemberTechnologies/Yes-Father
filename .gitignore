@@ -44,6 +44,14 @@ tmp/
 .tmp/
 *.tmp
 
+# --- npm lockfiles -----------------------------------------------------------
+# Deliberately not committed: shared hosts (cPanel/LiteSpeed) regenerate the
+# lockfile for their own platform and npm version on every `npm install`, which
+# then blocks the next "Update from Remote" pull. Dependencies are pinned by the
+# major ranges in package.json instead.
+package-lock.json
+npm-shrinkwrap.json
+
 # --- OS / editor noise -----------------------------------------------------
 .DS_Store
 Thumbs.db

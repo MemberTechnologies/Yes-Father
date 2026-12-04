@@ -88,6 +88,31 @@ Passenger. After deploying, `https://<domain>/healthz` must return `{"database":
 `.htaccess` in the project root disables directory listings and blocks direct download of source,
 config, docs and logs when the folder is web-reachable.
 
+### Updating the deployment (`git pull` / cPanel "Update from Remote")
+
+```bash
+cd ~/yes-father          # the application root
+git pull origin main     # or cPanel → Git™ Version Control → Manage → Update from Remote
+npm install              # only when package.json changed
+# then Restart the app in cPanel → Setup Node.js App
+```
+
+`package-lock.json` is intentionally **git-ignored**: the hosting account regenerates it for its own
+platform/npm version, and a tracked copy makes pulls fail with *"The following untracked working tree
+files would be overwritten by merge"*.
+
+If a pull ever stops with that message, Git found a server-side file that the incoming commit also
+contains. Remove **only the files it lists**, then pull again:
+
+```bash
+git status --short            # shows what is in the way
+mv <listed-file> <listed-file>.bak
+git pull origin main
+```
+
+On cPanel without a terminal: **File Manager → application root → rename/delete the listed file →
+Git Version Control → Update from Remote.**
+
 ## Database schema & seeding
 
 Every boot runs a non-destructive bootstrap, so the app self-heals after a row is deleted or the
@@ -153,6 +178,8 @@ Per-task write-ups live in the project root as `RESULT-YYYY-MM-DD-<topic>.md`:
 - `RESULT-2026-12-04-seeding-registration-ui-overhaul.md` — self-healing schema/seed bootstrap,
   no-verification registration with optional VIN, compact/branded public UI, background images,
   compression and caching.
+- `RESULT-2026-12-04-git-pull-package-lock-conflict.md` — why cPanel "Update from Remote" aborted on
+  `package-lock.json`, and how the lockfile is now handled for shared hosting.
 
 ## License
 
