@@ -36,6 +36,7 @@ database/backups/
 # --- Logs, caches, build output and temp files -----------------------------
 logs/
 *.log
+stderr.log*
 .cache/
 coverage/
 dist/

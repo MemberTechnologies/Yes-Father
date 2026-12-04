@@ -36,6 +36,10 @@ const { GoogleGenerativeAI } = require('@google/generative-ai');
 
 const NODE_ENV = process.env.NODE_ENV || 'development';
 const PORT = parseInt(process.env.PORT, 10) || 3000;
+/* Bind address. 0.0.0.0 keeps the app reachable from a reverse proxy (nginx,
+   Passenger, LiteSpeed) and from outside the machine, which is what a hosted
+   deployment needs. Set HOST=127.0.0.1 if you only want proxy-local access. */
+const HOST = process.env.HOST || '0.0.0.0';
 const APP_URL = process.env.APP_URL || 'http://localhost:3000';
 const APP_NAME = process.env.APP_NAME || 'Yes Father — Governor Hyacinth Alia 2027–2031';
 const SESSION_SECRET = process.env.SESSION_SECRET;
@@ -53,6 +57,77 @@ const ASSISTANT_UPLOAD_DIR = path.join(UPLOAD_ROOT, 'assistant');
 
 [UPLOAD_ROOT, MEDIA_UPLOAD_DIR, SCORECARD_UPLOAD_DIR, AVATAR_UPLOAD_DIR, ASSISTANT_UPLOAD_DIR].forEach((d) => {
   if (!fs.existsSync(d)) fs.mkdirSync(d, { recursive: true });
+});
+
+/* ---------------------------------------------------------------------------
+   0b. DURABLE FILE LOGGING — stderr.log
+   Every console.error/warn/log is mirrored (with an ISO timestamp and level)
+   to stderr.log in the project root, together with uncaught exceptions,
+   unhandled rejections, HTTP listen failures and shutdown events. This means a
+   failed boot or crash is always diagnosable, even when the app is started by
+   a process manager, hosting panel or cron job with no visible console.
+   The file is rotated to stderr.log.1 once it exceeds STDERR_LOG_MAX_MB (5 MB).
+   stderr.log is git-ignored (see *.log in .gitignore) — it is runtime data.
+   ------------------------------------------------------------------------- */
+
+const STDERR_LOG_FILE = path.join(__dirname, 'stderr.log');
+const STDERR_LOG_MAX_BYTES = (parseInt(process.env.STDERR_LOG_MAX_MB, 10) || 5) * 1024 * 1024;
+
+function formatLogArg(value) {
+  if (value instanceof Error) return value.stack || `${value.name}: ${value.message}`;
+  if (typeof value === 'string') return value;
+  if (value === undefined) return 'undefined';
+  try {
+    return JSON.stringify(value);
+  } catch (_) {
+    return String(value);
+  }
+}
+
+function appendToStderrLog(level, args) {
+  const line = `[${new Date().toISOString()}] [${level}] ${args.map(formatLogArg).join(' ')}\n`;
+  try {
+    if (fs.existsSync(STDERR_LOG_FILE) && fs.statSync(STDERR_LOG_FILE).size >= STDERR_LOG_MAX_BYTES) {
+      const rotated = `${STDERR_LOG_FILE}.1`;
+      try { if (fs.existsSync(rotated)) fs.unlinkSync(rotated); } catch (_) { /* ignore */ }
+      fs.renameSync(STDERR_LOG_FILE, rotated);
+    }
+    fs.appendFileSync(STDERR_LOG_FILE, line, { encoding: 'utf8' });
+  } catch (_) {
+    /* Disk full or read-only volume: the console still receives the message. */
+  }
+  return line;
+}
+
+/* Mirror the console API into stderr.log without changing console behaviour. */
+for (const [method, level] of Object.entries({ error: 'ERROR', warn: 'WARN', log: 'INFO', info: 'INFO', debug: 'DEBUG' })) {
+  const original = console[method].bind(console);
+  // eslint-disable-next-line no-console
+  console[method] = (...args) => {
+    appendToStderrLog(level, args);
+    original(...args);
+  };
+}
+
+/* Process-level safety nets: anything that escapes Express is still logged. */
+process.on('uncaughtException', (err) => {
+  console.error('[FATAL] Uncaught exception — process is exiting:', err);
+  process.exit(1);
+});
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[ERROR] Unhandled promise rejection (process kept alive):', reason instanceof Error ? reason : { reason });
+});
+
+['SIGINT', 'SIGTERM'].forEach((signal) => {
+  process.on(signal, () => {
+    console.warn(`[SHUTDOWN] Received ${signal} — stopping the HTTP server.`);
+    process.exit(0);
+  });
+});
+
+process.on('exit', (code) => {
+  console.warn(`[SHUTDOWN] Process exiting with code ${code}.`);
 });
 
 const UPLOAD_MAX_SIZE_BYTES = (parseInt(process.env.UPLOAD_MAX_SIZE_MB, 10) || 25) * 1024 * 1024;
@@ -1229,6 +1304,37 @@ app.get('/', async (req, res, next) => {
     res.render('public/home', { title: `${APP_NAME} — Home`, latestNews, upcomingEvents, featuredPublications });
   } catch (err) { next(err); }
 });
+/* -------- Liveness / readiness probe --------
+   Public and read-only: lets an uptime monitor (or a human) confirm within a
+   second that the process is running and that MySQL is reachable. It never
+   exposes credentials or configuration secrets. */
+app.get('/healthz', async (req, res) => {
+  const payload = {
+    status: 'ok',
+    app: APP_NAME,
+    env: NODE_ENV,
+    pid: process.pid,
+    node: process.version,
+    uptimeSeconds: Math.round(process.uptime()),
+    time: new Date().toISOString(),
+    database: 'unchecked',
+  };
+
+  let statusCode = 200;
+  try {
+    await sequelize.authenticate();
+    payload.database = 'connected';
+  } catch (err) {
+    statusCode = 503;
+    payload.status = 'degraded';
+    payload.database = 'unreachable';
+    console.error('[HEALTH] Database check failed:', err.message);
+  }
+
+  res.status(statusCode).type('application/json').send(`${JSON.stringify(payload, null, 2)}\n`);
+});
+
+
 
 app.get('/about', async (req, res, next) => {
   try {
@@ -2857,7 +2963,16 @@ app.use((req, res) => {
 });
 
 app.use((err, req, res, next) => {
-  console.error('[ERROR]', err.stack || err.message);
+  console.error('[ERROR] Unhandled request error', {
+    message: err.message,
+    code: err.code,
+    status: err.status || err.statusCode,
+    method: req.method,
+    url: req.originalUrl,
+    ip: req.ip,
+    adminId: req.session ? req.session.adminId : null,
+    userId: req.session ? req.session.userId : null,
+  }, err.stack || '');
   if (err.code === 'EBADCSRFTOKEN') {
     return res.status(403).render('errors/500', { title: 'Invalid request', message: 'The form security token expired or is invalid. Please go back and try again.', error: NODE_ENV === 'development' ? err : null });
   }
@@ -2872,19 +2987,56 @@ app.use((err, req, res, next) => {
    ------------------------------------------------------------------------- */
 
 async function start() {
+  console.log('[STARTUP] Booting application', {
+    app: APP_NAME,
+    node: process.version,
+    pid: process.pid,
+    platform: `${process.platform} ${process.arch}`,
+    cwd: process.cwd(),
+    nodeEnv: NODE_ENV,
+    host: HOST,
+    port: PORT,
+    appUrl: APP_URL,
+    database: `${process.env.DB_HOST || '127.0.0.1'}:${process.env.DB_PORT || 3306}/${process.env.DB_NAME || '(unset)'}`,
+    logFile: STDERR_LOG_FILE,
+  });
+
   try {
     if ((process.env.TURNSTILE_SECRET_KEY || '').length === 0) console.warn('[WARN] TURNSTILE_SECRET_KEY is not set. Spam protection is effectively disabled.');
     if (!process.env.GEMINI_API_KEY && !process.env.GROQ_API_KEY) console.warn('[WARN] No AI provider API keys configured. Yes Fada will be unavailable.');
 
     await initializeDatabase();
     sessionStore.sync().then(() => console.log('[SESSION] Session store synchronised.')).catch((err) => console.error('[SESSION] Store sync error:', err.message));
-    app.listen(PORT, () => {
+
+    const server = app.listen(PORT, HOST, () => {
+      const address = server.address();
+      const bound = address && typeof address === 'object' ? `${address.address}:${address.port}` : `${HOST}:${PORT}`;
       console.log(`[SERVER] ${APP_NAME}`);
-      console.log(`[SERVER] Listening on port ${PORT} (${NODE_ENV})`);
+      console.log(`[SERVER] Listening on ${bound} (${NODE_ENV})`);
       console.log(`[SERVER] ${APP_URL}`);
+      console.log(`[SERVER] Health check: ${APP_URL.replace(/\/$/, '')}/healthz`);
+      console.log(`[SERVER] Errors and lifecycle events are appended to ${STDERR_LOG_FILE}`);
+    });
+
+    /* A listen failure (busy port, privileged port, bad bind address) used to
+       crash with an unhandled 'error' event — now it is logged and explained. */
+    server.on('error', (err) => {
+      console.error(`[FATAL] HTTP server could not listen on ${HOST}:${PORT}:`, err);
+      if (err.code === 'EADDRINUSE') console.error('[FATAL] Port already in use — stop the other process or set PORT to a free port.');
+      if (err.code === 'EACCES') console.error('[FATAL] Permission denied on that port — use a port >= 1024 and reverse-proxy to it.');
+      if (err.code === 'EADDRNOTAVAIL') console.error(`[FATAL] ${HOST} is not an address of this machine — check the HOST variable.`);
+      process.exit(1);
+    });
+
+    server.on('clientError', (err, socket) => {
+      if (socket && socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\n\r\n');
+      console.error('[ERROR] Client connection error:', err.message);
     });
   } catch (err) {
-    console.error('[FATAL] Startup failed:', err);
+    console.error('[FATAL] Startup failed — the site will not respond until this is fixed:', err);
+    if (err instanceof Sequelize.ConnectionError || (err && err.parent)) {
+      console.error('[FATAL] Database connection failed. Check DB_HOST/DB_PORT/DB_NAME/DB_USER/DB_PASSWORD, confirm MySQL is running, and allow remote connections if the DB is on another host.');
+    }
     process.exit(1);
   }
 }

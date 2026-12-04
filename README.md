@@ -46,6 +46,19 @@ Change that password immediately after the first sign-in.
 | `npm start` | Start the server (`node app.js`) |
 | `npm run dev` | Same as `npm start` (restart manually after edits) |
 
+## Logging, health check & diagnostics
+
+- Every error, warning and lifecycle event is appended to **`stderr.log`** in the project root
+  (ISO-timestamped, auto-rotated to `stderr.log.1` at 5 MB, git-ignored). This works even when the
+  app is started by a hosting panel, PM2, systemd or cron with no visible console.
+- **`GET /healthz`** returns JSON — HTTP `200` when MySQL is reachable, `503` when it is not.
+- The `[STARTUP]` log line records the Node version, PID, `HOST`/`PORT`, `APP_URL` and the database
+  target (never passwords), plus the resolved bind address once the server is listening.
+- `HOST` (default `0.0.0.0`) controls the bind address; `PORT` defaults to `3000`;
+  `STDERR_LOG_MAX_MB` (default `5`) controls log rotation.
+- Uncaught exceptions, unhandled rejections, `EADDRINUSE`/`EACCES` listen failures and every
+  unhandled request error (with method, URL, IP and stack) are logged.
+
 ## Project structure
 
 ```text
@@ -53,6 +66,8 @@ app.js          Entire backend: models, safe migrations, seeders, middleware and
 views/          EJS templates — admin/, public/, partials/, errors/
 public/         Static assets; public/uploads/* is git-ignored (folders are recreated on boot)
 .env.example    Documented environment template (secrets are placeholders)
+stderr.log      Runtime error log, created on first boot (git-ignored)
+RESULT-*.md     Per-task solution write-ups
 ```
 
 ## Live streaming
@@ -61,6 +76,13 @@ Create a stream at `/admin/live` and paste either the 11-character YouTube video
 YouTube link (the server normalises `watch?v=`, `youtu.be/`, `/embed/`, `/live/`, `/shorts/` and
 Studio `/video/<id>/edit` URLs). While `status = live` and `isPublic = true`, `/live` embeds
 `https://www.youtube.com/embed/<id>`. Make sure the video allows embedding.
+
+## Documentation
+
+Per-task write-ups live in the project root as `RESULT-YYYY-MM-DD-<topic>.md`:
+
+- `RESULT-2026-12-04-site-not-loading.md` — DNS/hosting diagnosis for `wmca.online` and the new
+  `stderr.log` logging, `/healthz` endpoint and startup diagnostics.
 
 ## License
 
