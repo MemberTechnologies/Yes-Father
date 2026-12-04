@@ -94,5 +94,31 @@
       menu.classList.remove('is-open');toggle.setAttribute('aria-expanded','false');
     }));
   }
+
+  /* Widen "YES FATHER" character-by-character so the wordmark is exactly as wide
+     as the "Gov. H.I. Alia 2027–2031" line beneath it (no word-gap stretching). */
+  const title=document.querySelector('.site-nav__title');
+  const main=title&&title.querySelector('.site-nav__title-main');
+  const sub=title&&title.querySelector('.site-nav__title-sub');
+  const measure=(el,reset)=>{
+    const prevDisplay=el.style.display,prevWidth=el.style.width,prevSpacing=el.style.letterSpacing;
+    el.style.display='inline-block';el.style.width='auto';el.style.whiteSpace='nowrap';
+    if(reset)el.style.letterSpacing='0px';
+    const w=el.getBoundingClientRect().width;
+    el.style.display=prevDisplay;el.style.width=prevWidth;el.style.letterSpacing=prevSpacing;
+    return w;
+  };
+  const fitBrand=()=>{
+    if(!main||!sub)return;
+    const target=measure(sub,false);
+    const natural=measure(main,true);
+    const chars=(main.textContent||'').trim().length;
+    if(!target||!natural||!chars||target<=natural)return;
+    main.style.letterSpacing=((target-natural)/chars).toFixed(2)+'px';
+  };
+  fitBrand();
+  if(document.fonts&&document.fonts.ready){document.fonts.ready.then(fitBrand).catch(()=>{});}
+  window.addEventListener('load',fitBrand);
+  window.addEventListener('resize',fitBrand);
 })();
 </script>

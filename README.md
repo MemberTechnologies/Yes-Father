@@ -113,6 +113,32 @@ git pull origin main
 On cPanel without a terminal: **File Manager → application root → rename/delete the listed file →
 Git Version Control → Update from Remote.**
 
+### Admin sign-in troubleshooting
+
+Every failed administrator sign-in is now explained in `stderr.log`
+(`no administrator with that email address`, `account disabled`,
+`password does not match the stored hash`) with any typos masked (`su****@domain.tld`).
+
+**Recover the password without a terminal:**
+
+1. Put the credentials you want in `.env`:
+   ```dotenv
+   SUPER_ADMIN_EMAIL=you@example.com
+   SUPER_ADMIN_PASSWORD=YourNewPassword123
+   SUPER_ADMIN_RESET_PASSWORD=true
+   ```
+2. Restart the app — the existing super admin's password is reset from `.env`
+   (`[SEED] SUPER_ADMIN_RESET_PASSWORD=true — password for … was reset from .env.`).
+3. Sign in at `/admin/login`, then **remove `SUPER_ADMIN_RESET_PASSWORD`** (or set it to `false`) and
+   restart, so a password you later change in the UI is never overwritten again.
+
+**With a terminal (cPanel → Terminal):**
+
+```bash
+node scripts/set-admin-password.js --list                       # which accounts exist?
+node scripts/set-admin-password.js you@example.com 'NewPass123' # reset (or --create)
+```
+
 ## Database schema & seeding
 
 Every boot runs a non-destructive bootstrap, so the app self-heals after a row is deleted or the
@@ -180,6 +206,9 @@ Per-task write-ups live in the project root as `RESULT-YYYY-MM-DD-<topic>.md`:
   compression and caching.
 - `RESULT-2026-12-04-git-pull-package-lock-conflict.md` — why cPanel "Update from Remote" aborted on
   `package-lock.json`, and how the lockfile is now handled for shared hosting.
+- `RESULT-2026-12-04-admin-login-and-nav-brand.md` — admin sign-in diagnostics, `isActive` check,
+  `SUPER_ADMIN_RESET_PASSWORD` recovery flag, `scripts/set-admin-password.js`, and the exact-width
+  solid-colour header wordmark.
 
 ## License
 

@@ -840,7 +840,26 @@ async function seedSuperAdmin() {
     attributes: ['id', 'email'],
   });
   if (existing) {
-    console.log('[SEED] Super Admin already exists; credentials left unchanged.');
+    /* Optional, deliberate password recovery: set SUPER_ADMIN_RESET_PASSWORD=true
+       in .env, restart once, and the configured SUPER_ADMIN_PASSWORD becomes the
+       account password (also re-activates it and clears lockouts). Remove the
+       flag afterwards so a changed password is never overwritten again. */
+    const forceReset = String(process.env.SUPER_ADMIN_RESET_PASSWORD || '').toLowerCase() === 'true';
+    if (forceReset && email && isValidPassword(password)) {
+      existing.passwordHash = await bcrypt.hash(password, 12);
+      existing.loginAttempts = 0;
+      existing.lockedUntil = null;
+      existing.isActive = true;
+      existing.isSuperAdmin = true;
+      await existing.save();
+      const role = await db.Role.findOne({ where: { slug: 'super-admin' } });
+      if (role) { try { await existing.addRole(role); } catch (_) { /* already linked */ } }
+      console.warn('[SEED] SUPER_ADMIN_RESET_PASSWORD=true — password for', email, 'was reset from .env.');
+      console.warn('[SEED] Sign in now, then REMOVE SUPER_ADMIN_RESET_PASSWORD from .env and restart.');
+    } else {
+      console.log('[SEED] Super Admin already exists; credentials left unchanged.');
+      console.log('[SEED] (Forgotten password? set SUPER_ADMIN_RESET_PASSWORD=true in .env and restart once.)');
+    }
     return;
   }
 
@@ -1165,6 +1184,18 @@ app.use(async (req, res, next) => {
 
 function hashIp(ip) {
   return crypto.createHash('sha256').update(String(ip || '')).digest('hex');
+}
+
+/* Masks an email for logs: "superadmin@example.com" -> "su********@example.com".
+   Enough to spot a typo without writing the full address to stderr.log. */
+function maskEmail(email) {
+  const value = String(email || '').trim().toLowerCase();
+  const at = value.indexOf('@');
+  if (at < 0) return value ? '(not an email)' : '(empty)';
+  const name = value.slice(0, at);
+  const domain = value.slice(at);
+  const keep = name.slice(0, Math.min(2, name.length));
+  return `${keep}${'*'.repeat(Math.max(1, name.length - keep.length))}${domain}`;
 }
 
 function encryptSensitive(value) {
@@ -2196,8 +2227,23 @@ app.post('/admin/login', authLimiter, async (req, res, next) => {
     const turnstileOk = await verifyTurnstile(turnstileToken, req.ip, { enabled: turnstileEnabled });
     if (!turnstileOk) { req.flash('error', 'Spam verification failed. Please try again.'); return res.redirect('/admin/login'); }
 
-    const admin = await db.Administrator.findOne({ where: { email: String(email || '').toLowerCase() } });
-    if (!admin) { req.flash('error', 'Invalid credentials.'); return res.redirect('/admin/login'); }
+    const lookupEmail = String(email || '').trim().toLowerCase();
+    const admin = await db.Administrator.findOne({ where: { email: lookupEmail } });
+    if (!admin) {
+      console.warn('[AUTH] Admin sign-in failed — no administrator with that email address.', {
+        email: maskEmail(lookupEmail), ipHash: hashIp(req.ip),
+      });
+      req.flash('error', 'Invalid credentials.');
+      return res.redirect('/admin/login');
+    }
+
+    if (!admin.isActive) {
+      console.warn('[AUTH] Admin sign-in blocked — the administrator account is disabled.', {
+        adminId: admin.id, email: maskEmail(lookupEmail),
+      });
+      req.flash('error', 'This administrator account is disabled.');
+      return res.redirect('/admin/login');
+    }
 
     if (admin.lockedUntil && new Date(admin.lockedUntil) > new Date()) {
       req.flash('error', 'Account locked. Try again later.');
@@ -2209,6 +2255,13 @@ app.post('/admin/login', authLimiter, async (req, res, next) => {
       admin.loginAttempts = (admin.loginAttempts || 0) + 1;
       if (admin.loginAttempts >= 5) admin.lockedUntil = new Date(Date.now() + 15 * 60 * 1000);
       await admin.save();
+      console.warn('[AUTH] Admin sign-in failed — password does not match the stored hash.', {
+        adminId: admin.id,
+        email: maskEmail(lookupEmail),
+        attempts: admin.loginAttempts,
+        locked: !!admin.lockedUntil,
+        fix: 'Set SUPER_ADMIN_RESET_PASSWORD=true in .env and restart once to reset it from SUPER_ADMIN_PASSWORD.',
+      });
       req.flash('error', 'Invalid credentials.');
       return res.redirect('/admin/login');
     }

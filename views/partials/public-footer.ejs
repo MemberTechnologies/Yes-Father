@@ -33,8 +33,7 @@
   .hero{padding:2.25rem 0 2.5rem;background-image:linear-gradient(135deg,rgba(6,61,34,.88),rgba(10,107,61,.78)),url('/uploads/backgrounds/hero-background.jpg');background-size:cover;background-position:center;background-repeat:no-repeat;}
   .hero__content{max-width:660px;}
   .hero__inner{gap:1.5rem;}
-  .hero__brand{display:block;font-family:var(--font-display);font-weight:900;text-transform:uppercase;font-size:clamp(2.3rem,7.2vw,4.4rem);line-height:.95;letter-spacing:.01em;margin:0 0 .5rem;background:linear-gradient(100deg,#fff 0%,var(--gold-400) 42%,#fff 92%);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;filter:drop-shadow(0 8px 18px rgba(0,0,0,.4));}
-  @supports not ((-webkit-background-clip:text) or (background-clip:text)){.hero__brand{color:#fff;-webkit-text-fill-color:#fff;}}
+  .hero__brand{display:block;font-family:var(--font-display);font-weight:900;text-transform:uppercase;font-size:clamp(2.3rem,7.2vw,4.4rem);line-height:.95;letter-spacing:.02em;margin:0 0 .5rem;color:#fff;text-shadow:0 6px 18px rgba(0,0,0,.45);}
   .hero__title{font-size:clamp(1.15rem,2.6vw,1.7rem);line-height:1.25;margin-bottom:.5rem;}
   .hero__title-sub{display:block;font-weight:700;}
   .hero__lede{font-size:.98rem;margin-bottom:.9rem;text-align:justify;text-justify:inter-word;}
@@ -55,16 +54,23 @@
   .auth-card__side{padding:1.75rem;background-image:linear-gradient(135deg,rgba(6,61,34,.88),rgba(14,138,79,.74)),url('/uploads/backgrounds/side-background.jpg');background-size:cover;background-position:center;background-repeat:no-repeat;}
   .auth-card__body{padding:1.75rem;}
   .auth-card__body h1{text-align:center;margin-bottom:1rem;font-size:1.4rem;}
-  .auth-card__brand{font-weight:900;letter-spacing:.02em;background:linear-gradient(100deg,#fff,var(--gold-400));-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;}
+  .auth-card__brand{font-weight:900;letter-spacing:.06em;text-transform:uppercase;color:var(--gold-400);}
   .auth-card__side h2{font-size:1.35rem;margin-bottom:.4rem;}
   .auth-card__side p{font-size:.92rem;margin-bottom:.9rem;}
 
-  /* header brand: "Yes Father" and the running-mate line are exactly as wide */
+  /* header brand: "YES FATHER" is widened at runtime (public-nav.ejs) until it
+     is exactly as wide as the "Gov. H.I. Alia 2027–2031" line below it. */
   .site-nav__inner{padding:.55rem 0;}
-  .site-nav__title{width:186px;line-height:1.1;}
-  .site-nav__title-main,.site-nav__title-sub{display:block;width:100%;text-align:justify;text-align-last:justify;-moz-text-align-last:justify;}
-  .site-nav__title-main{font-size:1.02rem;font-weight:900;letter-spacing:.005em;background:linear-gradient(100deg,var(--green-800),var(--green-600) 55%,var(--gold-500));-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;}
-  .site-nav__title-sub{font-size:.63rem;font-weight:700;color:var(--ink-500);letter-spacing:.01em;}
+  .site-nav__title{display:inline-flex;flex-direction:column;align-items:flex-start;line-height:1.05;}
+  .site-nav__title-main{
+    display:block;white-space:nowrap;text-transform:uppercase;
+    font-family:var(--font-display);font-size:1.55rem;font-weight:900;line-height:1;
+    letter-spacing:0;color:var(--green-800);
+  }
+  .site-nav__title-sub{
+    display:block;white-space:nowrap;margin-top:3px;
+    font-size:.6rem;font-weight:700;letter-spacing:.05em;color:var(--ink-500);
+  }
 
   /* nav links: bold green, gold on hover and when active */
   .site-nav__menu a{color:var(--green-800);font-weight:700;padding:.5rem .7rem;}
@@ -80,9 +86,8 @@
   @media(max-width:640px){
     .section, .section--alt{padding:1.5rem 0;}
     .hero{padding:1.75rem 0 2rem;}
-    .site-nav__title{width:150px;}
-    .site-nav__title-main{font-size:.92rem;}
-    .site-nav__title-sub{font-size:.56rem;}
+    .site-nav__title-main{font-size:1.2rem;}
+    .site-nav__title-sub{font-size:.52rem;}
   }
 </style>
 <script>
