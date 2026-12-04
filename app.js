@@ -1089,9 +1089,44 @@ app.use(
 
 app.use(flash());
 
+/* Default locals, set BEFORE the CSRF middleware. If a request is rejected by
+   CSRF, the error page is rendered before the main locals middleware runs, and
+   the header/nav/chat partials would otherwise throw "APP_NAME is not defined".
+   The main locals middleware further down overwrites these with real values. */
+app.locals.APP_NAME = APP_NAME;
+app.locals.APP_URL = APP_URL;
+app.use((req, res, next) => {
+  res.locals.APP_NAME = APP_NAME;
+  res.locals.APP_URL = APP_URL;
+  res.locals.currentPath = req.path;
+  res.locals.csrfToken = '';
+  res.locals.flash = { success: [], error: [], info: [] };
+  res.locals.currentAdmin = null;
+  res.locals.currentUser = null;
+  res.locals.aiConfig = {
+    assistantName: 'Yes Fada',
+    assistantIconPath: DEFAULT_ASSISTANT_ICON_SRC,
+    welcomeMessage: 'Hello! How can I help you?',
+  };
+  next();
+});
+
 const csrfProtection = csurf({
   cookie: { httpOnly: true, secure: NODE_ENV === 'production', sameSite: 'lax' },
 });
+
+/* Multipart bodies are parsed by multer INSIDE the route chain, so a hidden
+   `_csrf` field only exists after the upload runs — validating it globally would
+   always fail with EBADCSRFTOKEN (this is what broke saving the AI config).
+   Those routes validate with `csrfAfterUpload` immediately after their uploader.
+   To prevent bypassing CSRF merely by switching the content type, multipart
+   requests are rejected (415) on every path that is not an upload endpoint. */
+const MULTIPART_UPLOAD_ROUTES = [
+  /^\/admin\/media$/,
+  /^\/admin\/scorecard\/\d+\/page$/,
+  /^\/admin\/ai-config$/,
+  /^\/admin\/profile$/,
+];
 
 app.use((req, res, next) => {
   /* Machine-to-machine endpoints: they cannot carry a CSRF token.
@@ -1099,8 +1134,38 @@ app.use((req, res, next) => {
      - /api/ai/chat and /api/stream/status are guarded by their own limits. */
   const exemptPaths = ['/api/ai/chat', '/api/stream/status', '/api/mediamtx/'];
   if (exemptPaths.some((p) => req.path.startsWith(p))) return next();
+
+  if (req.is('multipart/form-data')) {
+    if (!MULTIPART_UPLOAD_ROUTES.some((pattern) => pattern.test(req.path))) {
+      console.warn('[SECURITY] Rejected a multipart request to a non-upload endpoint.', {
+        method: req.method, url: req.originalUrl, ipHash: hashIp(req.ip),
+      });
+      return res.status(415).type('text/plain').send('Unsupported media type: multipart requests are only accepted on upload endpoints.');
+    }
+    return next(); // validated by csrfAfterUpload once multer has parsed the form
+  }
+
   return csrfProtection(req, res, next);
 });
+
+/* Validates CSRF *after* an uploader has parsed the multipart body, and removes
+   any file already written to disk when the token turns out to be invalid. */
+function csrfAfterUpload(req, res, next) {
+  return csrfProtection(req, res, (err) => {
+    if (!err) return next();
+    const files = [];
+    if (req.file) files.push(req.file);
+    if (Array.isArray(req.files)) files.push(...req.files);
+    else if (req.files && typeof req.files === 'object') {
+      Object.values(req.files).flat().forEach((f) => files.push(f));
+    }
+    files.forEach((f) => { try { if (f && f.path) fs.unlinkSync(f.path); } catch (_) { /* ignore */ } });
+    console.warn('[SECURITY] Multipart request rejected by CSRF — uploaded file(s) removed.', {
+      method: req.method, url: req.originalUrl, ipHash: hashIp(req.ip), removed: files.length,
+    });
+    return next(err);
+  });
+}
 
 const globalLimiter = rateLimit({
   windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS, 10) || 15 * 60 * 1000,
@@ -2566,7 +2631,7 @@ app.post('/admin/scorecard/publication', requireAdmin, requirePermission('scorec
 app.post('/admin/scorecard/:id/page', requireAdmin, requirePermission('scorecard.create'), (req, res, next) => {
   req.uploadTarget = 'scorecard';
   upload.single('mediaFile')(req, res, next);
-}, async (req, res, next) => {
+}, csrfAfterUpload, async (req, res, next) => {
   try {
     const publication = await db.ScorecardPublication.findByPk(req.params.id);
     if (!publication) { req.flash('error', 'Publication not found.'); return res.redirect('/admin/scorecard'); }
@@ -2626,7 +2691,7 @@ app.get('/admin/media', requireAdmin, requirePermission('media.view'), async (re
 app.post('/admin/media', requireAdmin, requirePermission('media.create'), (req, res, next) => {
   req.uploadTarget = 'media';
   upload.single('mediaFile')(req, res, next);
-}, async (req, res, next) => {
+}, csrfAfterUpload, async (req, res, next) => {
   try {
     const { title, description, mediaType, categoryId, externalUrl, downloadable, isPublished } = req.body;
     if (!title) { req.flash('error', 'Media title is required.'); return res.redirect('/admin/media'); }
@@ -2917,7 +2982,7 @@ app.get('/admin/ai-config', requireAdmin, requirePermission('ai.view'), async (r
 app.post('/admin/ai-config', requireAdmin, requirePermission('ai.edit'), (req, res, next) => {
   req.uploadTarget = 'assistant';
   upload.single('assistantIcon')(req, res, next);
-}, async (req, res, next) => {
+}, csrfAfterUpload, async (req, res, next) => {
   try {
     const config = await db.AiConfiguration.findOne();
     if (!config) { req.flash('error', 'AI configuration not initialised.'); return res.redirect('/admin/ai-config'); }
@@ -3148,7 +3213,7 @@ app.get('/admin/profile', requireAdmin, requirePermission('profile.view'), (req,
   res.render('admin/profile', { title: `My Profile — ${APP_NAME}`, layout: false, activeModule: 'profile' });
 });
 
-app.post('/admin/profile', requireAdmin, requirePermission('profile.edit'), profileUpload, async (req, res, next) => {
+app.post('/admin/profile', requireAdmin, requirePermission('profile.edit'), profileUpload, csrfAfterUpload, async (req, res, next) => {
   try {
     const { fullName, email, currentPassword } = req.body;
     const admin = req.admin;
@@ -3201,8 +3266,24 @@ app.post('/admin/profile/password', requireAdmin, requirePermission('profile.edi
    17. ERROR HANDLING
    ------------------------------------------------------------------------- */
 
+/* Renders an error view and, if that view itself fails (template bug, missing
+   local…), answers with plain text instead of an empty or crashing 500. */
+function renderErrorSafely(res, statusCode, view, locals, plainFallback) {
+  return res.status(statusCode).render(view, locals, (renderErr, html) => {
+    if (renderErr) {
+      console.error('[ERROR] The error page itself failed to render:', renderErr.message);
+      return res.status(statusCode).type('text/plain').send(plainFallback);
+    }
+    return res.status(statusCode).send(html);
+  });
+}
+
 app.use((req, res) => {
-  res.status(404).render('errors/404', { title: `Page Not Found — ${APP_NAME}` });
+  renderErrorSafely(
+    res, 404, 'errors/404',
+    { title: `Page Not Found — ${APP_NAME}`, message: 'Page not found' },
+    '404 — Page not found.'
+  );
 });
 
 app.use((err, req, res, next) => {
@@ -3216,13 +3297,28 @@ app.use((err, req, res, next) => {
     adminId: req.session ? req.session.adminId : null,
     userId: req.session ? req.session.userId : null,
   }, err.stack || '');
+
+  if (res.headersSent) return next(err);
+
   if (err.code === 'EBADCSRFTOKEN') {
-    return res.status(403).render('errors/500', { title: 'Invalid request', message: 'The form security token expired or is invalid. Please go back and try again.', error: NODE_ENV === 'development' ? err : null });
+    return renderErrorSafely(
+      res, 403, 'errors/500',
+      { title: 'Invalid request', message: 'Your form session expired. Please go back, reload the page and try again.', error: NODE_ENV === 'development' ? err : null },
+      '403 — The form security token expired. Reload the page and try again.'
+    );
   }
   if (err instanceof multer.MulterError) {
-    return res.status(400).render('errors/500', { title: 'Upload error', message: err.message, error: NODE_ENV === 'development' ? err : null });
+    return renderErrorSafely(
+      res, 400, 'errors/500',
+      { title: 'Upload error', message: err.message, error: NODE_ENV === 'development' ? err : null },
+      `400 — Upload error: ${err.message}`
+    );
   }
-  res.status(500).render('errors/500', { title: 'Server Error', message: 'An unexpected error occurred. Please try again later.', error: NODE_ENV === 'development' ? err : null });
+  return renderErrorSafely(
+    res, 500, 'errors/500',
+    { title: 'Server Error', message: 'An unexpected error occurred. Please try again later.', error: NODE_ENV === 'development' ? err : null },
+    '500 — An unexpected error occurred. Please try again later.'
+  );
 });
 
 /* ---------------------------------------------------------------------------

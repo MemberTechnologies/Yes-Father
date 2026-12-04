@@ -211,6 +211,8 @@ Per-task write-ups live in the project root as `RESULT-YYYY-MM-DD-<topic>.md`:
   solid-colour header wordmark.
 - `RESULT-2026-12-04-supporter-vs-admin-login-and-cta-colour.md` — why the "invalid email or password"
   message meant the supporter form was used, cross-form diagnostics, and the white CTA label fix.
+- `RESULT-2026-12-04-ai-config-csrf-403-and-error-page-crash.md` — multipart forms could never pass
+  CSRF (AI config, media, scorecard, avatar) and the error page crashed on missing locals.
 
 ## License
 
