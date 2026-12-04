@@ -35,10 +35,24 @@ const { GoogleGenerativeAI } = require('@google/generative-ai');
    ------------------------------------------------------------------------- */
 
 const NODE_ENV = process.env.NODE_ENV || 'development';
-const PORT = parseInt(process.env.PORT, 10) || 3000;
-/* Bind address. 0.0.0.0 keeps the app reachable from a reverse proxy (nginx,
-   Passenger, LiteSpeed) and from outside the machine, which is what a hosted
-   deployment needs. Set HOST=127.0.0.1 if you only want proxy-local access. */
+
+/* Listening endpoint.
+   - Plain Node / VPS / PM2: PORT is a number (default 3000).
+   - cPanel "Setup Node.js App" (Phusion Passenger) and LiteSpeed's Node app
+     manager inject PORT as a **unix socket path** (or a numeric port). The old
+     parseInt() turned that path into NaN and silently fell back to 3000, which
+     the proxy can never reach — the classic "Web application could not be
+     started / 503" on cPanel. So keep a non-numeric PORT exactly as given. */
+const RAW_PORT = process.env.PORT;
+const PORT_IS_SOCKET_PATH = typeof RAW_PORT === 'string'
+  && RAW_PORT.trim().length > 0
+  && Number.isNaN(Number(RAW_PORT));
+const PORT = PORT_IS_SOCKET_PATH ? RAW_PORT.trim() : (parseInt(RAW_PORT, 10) || 3000);
+
+/* Bind address (ignored when PORT is a socket path). 0.0.0.0 keeps the app
+   reachable from a reverse proxy (nginx, Passenger, LiteSpeed) and from outside
+   the machine, which is what a hosted deployment needs. Set HOST=127.0.0.1 if
+   you only want proxy-local access. */
 const HOST = process.env.HOST || '0.0.0.0';
 const APP_URL = process.env.APP_URL || 'http://localhost:3000';
 const APP_NAME = process.env.APP_NAME || 'Yes Father — Governor Hyacinth Alia 2027–2031';
@@ -2994,8 +3008,9 @@ async function start() {
     platform: `${process.platform} ${process.arch}`,
     cwd: process.cwd(),
     nodeEnv: NODE_ENV,
-    host: HOST,
+    host: PORT_IS_SOCKET_PATH ? '(socket path injected by the host proxy)' : HOST,
     port: PORT,
+    portIsSocketPath: PORT_IS_SOCKET_PATH,
     appUrl: APP_URL,
     database: `${process.env.DB_HOST || '127.0.0.1'}:${process.env.DB_PORT || 3306}/${process.env.DB_NAME || '(unset)'}`,
     logFile: STDERR_LOG_FILE,
@@ -3008,22 +3023,31 @@ async function start() {
     await initializeDatabase();
     sessionStore.sync().then(() => console.log('[SESSION] Session store synchronised.')).catch((err) => console.error('[SESSION] Store sync error:', err.message));
 
-    const server = app.listen(PORT, HOST, () => {
+    /* Numeric PORT  -> bind host:port (VPS / PM2 / plain node).
+       Socket PORT   -> listen on the socket the proxy handed us (Passenger,
+                        LiteSpeed "Setup Node.js App"); HOST must be omitted. */
+    const endpoint = typeof PORT === 'number' ? `${HOST}:${PORT}` : `socket ${PORT}`;
+    const onListening = () => {
       const address = server.address();
-      const bound = address && typeof address === 'object' ? `${address.address}:${address.port}` : `${HOST}:${PORT}`;
+      let bound = endpoint;
+      if (address && typeof address === 'object') bound = `${address.address}:${address.port}`;
+      else if (typeof address === 'string') bound = address;
       console.log(`[SERVER] ${APP_NAME}`);
       console.log(`[SERVER] Listening on ${bound} (${NODE_ENV})`);
       console.log(`[SERVER] ${APP_URL}`);
       console.log(`[SERVER] Health check: ${APP_URL.replace(/\/$/, '')}/healthz`);
       console.log(`[SERVER] Errors and lifecycle events are appended to ${STDERR_LOG_FILE}`);
-    });
+    };
+    const server = typeof PORT === 'number'
+      ? app.listen(PORT, HOST, onListening)
+      : app.listen(PORT, onListening);
 
     /* A listen failure (busy port, privileged port, bad bind address) used to
        crash with an unhandled 'error' event — now it is logged and explained. */
     server.on('error', (err) => {
-      console.error(`[FATAL] HTTP server could not listen on ${HOST}:${PORT}:`, err);
+      console.error(`[FATAL] HTTP server could not listen on ${endpoint}:`, err);
       if (err.code === 'EADDRINUSE') console.error('[FATAL] Port already in use — stop the other process or set PORT to a free port.');
-      if (err.code === 'EACCES') console.error('[FATAL] Permission denied on that port — use a port >= 1024 and reverse-proxy to it.');
+      if (err.code === 'EACCES') console.error('[FATAL] Permission denied on that port/socket — use a port >= 1024 and reverse-proxy to it, or fix the socket path permissions.');
       if (err.code === 'EADDRNOTAVAIL') console.error(`[FATAL] ${HOST} is not an address of this machine — check the HOST variable.`);
       process.exit(1);
     });

@@ -70,6 +70,24 @@ stderr.log      Runtime error log, created on first boot (git-ignored)
 RESULT-*.md     Per-task solution write-ups
 ```
 
+## Deployment (cPanel / LiteSpeed / Passenger)
+
+Shared hosting does **not** execute `app.js` when you upload it — the folder is served as static
+files (you will see "Index of /") until the app is registered. In cPanel → **Setup Node.js App**:
+
+- Node.js version ≥ 20, application mode **Production**
+- **Application root:** a folder *outside* `public_html` (e.g. `yes-father`)
+- **Application URL:** your domain (e.g. `wmca.online`)
+- **Application startup file:** `app.js`
+- Then **Run NPM Install** → **Restart**
+
+`PORT` is supplied by Passenger as a unix socket path; the app accepts both socket paths and
+numeric ports, and binds `0.0.0.0` for plain Node / PM2 / nginx. Do **not** hard-code `PORT` for
+Passenger. After deploying, `https://<domain>/healthz` must return `{"database":"connected"}`.
+
+`.htaccess` in the project root disables directory listings and blocks direct download of source,
+config, docs and logs when the folder is web-reachable.
+
 ## Live streaming
 
 Create a stream at `/admin/live` and paste either the 11-character YouTube video ID or a full
@@ -83,6 +101,8 @@ Per-task write-ups live in the project root as `RESULT-YYYY-MM-DD-<topic>.md`:
 
 - `RESULT-2026-12-04-site-not-loading.md` — DNS/hosting diagnosis for `wmca.online` and the new
   `stderr.log` logging, `/healthz` endpoint and startup diagnostics.
+- `RESULT-2026-12-04-wmca-online-directory-listing.md` — "Index of /" on LiteSpeed/cPanel: the Node
+  app must be registered via *Setup Node.js App*; adds Passenger socket-`PORT` support and `.htaccess`.
 
 ## License
 

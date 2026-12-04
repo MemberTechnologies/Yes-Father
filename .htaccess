@@ -1,0 +1,34 @@
+# ===========================================================================
+#  Safety net for Apache / LiteSpeed shared hosting (cPanel).
+#
+#  The Node application MUST be registered through cPanel -> "Setup Node.js
+#  App" (Phusion Passenger) or LiteSpeed's Node app manager. Until that is
+#  done, the web server just serves this folder as static files — which
+#  exposes app.js, views/ and package.json to anyone and shows "Index of /".
+#
+#  These rules disable directory listings and block direct downloads of
+#  source, config, docs and logs. They do not affect the running Node app and
+#  they do not block assets under public/.
+#
+#  If the site returns HTTP 500 after adding this file, your host forbids
+#  "Options" in .htaccess: comment out the `Options -Indexes` line (the
+#  FilesMatch / RedirectMatch rules still work).
+# ===========================================================================
+
+# No "Index of /" directory listings.
+Options -Indexes
+
+# Block dotfiles (.env, .git, .gitignore, .htaccess) plus source, config,
+# docs and log files.
+<FilesMatch "(^\.|\.(env|log|md|json|lock|sql|sqlite|db)$|^app\.js$)">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+
+# Never expose the application source tree, temp dirs or installed modules.
+RedirectMatch 403 ^/(views|tmp|node_modules)(/|$)
