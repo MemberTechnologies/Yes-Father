@@ -56,6 +56,9 @@ const PORT = PORT_IS_SOCKET_PATH ? RAW_PORT.trim() : (parseInt(RAW_PORT, 10) || 
    you only want proxy-local access. */
 const HOST = process.env.HOST || '0.0.0.0';
 const APP_URL = process.env.APP_URL || 'http://localhost:3000';
+/* Bumped with every release. Logged at startup and exposed by /healthz so a
+   deployment can prove which build is actually running. */
+const APP_REVISION = process.env.APP_REVISION || '2026-12-04-r9';
 const APP_NAME = process.env.APP_NAME || 'Yes Father — Governor Hyacinth Alia 2027–2031';
 const SESSION_SECRET = process.env.SESSION_SECRET;
 const SESSION_MAX_AGE_MS = parseInt(process.env.SESSION_MAX_AGE_MS, 10) || 86400000;
@@ -1089,25 +1092,35 @@ app.use(
 
 app.use(flash());
 
-/* Default locals, set BEFORE the CSRF middleware. If a request is rejected by
-   CSRF, the error page is rendered before the main locals middleware runs, and
-   the header/nav/chat partials would otherwise throw "APP_NAME is not defined".
-   The main locals middleware further down overwrites these with real values. */
-app.locals.APP_NAME = APP_NAME;
-app.locals.APP_URL = APP_URL;
-app.use((req, res, next) => {
-  res.locals.APP_NAME = APP_NAME;
-  res.locals.APP_URL = APP_URL;
-  res.locals.currentPath = req.path;
-  res.locals.csrfToken = '';
-  res.locals.flash = { success: [], error: [], info: [] };
-  res.locals.currentAdmin = null;
-  res.locals.currentUser = null;
-  res.locals.aiConfig = {
+/* Default view locals. They are merged into `app.locals` (used by every render)
+   AND into `res.locals` before the CSRF middleware runs, so any template — in
+   particular an error page rendered while the request is being rejected — always
+   has the values the header/nav/chat partials expect. */
+const DEFAULT_VIEW_LOCALS = {
+  APP_NAME,
+  APP_URL,
+  APP_REVISION,
+  currentPath: '/',
+  csrfToken: '',
+  flash: { success: [], error: [], info: [] },
+  currentAdmin: null,
+  currentUser: null,
+  aiConfig: {
     assistantName: 'Yes Fada',
     assistantIconPath: DEFAULT_ASSISTANT_ICON_SRC,
     welcomeMessage: 'Hello! How can I help you?',
-  };
+  },
+};
+
+Object.assign(app.locals, DEFAULT_VIEW_LOCALS);
+
+app.use((req, res, next) => {
+  Object.assign(res.locals, DEFAULT_VIEW_LOCALS, {
+    currentPath: req.path,
+    /* fresh objects per request: never share mutable state through app.locals */
+    flash: { success: [], error: [], info: [] },
+    aiConfig: { ...DEFAULT_VIEW_LOCALS.aiConfig },
+  });
   next();
 });
 
@@ -1571,6 +1584,7 @@ app.get('/healthz', async (req, res) => {
   const payload = {
     status: 'ok',
     app: APP_NAME,
+    revision: APP_REVISION,
     env: NODE_ENV,
     pid: process.pid,
     node: process.version,
@@ -3303,20 +3317,20 @@ app.use((err, req, res, next) => {
   if (err.code === 'EBADCSRFTOKEN') {
     return renderErrorSafely(
       res, 403, 'errors/500',
-      { title: 'Invalid request', message: 'Your form session expired. Please go back, reload the page and try again.', error: NODE_ENV === 'development' ? err : null },
+      { title: 'Invalid request', code: '403', message: 'Your form session expired. Please go back, reload the page and try again.', error: NODE_ENV === 'development' ? err : null },
       '403 — The form security token expired. Reload the page and try again.'
     );
   }
   if (err instanceof multer.MulterError) {
     return renderErrorSafely(
       res, 400, 'errors/500',
-      { title: 'Upload error', message: err.message, error: NODE_ENV === 'development' ? err : null },
+      { title: 'Upload error', code: '400', message: err.message, error: NODE_ENV === 'development' ? err : null },
       `400 — Upload error: ${err.message}`
     );
   }
   return renderErrorSafely(
     res, 500, 'errors/500',
-    { title: 'Server Error', message: 'An unexpected error occurred. Please try again later.', error: NODE_ENV === 'development' ? err : null },
+    { title: 'Server Error', code: '500', message: 'An unexpected error occurred. Please try again later.', error: NODE_ENV === 'development' ? err : null },
     '500 — An unexpected error occurred. Please try again later.'
   );
 });
@@ -3328,6 +3342,7 @@ app.use((err, req, res, next) => {
 async function start() {
   console.log('[STARTUP] Booting application', {
     app: APP_NAME,
+    revision: APP_REVISION,
     node: process.version,
     pid: process.pid,
     platform: `${process.platform} ${process.arch}`,

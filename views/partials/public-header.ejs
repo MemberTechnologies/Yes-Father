@@ -1,3 +1,5 @@
+<%# Defensive: this partial must render even if a caller forgot a local. %>
+<% var APP_NAME = (typeof APP_NAME !== 'undefined' && APP_NAME) ? APP_NAME : 'Yes Father'; %>
 <!DOCTYPE html>
 <html lang="en">
 <head>

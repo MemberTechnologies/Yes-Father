@@ -213,6 +213,8 @@ Per-task write-ups live in the project root as `RESULT-YYYY-MM-DD-<topic>.md`:
   message meant the supporter form was used, cross-form diagnostics, and the white CTA label fix.
 - `RESULT-2026-12-04-ai-config-csrf-403-and-error-page-crash.md` — multipart forms could never pass
   CSRF (AI config, media, scorecard, avatar) and the error page crashed on missing locals.
+- `RESULT-2026-12-04-error-page-hardening-and-revision-marker.md` — standalone error pages, default
+  view locals, `renderErrorSafely()`, and the `APP_REVISION` build marker on `/healthz`.
 
 ## License
 
