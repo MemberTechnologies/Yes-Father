@@ -16,20 +16,52 @@
         <div class="contact-info">
           <h2>Ways to reach us</h2>
           <p class="contact-info__lede">Your message will be received securely by the campaign secretariat. Please allow time for a response.</p>
+          <%
+            const s = (typeof site !== 'undefined' && site) ? site : {};
+            const socials = [
+              { key: 'facebook_url', label: 'Facebook' },
+              { key: 'twitter_url', label: 'X (Twitter)' },
+              { key: 'instagram_url', label: 'Instagram' },
+              { key: 'youtube_url', label: 'YouTube' },
+              { key: 'whatsapp_url', label: 'WhatsApp' }
+            ].filter(x => s[x.key] && String(s[x.key]).trim().length > 0);
+          %>
           <ul class="contact-list">
             <li>
               <span class="contact-list__icon">✉️</span>
               <div><strong>Contact Form</strong><br>Preferred channel for all enquiries</div>
             </li>
-            <li>
-              <span class="contact-list__icon">🏛️</span>
-              <div><strong>Campaign Secretariat</strong><br>Contact details are published through the campaign administration</div>
-            </li>
+            <% if (s.contact_email) { %>
+              <li>
+                <span class="contact-list__icon">📧</span>
+                <div><strong>Email</strong><br><a href="mailto:<%= s.contact_email %>"><%= s.contact_email %></a></div>
+              </li>
+            <% } %>
+            <% if (s.contact_phone) { %>
+              <li>
+                <span class="contact-list__icon">📞</span>
+                <div><strong>Phone</strong><br><a href="tel:<%= String(s.contact_phone).replace(/[^+0-9]/g, '') %>"><%= s.contact_phone %></a></div>
+              </li>
+            <% } %>
+            <% if (s.campaign_office_address) { %>
+              <li>
+                <span class="contact-list__icon">🏛️</span>
+                <div><strong>Campaign Office</strong><br><%= s.campaign_office_address %></div>
+              </li>
+            <% } %>
             <li>
               <span class="contact-list__icon">🕒</span>
               <div><strong>Response Window</strong><br>Messages are reviewed by the communications team</div>
             </li>
           </ul>
+          <% if (socials.length) { %>
+            <div style="margin-top:1rem;display:flex;gap:.75rem;flex-wrap:wrap;align-items:center;font-size:.9rem;">
+              <strong>Follow the campaign:</strong>
+              <% socials.forEach(x => { %>
+                <a href="<%= s[x.key] %>" target="_blank" rel="noopener"><%= x.label %></a>
+              <% }); %>
+            </div>
+          <% } %>
           <div class="contact-notice">
             <strong>Please note:</strong> Official campaign information is verified and published through the administration dashboard. Responses containing unverified third-party claims are not provided.
           </div>

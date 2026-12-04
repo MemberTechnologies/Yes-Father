@@ -14,7 +14,7 @@
       <p style="margin:.25rem 0 0;color:var(--ink-500);font-size:.85rem;">Sector names must be unique. Slug is generated automatically.</p>
     </div>
   </div>
-  <form action="/admin/manifesto" method="POST">
+  <form action="/admin/manifesto" method="POST" enctype="multipart/form-data">
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <div class="form-row">
       <div class="form-group">
@@ -29,6 +29,11 @@
     <div class="form-group">
       <label class="form-label">Summary</label>
       <textarea name="summary" class="form-textarea" rows="2" maxlength="2000" placeholder="Short summary shown on the public manifesto page."></textarea>
+    <div class="form-group">
+      <label class="form-label">Feature image <span style="color:var(--ink-500);font-weight:400;">(optional)</span></label>
+      <input type="file" name="imageFile" accept="image/*" class="form-input">
+      <p class="form-help">JPG, PNG or WebP — shown on the public page.</p>
+    </div>
     </div>
     <div class="form-group">
       <label class="form-label">Full content</label>
@@ -87,7 +92,7 @@
             </div>
           </summary>
           <div class="sector-item__body">
-            <form action="/admin/manifesto/<%= s.id %>" method="POST" style="padding:1rem 1.25rem;">
+            <form action="/admin/manifesto/<%= s.id %>" method="POST" enctype="multipart/form-data" style="padding:1rem 1.25rem;">
               <input type="hidden" name="_csrf" value="<%= csrfToken %>">
               <div class="form-row">
                 <div class="form-group">
@@ -102,6 +107,16 @@
               <div class="form-group">
                 <label class="form-label">Summary</label>
                 <textarea name="summary" class="form-textarea" rows="2" maxlength="2000"><%= s.summary || '' %></textarea>
+              <div class="form-group">
+                <label class="form-label">Feature image</label>
+                <% if (s.imagePath) { %>
+                  <img src="<%= s.imagePath %>" alt="" style="width:120px;border-radius:8px;margin-bottom:.5rem;">
+                <% } %>
+                <input type="file" name="imageFile" accept="image/*" class="form-input">
+                <% if (s.imagePath) { %>
+                  <label class="form-check" style="margin-top:.35rem;"><input type="checkbox" name="removeImage" value="true"> Remove current image</label>
+                <% } %>
+              </div>
               </div>
               <div class="form-group">
                 <label class="form-label">Full content</label>

@@ -87,6 +87,17 @@
   .auth-alt{text-align:center;font-size:.85rem;margin:.9rem 0 0;color:var(--ink-500);}
   .auth-alt a{font-weight:700;}
 
+  /* media attachments (news, events, manifesto, scorecard) */
+  .card-media{margin:0 0 .75rem;border-radius:var(--radius);overflow:hidden;background:var(--green-50);}
+  .card-media img{display:block;width:100%;height:190px;object-fit:cover;transition:transform .3s;}
+  .card-media--wide img{height:260px;}
+  .news-card:hover .card-media img,.event-card:hover .card-media img{transform:scale(1.03);}
+  .edition-strip{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:1rem;margin:0 0 1.5rem;}
+  .edition-card{margin:0;background:#fff;border:1px solid rgba(6,61,34,.08);border-radius:var(--radius);overflow:hidden;box-shadow:var(--shadow-sm);}
+  .edition-card img{display:block;width:100%;height:210px;object-fit:cover;}
+  .edition-card figcaption{display:flex;flex-direction:column;gap:.15rem;padding:.65rem .8rem;font-size:.85rem;}
+  .edition-card figcaption span{color:var(--ink-500);font-size:.78rem;}
+
   /* simple footer */
   .site-footer{background:var(--green-900);color:rgba(255,255,255,.82);padding:1.1rem 0;text-align:center;font-size:.85rem;margin-top:0;}
   .site-footer p{margin:.15rem 0;line-height:1.5;}

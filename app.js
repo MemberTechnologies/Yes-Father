@@ -72,8 +72,10 @@ const MEDIA_UPLOAD_DIR = path.join(UPLOAD_ROOT, 'media');
 const SCORECARD_UPLOAD_DIR = path.join(UPLOAD_ROOT, 'scorecard');
 const AVATAR_UPLOAD_DIR = path.join(UPLOAD_ROOT, 'avatars');
 const ASSISTANT_UPLOAD_DIR = path.join(UPLOAD_ROOT, 'assistant');
+/* Attachments for news posts, manifesto sectors, scorecard covers and events. */
+const CONTENT_UPLOAD_DIR = path.join(UPLOAD_ROOT, 'content');
 
-[UPLOAD_ROOT, MEDIA_UPLOAD_DIR, SCORECARD_UPLOAD_DIR, AVATAR_UPLOAD_DIR, ASSISTANT_UPLOAD_DIR].forEach((d) => {
+[UPLOAD_ROOT, MEDIA_UPLOAD_DIR, SCORECARD_UPLOAD_DIR, AVATAR_UPLOAD_DIR, ASSISTANT_UPLOAD_DIR, CONTENT_UPLOAD_DIR].forEach((d) => {
   if (!fs.existsSync(d)) fs.mkdirSync(d, { recursive: true });
 });
 
@@ -341,6 +343,8 @@ db.ManifestoSector = sequelize.define(
     contentHtml: { type: DataTypes.TEXT('long'), allowNull: true },
     contentPlain: { type: DataTypes.TEXT('long'), allowNull: true },
     icon: { type: DataTypes.STRING(80), allowNull: true },
+    /* Optional illustration shown on the public manifesto page. */
+    imagePath: { type: DataTypes.STRING(500), allowNull: true },
     sortOrder: { type: DataTypes.INTEGER, defaultValue: 0 },
     isPublished: { type: DataTypes.BOOLEAN, defaultValue: false },
   },
@@ -490,6 +494,8 @@ db.CampaignEvent = sequelize.define(
     title: { type: DataTypes.STRING(240), allowNull: false },
     description: { type: DataTypes.TEXT, allowNull: true },
     location: { type: DataTypes.STRING(300), allowNull: true },
+    /* Optional flyer/photo shown on the public events list. */
+    imagePath: { type: DataTypes.STRING(500), allowNull: true },
     startsAt: { type: DataTypes.DATE, allowNull: false },
     endsAt: { type: DataTypes.DATE, allowNull: true },
     isPublished: { type: DataTypes.BOOLEAN, defaultValue: true },
@@ -699,6 +705,11 @@ async function runSafeMigrations() {
     { table: 'news_posts', column: 'deleted_at', definition: { type: DataTypes.DATE, allowNull: true } },
     { table: 'media_items', column: 'deleted_at', definition: { type: DataTypes.DATE, allowNull: true } },
     { table: 'live_streams', column: 'youtube_video_id', definition: { type: DataTypes.STRING(32), allowNull: true } },
+    /* Media attachments for news, manifesto, scorecard and events. */
+    { table: 'news_posts', column: 'featured_image_path', definition: { type: DataTypes.STRING(500), allowNull: true } },
+    { table: 'manifesto_sectors', column: 'image_path', definition: { type: DataTypes.STRING(500), allowNull: true } },
+    { table: 'scorecard_publications', column: 'cover_image_path', definition: { type: DataTypes.STRING(500), allowNull: true } },
+    { table: 'campaign_events', column: 'image_path', definition: { type: DataTypes.STRING(500), allowNull: true } },
   ];
 
   for (const m of migrations) {
@@ -903,26 +914,56 @@ async function seedSuperAdmin() {
   }
 }
 
+/* ---------------------------------------------------------------------------
+   Editable site settings — single source of truth.
+
+   These keys are edited in the admin "Website Configuration" tab. The seeder,
+   the fallback values and the public templates all read from here, so a change
+   saved in the admin is immediately visible on the public site (the cache is
+   invalidated whenever the config is saved).
+   ------------------------------------------------------------------------- */
+const DEFAULT_SITE_SETTINGS = {
+  site_title: APP_NAME,
+  site_tagline: 'Consolidating the Mandate. Building a Greater Benue.',
+  contact_email: 'campaign@yes-father.com',
+  contact_phone: '',
+  campaign_office_address: '',
+  facebook_url: '',
+  twitter_url: '',
+  instagram_url: '',
+  youtube_url: '',
+  whatsapp_url: '',
+  turnstile_enabled: 'true',
+  registration_enabled: 'true',
+  require_email_verification: 'false',
+  login_max_attempts: '5',
+  session_timeout_minutes: '1440',
+};
+
+const SITE_SETTING_GROUPS = {
+  site_title: 'general',
+  site_tagline: 'general',
+  contact_email: 'contact',
+  contact_phone: 'contact',
+  campaign_office_address: 'contact',
+  facebook_url: 'social',
+  twitter_url: 'social',
+  instagram_url: 'social',
+  youtube_url: 'social',
+  whatsapp_url: 'social',
+  turnstile_enabled: 'security',
+  registration_enabled: 'security',
+  require_email_verification: 'security',
+  login_max_attempts: 'security',
+  session_timeout_minutes: 'security',
+};
+
 async function seedDefaultSettings() {
-  const defaults = [
-    { key: 'site_title', value: APP_NAME, group: 'general' },
-    { key: 'site_tagline', value: 'Consolidating the Mandate. Building a Greater Benue.', group: 'general' },
-    { key: 'contact_email', value: 'campaign@yes-father.com', group: 'contact' },
-    { key: 'contact_phone', value: '', group: 'contact' },
-    { key: 'campaign_office_address', value: '', group: 'contact' },
-    { key: 'facebook_url', value: '', group: 'social' },
-    { key: 'twitter_url', value: '', group: 'social' },
-    { key: 'instagram_url', value: '', group: 'social' },
-    { key: 'youtube_url', value: '', group: 'social' },
-    { key: 'whatsapp_url', value: '', group: 'social' },
-    { key: 'turnstile_enabled', value: 'true', group: 'security' },
-    { key: 'registration_enabled', value: 'true', group: 'security' },
-    { key: 'require_email_verification', value: 'false', group: 'security' },
-    { key: 'login_max_attempts', value: '5', group: 'security' },
-    { key: 'session_timeout_minutes', value: '1440', group: 'security' },
-  ];
-  for (const s of defaults) {
-    await db.SiteSetting.findOrCreate({ where: { key: s.key }, defaults: s });
+  for (const [key, value] of Object.entries(DEFAULT_SITE_SETTINGS)) {
+    await db.SiteSetting.findOrCreate({
+      where: { key },
+      defaults: { key, value, group: SITE_SETTING_GROUPS[key] || 'general' },
+    });
   }
   console.log('[SEED] Default site settings ready.');
 }
@@ -1105,6 +1146,7 @@ const DEFAULT_VIEW_LOCALS = {
   flash: { success: [], error: [], info: [] },
   currentAdmin: null,
   currentUser: null,
+  site: DEFAULT_SITE_SETTINGS,
   aiConfig: {
     assistantName: 'Yes Fada',
     assistantIconPath: DEFAULT_ASSISTANT_ICON_SRC,
@@ -1119,6 +1161,7 @@ app.use((req, res, next) => {
     currentPath: req.path,
     /* fresh objects per request: never share mutable state through app.locals */
     flash: { success: [], error: [], info: [] },
+    site: { ...DEFAULT_SITE_SETTINGS },
     aiConfig: { ...DEFAULT_VIEW_LOCALS.aiConfig },
   });
   next();
@@ -1139,6 +1182,15 @@ const MULTIPART_UPLOAD_ROUTES = [
   /^\/admin\/scorecard\/\d+\/page$/,
   /^\/admin\/ai-config$/,
   /^\/admin\/profile$/,
+  /* content attachments (news, manifesto, scorecard covers, events) */
+  /^\/admin\/news$/,
+  /^\/admin\/news\/\d+\/image$/,
+  /^\/admin\/manifesto$/,
+  /^\/admin\/manifesto\/\d+$/,
+  /^\/admin\/scorecard\/publication$/,
+  /^\/admin\/scorecard\/publication\/\d+\/image$/,
+  /^\/admin\/events$/,
+  /^\/admin\/events\/\d+\/image$/,
 ];
 
 app.use((req, res, next) => {
@@ -1222,8 +1274,10 @@ app.use(globalLimiter);
 app.use(async (req, res, next) => {
   res.locals.APP_NAME = APP_NAME;
   res.locals.APP_URL = APP_URL;
+  res.locals.APP_REVISION = APP_REVISION;
   res.locals.currentPath = req.path;
   res.locals.csrfToken = req.csrfToken ? req.csrfToken() : '';
+  res.locals.site = await getSiteSettings();
   res.locals.flash = {
     success: req.flash('success'),
     error: req.flash('error'),
@@ -1346,6 +1400,37 @@ async function getBoolSetting(req, key, fallback = false) {
   const v = await getSetting(req, key);
   if (v === null || v === undefined || v === '') return fallback;
   return String(v).toLowerCase() === 'true';
+}
+
+/* ---------------------------------------------------------------------------
+   Public site settings: loaded once per request (briefly cached) and exposed to
+   every template as `site`, so edits made in Website Configuration show up on
+   the public pages instead of the hard-coded defaults.
+   ------------------------------------------------------------------------- */
+const SITE_SETTINGS_TTL_MS = 30 * 1000;
+let siteSettingsCache = { at: 0, values: null };
+
+async function getSiteSettings(force = false) {
+  const now = Date.now();
+  if (!force && siteSettingsCache.values && now - siteSettingsCache.at < SITE_SETTINGS_TTL_MS) {
+    return siteSettingsCache.values;
+  }
+  try {
+    const rows = await db.SiteSetting.findAll({ attributes: ['key', 'value'] });
+    const values = { ...DEFAULT_SITE_SETTINGS };
+    for (const row of rows) {
+      if (row.value !== null && row.value !== undefined) values[row.key] = row.value;
+    }
+    siteSettingsCache = { at: now, values };
+    return values;
+  } catch (err) {
+    console.warn('[SETTINGS] Could not load site settings, using defaults:', err.message);
+    return siteSettingsCache.values || { ...DEFAULT_SITE_SETTINGS };
+  }
+}
+
+function invalidateSiteSettings() {
+  siteSettingsCache = { at: 0, values: null };
 }
 
 function makeToken(bytes = 32) {
@@ -1540,6 +1625,7 @@ const storage = multer.diskStorage({
     if (req.uploadTarget === 'scorecard') dest = SCORECARD_UPLOAD_DIR;
     if (req.uploadTarget === 'avatar') dest = AVATAR_UPLOAD_DIR;
     if (req.uploadTarget === 'assistant') dest = ASSISTANT_UPLOAD_DIR;
+    if (req.uploadTarget === 'content') dest = CONTENT_UPLOAD_DIR;
     cb(null, dest);
   },
   filename: (req, file, cb) => {
@@ -1560,6 +1646,40 @@ const upload = multer({
 
 /* Multi-field upload middleware — avatar + optional docs */
 const profileUpload = upload.fields([{ name: 'avatar', maxCount: 1 }]);
+
+/* ---------------------------------------------------------------------------
+   Image attachments for news posts, manifesto sectors, scorecard covers and
+   campaign events. Images only, stored in public/uploads/content.
+   ------------------------------------------------------------------------- */
+const contentImageUpload = multer({
+  storage,
+  limits: { fileSize: UPLOAD_MAX_SIZE_BYTES },
+  fileFilter: (req, file, cb) => {
+    const mime = String(file.mimetype || '');
+    if (!mime.startsWith('image/')) return cb(new Error('Only image files can be attached here.'));
+    if (ALLOWED_MIMES.size && !ALLOWED_MIMES.has(mime)) return cb(new Error('File type not allowed.'));
+    return cb(null, true);
+  },
+}).single('imageFile');
+
+/* Tags the upload destination, parses the multipart body; CSRF is validated
+   right after it (csrfAfterUpload) because `_csrf` only exists post-parse. */
+function contentImageMiddleware(req, res, next) {
+  req.uploadTarget = 'content';
+  return contentImageUpload(req, res, (err) => (err ? next(err) : next()));
+}
+
+/* Public URL for the uploaded attachment, or null when nothing was sent. */
+function contentImagePath(req) {
+  return req.file && req.file.filename ? `/uploads/content/${req.file.filename}` : null;
+}
+
+/* Deletes a previously stored content image when it is replaced/removed. */
+function removeContentImage(publicPath) {
+  if (!publicPath || !String(publicPath).startsWith('/uploads/content/')) return;
+  const abs = path.join(UPLOAD_ROOT, 'content', path.basename(publicPath));
+  try { if (fs.existsSync(abs)) fs.unlinkSync(abs); } catch (_) { /* best effort */ }
+}
 
 /* ---------------------------------------------------------------------------
    8. PUBLIC ROUTES (unchanged from Batch 1 — see full app.js above)
@@ -2575,7 +2695,7 @@ app.get('/admin/manifesto', requireAdmin, requirePermission('manifesto.view'), a
   } catch (err) { next(err); }
 });
 
-app.post('/admin/manifesto', requireAdmin, requirePermission('manifesto.create'), async (req, res, next) => {
+app.post('/admin/manifesto', requireAdmin, requirePermission('manifesto.create'), contentImageMiddleware, csrfAfterUpload, async (req, res, next) => {
   try {
     const { name, summary, contentHtml, icon, sortOrder, isPublished } = req.body;
     if (!name) { req.flash('error', 'Sector name is required.'); return res.redirect('/admin/manifesto'); }
@@ -2583,7 +2703,8 @@ app.post('/admin/manifesto', requireAdmin, requirePermission('manifesto.create')
     await db.ManifestoSector.create({
       name: sanitizePlainText(name, 160), slug, summary: sanitizePlainText(summary, 2000),
       contentHtml: sanitizeHtmlBasic(contentHtml), contentPlain: sanitizePlainText(contentHtml, 50000),
-      icon: sanitizePlainText(icon, 80), sortOrder: parseInt(sortOrder, 10) || 0,
+      icon: sanitizePlainText(icon, 80), imagePath: contentImagePath(req),
+      sortOrder: parseInt(sortOrder, 10) || 0,
       isPublished: String(isPublished) === 'true' || isPublished === true,
     });
     req.flash('success', 'Manifesto sector created.');
@@ -2594,7 +2715,7 @@ app.post('/admin/manifesto', requireAdmin, requirePermission('manifesto.create')
   }
 });
 
-app.post('/admin/manifesto/:id', requireAdmin, requirePermission('manifesto.edit'), async (req, res, next) => {
+app.post('/admin/manifesto/:id', requireAdmin, requirePermission('manifesto.edit'), contentImageMiddleware, csrfAfterUpload, async (req, res, next) => {
   try {
     const sector = await db.ManifestoSector.findByPk(req.params.id);
     if (!sector) { req.flash('error', 'Sector not found.'); return res.redirect('/admin/manifesto'); }
@@ -2605,6 +2726,9 @@ app.post('/admin/manifesto/:id', requireAdmin, requirePermission('manifesto.edit
     sector.icon = sanitizePlainText(req.body.icon, 80);
     sector.sortOrder = parseInt(req.body.sortOrder, 10) || 0;
     sector.isPublished = String(req.body.isPublished) === 'true' || req.body.isPublished === true;
+    const newImage = contentImagePath(req);
+    if (newImage) { removeContentImage(sector.imagePath); sector.imagePath = newImage; }
+    if (String(req.body.removeImage) === 'true' && !newImage) { removeContentImage(sector.imagePath); sector.imagePath = null; }
     await sector.save();
     req.flash('success', 'Manifesto sector updated.');
     res.redirect('/admin/manifesto');
@@ -2627,7 +2751,7 @@ app.get('/admin/scorecard', requireAdmin, requirePermission('scorecard.view'), a
   } catch (err) { next(err); }
 });
 
-app.post('/admin/scorecard/publication', requireAdmin, requirePermission('scorecard.create'), async (req, res, next) => {
+app.post('/admin/scorecard/publication', requireAdmin, requirePermission('scorecard.create'), contentImageMiddleware, csrfAfterUpload, async (req, res, next) => {
   try {
     const { title, edition, description, sortOrder, isPublished } = req.body;
     if (!title) { req.flash('error', 'Publication title is required.'); return res.redirect('/admin/scorecard'); }
@@ -2635,6 +2759,7 @@ app.post('/admin/scorecard/publication', requireAdmin, requirePermission('scorec
     await db.ScorecardPublication.create({
       title: sanitizePlainText(title, 220), slug, edition: sanitizePlainText(edition, 100),
       description: sanitizePlainText(description, 2000), sortOrder: parseInt(sortOrder, 10) || 0,
+      coverImagePath: contentImagePath(req),
       isPublished: String(isPublished) === 'true' || isPublished === true,
     });
     req.flash('success', 'Scorecard publication created.');
@@ -2956,7 +3081,7 @@ app.get('/admin/news', requireAdmin, requirePermission('news.view'), async (req,
   } catch (err) { next(err); }
 });
 
-app.post('/admin/news', requireAdmin, requirePermission('news.create'), async (req, res, next) => {
+app.post('/admin/news', requireAdmin, requirePermission('news.create'), contentImageMiddleware, csrfAfterUpload, async (req, res, next) => {
   try {
     const { title, excerpt, contentHtml, isPublished } = req.body;
     if (!title) { req.flash('error', 'Title is required.'); return res.redirect('/admin/news'); }
@@ -2964,6 +3089,7 @@ app.post('/admin/news', requireAdmin, requirePermission('news.create'), async (r
     await db.NewsPost.create({
       title: sanitizePlainText(title, 240), slug, excerpt: sanitizePlainText(excerpt, 500),
       contentHtml: sanitizeHtmlBasic(contentHtml), contentPlain: sanitizePlainText(contentHtml, 50000),
+      featuredImagePath: contentImagePath(req),
       authorAdminId: req.admin.id, isPublished: String(isPublished) === 'true' || isPublished === true,
       publishedAt: String(isPublished) === 'true' || isPublished === true ? new Date() : null,
     });
@@ -3016,6 +3142,49 @@ app.post('/admin/ai-config', requireAdmin, requirePermission('ai.edit'), (req, r
   } catch (err) { next(err); }
 });
 
+/* -------- Attach / replace the image on an existing content item -------- */
+app.post('/admin/news/:id/image', requireAdmin, requirePermission('news.edit'), contentImageMiddleware, csrfAfterUpload, async (req, res, next) => {
+  try {
+    const post = await db.NewsPost.findByPk(req.params.id);
+    if (!post) { req.flash('error', 'News post not found.'); return res.redirect('/admin/news'); }
+    const image = contentImagePath(req);
+    if (!image) { req.flash('error', 'Choose an image file first.'); return res.redirect('/admin/news'); }
+    removeContentImage(post.featuredImagePath);
+    post.featuredImagePath = image;
+    await post.save();
+    req.flash('success', 'News image updated.');
+    res.redirect('/admin/news');
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/events/:id/image', requireAdmin, requirePermission('events.edit'), contentImageMiddleware, csrfAfterUpload, async (req, res, next) => {
+  try {
+    const ev = await db.CampaignEvent.findByPk(req.params.id);
+    if (!ev) { req.flash('error', 'Event not found.'); return res.redirect('/admin/events'); }
+    const image = contentImagePath(req);
+    if (!image) { req.flash('error', 'Choose an image file first.'); return res.redirect('/admin/events'); }
+    removeContentImage(ev.imagePath);
+    ev.imagePath = image;
+    await ev.save();
+    req.flash('success', 'Event image updated.');
+    res.redirect('/admin/events');
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/scorecard/publication/:id/image', requireAdmin, requirePermission('scorecard.edit'), contentImageMiddleware, csrfAfterUpload, async (req, res, next) => {
+  try {
+    const pub = await db.ScorecardPublication.findByPk(req.params.id);
+    if (!pub) { req.flash('error', 'Publication not found.'); return res.redirect('/admin/scorecard'); }
+    const image = contentImagePath(req);
+    if (!image) { req.flash('error', 'Choose an image file first.'); return res.redirect('/admin/scorecard'); }
+    removeContentImage(pub.coverImagePath);
+    pub.coverImagePath = image;
+    await pub.save();
+    req.flash('success', 'Scorecard cover updated.');
+    res.redirect('/admin/scorecard');
+  } catch (err) { next(err); }
+});
+
 /* Site config */
 app.get('/admin/site-config', requireAdmin, requirePermission('site_config.view'), async (req, res, next) => {
   try {
@@ -3027,11 +3196,33 @@ app.get('/admin/site-config', requireAdmin, requirePermission('site_config.view'
 app.post('/admin/site-config', requireAdmin, requirePermission('site_config.edit'), async (req, res, next) => {
   try {
     const updates = req.body.settings || {};
+    let changed = 0;
+
     for (const [key, value] of Object.entries(updates)) {
-      const setting = await db.SiteSetting.findOne({ where: { key } });
-      if (setting) { setting.value = sanitizePlainText(String(value), 5000); await setting.save(); }
+      if (!/^[a-z0-9_]{1,120}$/i.test(key)) continue; // ignore junk field names
+      const clean = sanitizePlainText(String(value), 5000);
+      const [setting, created] = await db.SiteSetting.findOrCreate({
+        where: { key },
+        defaults: { key, value: clean, group: SITE_SETTING_GROUPS[key] || 'general' },
+      });
+      if (!created && setting.value !== clean) {
+        setting.value = clean;
+        await setting.save();
+        changed += 1;
+      }
     }
-    req.flash('success', 'Website settings saved.');
+
+    /* Make the new values visible immediately (the public templates read `site`
+       through a short-lived cache). */
+    invalidateSiteSettings();
+
+    await db.ActivityLog.create({
+      actorType: 'admin', actorId: req.admin.id, action: 'site_config.update', module: 'site_config',
+      ipHash: hashIp(req.ip), metaJson: JSON.stringify({ changedKeys: changed }),
+    }).catch(() => {});
+
+    console.log('[SETTINGS] Website settings saved', { adminId: req.admin.id, changed });
+    req.flash('success', 'Website settings saved — the public site now shows the new values.');
     res.redirect('/admin/site-config');
   } catch (err) { next(err); }
 });
@@ -3055,13 +3246,13 @@ app.get('/admin/events', requireAdmin, requirePermission('events.view'), async (
   } catch (err) { next(err); }
 });
 
-app.post('/admin/events', requireAdmin, requirePermission('events.create'), async (req, res, next) => {
+app.post('/admin/events', requireAdmin, requirePermission('events.create'), contentImageMiddleware, csrfAfterUpload, async (req, res, next) => {
   try {
     const { title, description, location, startsAt, endsAt, isPublished } = req.body;
     if (!title || !startsAt) { req.flash('error', 'Title and start time are required.'); return res.redirect('/admin/events'); }
     await db.CampaignEvent.create({
       title: sanitizePlainText(title, 240), description: sanitizePlainText(description, 2000),
-      location: sanitizePlainText(location, 300),
+      location: sanitizePlainText(location, 300), imagePath: contentImagePath(req),
       startsAt: new Date(startsAt), endsAt: endsAt ? new Date(endsAt) : null,
       isPublished: String(isPublished) === 'true' || isPublished === true,
     });

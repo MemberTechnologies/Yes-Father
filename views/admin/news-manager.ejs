@@ -9,7 +9,7 @@
 
 <section class="card">
   <div class="card__head"><h2 style="margin:0;">Create news post</h2></div>
-  <form action="/admin/news" method="POST">
+  <form action="/admin/news" method="POST" enctype="multipart/form-data">
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <div class="form-group">
       <label class="form-label">Title *</label>
@@ -42,6 +42,13 @@
       </div>
     </div>
     <div class="form-group">
+      
+    <div class="form-group">
+      <label class="form-label">Feature image <span style="color:var(--ink-500);font-weight:400;">(optional)</span></label>
+      <input type="file" name="imageFile" accept="image/*" class="form-input">
+      <p class="form-help">JPG, PNG or WebP — shown on the public page.</p>
+    </div>
+    <div class="form-group">
       <label class="form-check"><input type="checkbox" name="isPublished" value="true"> Publish immediately</label>
     </div>
     <button type="submit" class="btn btn--primary">Create post</button>
@@ -67,6 +74,11 @@
             <% if (p.excerpt) { %><p class="text-muted"><%= p.excerpt %></p><% } %>
           </div>
           <div class="news-item__actions">
+                        <form action="/admin/news/<%= p.id %>/image" method="POST" enctype="multipart/form-data" style="display:inline-flex;gap:.35rem;align-items:center;margin-left:.35rem;">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <input type="file" name="imageFile" accept="image/*" class="form-input" style="padding:.2rem .3rem;font-size:.72rem;max-width:170px;">
+              <button type="submit" class="btn btn--xs btn--outline">Image</button>
+            </form>
             <form action="/admin/news/<%= p.id %>/toggle-publish" method="POST">
               <input type="hidden" name="_csrf" value="<%= csrfToken %>">
               <button type="submit" class="btn btn--xs <%= p.isPublished ? 'btn--outline' : 'btn--primary' %>"><%= p.isPublished ? 'Unpublish' : 'Publish' %></button>

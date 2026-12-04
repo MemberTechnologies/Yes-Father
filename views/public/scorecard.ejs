@@ -12,6 +12,20 @@
 
   <section class="section">
     <div class="container">
+      <% const coveredEditions = (publications || []).filter(p => p.coverImagePath); %>
+      <% if (coveredEditions.length) { %>
+        <div class="edition-strip">
+          <% coveredEditions.forEach(p => { %>
+            <figure class="edition-card">
+              <img src="<%= p.coverImagePath %>" alt="<%= p.title %>" loading="lazy">
+              <figcaption>
+                <strong><%= p.title %></strong>
+                <% if (p.edition) { %><span><%= p.edition %></span><% } %>
+              </figcaption>
+            </figure>
+          <% }); %>
+        </div>
+      <% } %>
       <% if (publications && publications.length > 0 && publications.some(p => p.pages && p.pages.length > 0)) { %>
         <div class="book-toolbar">
           <div class="book-toolbar__pub">

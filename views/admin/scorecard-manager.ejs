@@ -11,7 +11,7 @@
   <div class="card__head">
     <h2 style="margin:0;">Create publication</h2>
   </div>
-  <form action="/admin/scorecard/publication" method="POST">
+  <form action="/admin/scorecard/publication" method="POST" enctype="multipart/form-data">
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <div class="form-row">
       <div class="form-group">
@@ -26,6 +26,11 @@
     <div class="form-group">
       <label class="form-label">Description</label>
       <textarea name="description" class="form-textarea" rows="2" maxlength="2000"></textarea>
+    <div class="form-group">
+      <label class="form-label">Cover image <span style="color:var(--ink-500);font-weight:400;">(optional)</span></label>
+      <input type="file" name="imageFile" accept="image/*" class="form-input">
+      <p class="form-help">JPG, PNG or WebP — shown on the public scorecard page.</p>
+    </div>
     </div>
     <div class="form-row">
       <div class="form-group">
@@ -51,6 +56,11 @@
           <p style="margin:.25rem 0 0;color:var(--ink-500);font-size:.85rem;"><%= (pub.pages || []).length %> page<%= (pub.pages || []).length === 1 ? '' : 's' %></p>
         </div>
         <div style="display:flex;gap:.5rem;flex-wrap:wrap;">
+                    <form action="/admin/scorecard/publication/<%= pub.id %>/image" method="POST" enctype="multipart/form-data" style="display:inline-flex;gap:.35rem;align-items:center;margin-left:.35rem;">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <input type="file" name="imageFile" accept="image/*" class="form-input" style="padding:.2rem .3rem;font-size:.72rem;max-width:170px;">
+            <button type="submit" class="btn btn--xs btn--outline">Cover</button>
+          </form>
           <form action="/admin/scorecard/publication/<%= pub.id %>/toggle-publish" method="POST">
             <input type="hidden" name="_csrf" value="<%= csrfToken %>">
             <button type="submit" class="btn btn--sm <%= pub.isPublished ? 'btn--outline' : 'btn--primary' %>">

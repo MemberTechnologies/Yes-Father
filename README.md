@@ -184,6 +184,35 @@ never leave you locked out. Change that password after signing in.
 - Remote fonts are preconnected and use `display=swap`; the assistant avatar is generated locally
   instead of being fetched.
 
+## Editable site settings (Website Configuration)
+
+These keys are edited in **Admin → Website Config** and are now rendered by the public site:
+
+| Setting | Where it appears |
+|---|---|
+| `site_title` | `<title>` fallback on public pages |
+| `site_tagline` | home hero headline **and** the `<meta name="description">` |
+| `contact_email` / `contact_phone` / `campaign_office_address` | contact page → “Ways to reach us” |
+| `facebook_url` … `whatsapp_url` | contact page → “Follow the campaign” |
+
+`DEFAULT_SITE_SETTINGS` in `app.js` is the single source of truth (used by the seeder, as the
+fallback when a row is missing, and exposed to every template as `site`). Values are cached in memory
+for 30 seconds and the cache is **invalidated the moment an admin saves**, so edits are visible
+immediately. Saving with `findOrCreate` also re-creates any key that was deleted from the table.
+
+## Media attachments (news, manifesto, scorecard, events)
+
+- **Create forms** gain a *Feature image* / *Cover image* file input (JPG, PNG or WebP).
+- **Existing items** get an inline *Image* / *Cover* uploader in the admin list; the manifesto edit
+  form also has a *Remove current image* checkbox.
+- Files land in **`public/uploads/content/`** (git-ignored), images only, size-limited by
+  `UPLOAD_MAX_SIZE_MB`, and the previous file is deleted when it is replaced.
+- Public rendering: home news cards, home event cards, manifesto sector headers, and a cover strip of
+  scorecard editions above the interactive book.
+- Multipart uploads validate CSRF after the file is parsed (`csrfAfterUpload`) and the endpoints are
+  registered in `MULTIPART_UPLOAD_ROUTES`, so the earlier “403 invalid csrf token” class of bug cannot
+  return.
+
 ## Live streaming
 
 Create a stream at `/admin/live` and paste either the 11-character YouTube video ID or a full
@@ -215,6 +244,8 @@ Per-task write-ups live in the project root as `RESULT-YYYY-MM-DD-<topic>.md`:
   CSRF (AI config, media, scorecard, avatar) and the error page crashed on missing locals.
 - `RESULT-2026-12-04-error-page-hardening-and-revision-marker.md` — standalone error pages, default
   view locals, `renderErrorSafely()`, and the `APP_REVISION` build marker on `/healthz`.
+- `RESULT-2026-12-04-site-settings-and-content-media.md` — Website Config values now render on the
+  public site, and news/manifesto/scorecard/events accept and display image attachments.
 
 ## License
 

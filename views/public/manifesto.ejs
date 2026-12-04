@@ -16,6 +16,9 @@
         <div class="sectors">
           <% sectors.forEach(s => { %>
             <article class="sector" id="sector-<%= s.slug %>">
+              <% if (s.imagePath) { %>
+                <div class="card-media card-media--wide"><img src="<%= s.imagePath %>" alt="<%= s.name %>" loading="lazy"></div>
+              <% } %>
               <div class="sector__head">
                 <div class="sector__icon"><%= s.icon ? s.icon : '◆' %></div>
                 <div>

@@ -15,7 +15,7 @@
         <span class="eyebrow" style="background:rgba(240,180,41,.2);color:var(--gold-400)">2027 — 2031</span>
         <h1 class="hero__title">
           <span class="hero__brand">Yes Father</span>
-          <span class="hero__title-sub">Consolidating the Mandate.<br>Building a Greater Benue.</span>
+          <span class="hero__title-sub"><%= (typeof site !== 'undefined' && site && site.site_tagline) ? site.site_tagline : 'Consolidating the Mandate. Building a Greater Benue.' %></span>
         </h1>
         <p class="hero__lede">Official campaign home for the re-election of His Excellency <strong>Reverend Father Hyacinth Iormem Alia</strong>, Executive Governor of Benue State.</p>
         <div class="hero__actions">
@@ -146,6 +146,9 @@
         <div class="news-grid">
           <% latestNews.forEach(post => { %>
             <article class="news-card">
+              <% if (post.featuredImagePath) { %>
+                <div class="card-media"><img src="<%= post.featuredImagePath %>" alt="<%= post.title %>" loading="lazy"></div>
+              <% } %>
               <div class="news-card__meta"><time><%= post.publishedAt ? new Date(post.publishedAt).toLocaleDateString('en-GB', { day:'numeric', month:'long', year:'numeric' }) : '' %></time></div>
               <h3 class="news-card__title"><%= post.title %></h3>
               <% if (post.excerpt) { %><p class="news-card__excerpt"><%= post.excerpt %></p><% } %>
@@ -173,6 +176,9 @@
       <div class="events-grid">
         <% upcomingEvents.forEach(ev => { const d = new Date(ev.startsAt); %>
           <article class="event-card">
+            <% if (ev.imagePath) { %>
+              <div class="card-media"><img src="<%= ev.imagePath %>" alt="<%= ev.title %>" loading="lazy"></div>
+            <% } %>
             <div class="event-card__date">
               <span class="event-card__day"><%= d.getDate() %></span>
               <span class="event-card__month"><%= d.toLocaleString('en-GB',{month:'short'}) %></span>

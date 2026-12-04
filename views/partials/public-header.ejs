@@ -6,8 +6,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#0a6b3d">
-  <meta name="description" content="<%= (typeof description !== 'undefined' && description) ? description : (APP_NAME + ' — Official campaign website.') %>">
-  <title><%= typeof title !== 'undefined' ? title : APP_NAME %></title>
+  <meta name="description" content="<%= (typeof description !== 'undefined' && description) ? description : ((typeof site !== 'undefined' && site && site.site_tagline) ? site.site_tagline : (APP_NAME + ' — Official campaign website.')) %>">
+  <title><%= typeof title !== 'undefined' ? title : ((typeof site !== 'undefined' && site && site.site_title) ? site.site_title : APP_NAME) %></title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>

@@ -9,7 +9,7 @@
 
 <section class="card">
   <div class="card__head"><h2 style="margin:0;">Create campaign event</h2></div>
-  <form action="/admin/events" method="POST">
+  <form action="/admin/events" method="POST" enctype="multipart/form-data">
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <div class="form-group">
       <label class="form-label">Event title *</label>
@@ -18,6 +18,11 @@
     <div class="form-group">
       <label class="form-label">Description</label>
       <textarea name="description" class="form-textarea" rows="2" maxlength="2000"></textarea>
+    <div class="form-group">
+      <label class="form-label">Feature image <span style="color:var(--ink-500);font-weight:400;">(optional)</span></label>
+      <input type="file" name="imageFile" accept="image/*" class="form-input">
+      <p class="form-help">JPG, PNG or WebP — shown on the public page.</p>
+    </div>
     </div>
     <div class="form-row">
       <div class="form-group">
@@ -60,6 +65,11 @@
               <td><%= new Date(ev.startsAt).toLocaleString('en-GB',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}) %></td>
               <td><span class="badge <%= ev.isPublished ? 'badge--green' : 'badge--gray' %>"><%= ev.isPublished ? 'Published' : 'Draft' %></span></td>
               <td class="actions">
+                                <form action="/admin/events/<%= ev.id %>/image" method="POST" enctype="multipart/form-data" style="display:inline-flex;gap:.35rem;align-items:center;margin-left:.35rem;">
+                  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                  <input type="file" name="imageFile" accept="image/*" class="form-input" style="padding:.2rem .3rem;font-size:.72rem;max-width:170px;">
+                  <button type="submit" class="btn btn--xs btn--outline">Image</button>
+                </form>
                 <form action="/admin/events/<%= ev.id %>/toggle-publish" method="POST" style="display:inline;">
                   <input type="hidden" name="_csrf" value="<%= csrfToken %>">
                   <button type="submit" class="btn btn--xs <%= ev.isPublished ? 'btn--outline' : 'btn--primary' %>"><%= ev.isPublished ? 'Unpublish' : 'Publish' %></button>
