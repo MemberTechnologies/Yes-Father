@@ -72,10 +72,20 @@
     font-size:.6rem;font-weight:700;letter-spacing:.05em;color:var(--ink-500);
   }
 
-  /* nav links: bold green, gold on hover and when active */
-  .site-nav__menu a{color:var(--green-800);font-weight:700;padding:.5rem .7rem;}
-  .site-nav__menu a:hover{color:var(--gold-500);background:rgba(240,180,41,.1);}
-  .site-nav__menu a.is-active{color:var(--gold-500);background:rgba(240,180,41,.14);font-weight:800;box-shadow:inset 0 -3px 0 var(--gold-500);}
+  /* nav links (the list only): bold green, gold on hover/active */
+  .site-nav__menu ul a{color:var(--green-800);font-weight:700;padding:.5rem .7rem;}
+  .site-nav__menu ul a:hover{color:var(--gold-500);background:rgba(240,180,41,.1);}
+  .site-nav__menu ul a.is-active{color:var(--gold-500);background:rgba(240,180,41,.14);font-weight:800;box-shadow:inset 0 -3px 0 var(--gold-500);}
+
+  /* CTA buttons keep their own colours — "Join the Movement" label is white */
+  .site-nav__cta .btn--primary{color:#fff;background:var(--green-700);border-color:var(--green-700);}
+  .site-nav__cta .btn--primary:hover{color:#fff;background:var(--green-800);border-color:var(--green-800);}
+  .site-nav__cta .btn--outline{color:var(--green-700);background:transparent;border-color:var(--green-700);}
+  .site-nav__cta .btn--outline:hover{color:#fff;background:var(--green-700);border-color:var(--green-700);}
+
+  /* small helper line under auth forms (e.g. "Administrator? Sign in") */
+  .auth-alt{text-align:center;font-size:.85rem;margin:.9rem 0 0;color:var(--ink-500);}
+  .auth-alt a{font-weight:700;}
 
   /* simple footer */
   .site-footer{background:var(--green-900);color:rgba(255,255,255,.82);padding:1.1rem 0;text-align:center;font-size:.85rem;margin-top:0;}

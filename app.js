@@ -1777,8 +1777,26 @@ app.post('/login', authLimiter, async (req, res, next) => {
 
     if (!email || !password) { req.flash('error', 'Email and password are required.'); return res.redirect('/login'); }
 
-    const user = await db.User.findOne({ where: { email: email.toLowerCase() } });
-    if (!user) { req.flash('error', 'Invalid email or password.'); return res.redirect('/login'); }
+    const lookupEmail = String(email || '').trim().toLowerCase();
+    const user = await db.User.findOne({ where: { email: lookupEmail } });
+    if (!user) {
+      /* Diagnose the most common mistake: an administrator email typed into the
+         supporter form. Administrators live in a different table and must use
+         /admin/login. */
+      const adminWithEmail = await db.Administrator.findOne({ where: { email: lookupEmail }, attributes: ['id'] });
+      if (adminWithEmail) {
+        console.warn('[AUTH] Sign-in attempted on the SUPPORTER form with an ADMINISTRATOR email — administrators must use /admin/login.', {
+          administratorId: adminWithEmail.id, email: maskEmail(lookupEmail), ipHash: hashIp(req.ip),
+        });
+        req.flash('error', 'That is an administrator account. Please sign in at /admin/login.');
+        return res.redirect('/admin/login');
+      }
+      console.warn('[AUTH] Supporter sign-in failed — no account with that email address.', {
+        email: maskEmail(lookupEmail), ipHash: hashIp(req.ip),
+      });
+      req.flash('error', 'Invalid email or password.');
+      return res.redirect('/login');
+    }
 
     if (user.lockedUntil && new Date(user.lockedUntil) > new Date()) {
       req.flash('error', 'Account temporarily locked. Please try again later.');
@@ -1790,6 +1808,9 @@ app.post('/login', authLimiter, async (req, res, next) => {
       user.loginAttempts = (user.loginAttempts || 0) + 1;
       if (user.loginAttempts >= 5) user.lockedUntil = new Date(Date.now() + 15 * 60 * 1000);
       await user.save();
+      console.warn('[AUTH] Supporter sign-in failed — password does not match the stored hash.', {
+        userId: user.id, email: maskEmail(lookupEmail), attempts: user.loginAttempts, locked: !!user.lockedUntil,
+      });
       req.flash('error', 'Invalid email or password.');
       return res.redirect('/login');
     }

@@ -209,6 +209,8 @@ Per-task write-ups live in the project root as `RESULT-YYYY-MM-DD-<topic>.md`:
 - `RESULT-2026-12-04-admin-login-and-nav-brand.md` — admin sign-in diagnostics, `isActive` check,
   `SUPER_ADMIN_RESET_PASSWORD` recovery flag, `scripts/set-admin-password.js`, and the exact-width
   solid-colour header wordmark.
+- `RESULT-2026-12-04-supporter-vs-admin-login-and-cta-colour.md` — why the "invalid email or password"
+  message meant the supporter form was used, cross-form diagnostics, and the white CTA label fix.
 
 ## License
 
