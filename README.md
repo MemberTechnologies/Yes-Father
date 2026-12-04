@@ -88,6 +88,51 @@ Passenger. After deploying, `https://<domain>/healthz` must return `{"database":
 `.htaccess` in the project root disables directory listings and blocks direct download of source,
 config, docs and logs when the folder is web-reachable.
 
+## Database schema & seeding
+
+Every boot runs a non-destructive bootstrap, so the app self-heals after a row is deleted or the
+tables are dropped:
+
+1. **Table check** — every model table is compared against the live schema (`SHOW TABLES`).
+   Missing tables are created (Sequelize emits `CREATE TABLE IF NOT EXISTS` with the model's
+   columns, indexes and foreign keys), and the app logs exactly which ones it created.
+2. **Column check** — `runSafeMigrations()` adds any missing columns to existing tables
+   (additive only: nothing is ever dropped, renamed or truncated).
+3. **Seed check** — permissions, roles, site settings, email templates, media categories, the AI
+   configuration and the super admin are created with `findOrCreate`, so any row deleted by hand
+   **comes back on the next restart**.
+
+If no administrator exists and `SUPER_ADMIN_EMAIL` / `SUPER_ADMIN_PASSWORD` are not configured, a
+super admin is generated and the credentials are printed once to `stderr.log` — a wiped database can
+never leave you locked out. Change that password after signing in.
+
+## Registration & email
+
+- Sign-up creates an **already-active** account (`isEmailVerified = true`) — email verification is
+  informational and never blocks sign-in. A confirmation email is still sent.
+- The form also collects an optional **Voter's Identification Number (VIN)**, stored encrypted at
+  rest alongside the optional NIN. Neither is ever displayed publicly.
+
+## Design & assets
+
+- `public/uploads/backgrounds/side-background.jpg` — background of the auth card's side panel
+  (login / register).
+- `public/uploads/backgrounds/hero-background.jpg` — background of the home hero and of every
+  page-hero band (About, Manifesto, Contact, …).
+- Upload those two JPGs there (the folder exists in the repo via `.gitkeep`); until they are present
+  the styled green gradient underneath is used, so nothing breaks.
+- Layout, typography and colour polish live in one stylesheet at the end of
+  `views/partials/public-footer.ejs`, which is loaded last on every public page and therefore wins
+  the cascade over page-specific rules.
+
+## Performance
+
+- `compression` gzips/deflates every text response (HTML, CSS, JS, JSON, SVG) above 1 KB.
+- Static assets are mounted **before** the session middleware, so images and CSS never touch the
+  session store; images/fonts get `Cache-Control: public, max-age=31536000` in production.
+- Remote fonts are preconnected and use `display=swap`; the assistant avatar is generated locally
+  instead of being fetched.
+
 ## Live streaming
 
 Create a stream at `/admin/live` and paste either the 11-character YouTube video ID or a full
@@ -105,6 +150,9 @@ Per-task write-ups live in the project root as `RESULT-YYYY-MM-DD-<topic>.md`:
   app must be registered via *Setup Node.js App*; adds Passenger socket-`PORT` support and `.htaccess`.
 - `RESULT-2026-12-04-503-super-admin-and-csp-turnstile.md` — 503 from a fatal super-admin seed, CSP
   `script-src-attr` violations from inline handlers, Turnstile hostname mismatch, missing favicon/avatar.
+- `RESULT-2026-12-04-seeding-registration-ui-overhaul.md` — self-healing schema/seed bootstrap,
+  no-verification registration with optional VIN, compact/branded public UI, background images,
+  compression and caching.
 
 ## License
 

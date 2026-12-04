@@ -17,6 +17,7 @@ const session = require('express-session');
 const SequelizeStore = require('connect-session-sequelize')(session.Store);
 const flash = require('connect-flash');
 const helmet = require('helmet');
+const compression = require('compression');
 const rateLimit = require('express-rate-limit');
 const csurf = require('csurf');
 const cookieParser = require('cookie-parser');
@@ -222,6 +223,8 @@ db.User = sequelize.define(
     phone: { type: DataTypes.STRING(30), allowNull: true },
     gender: { type: DataTypes.ENUM('male', 'female', 'other', 'prefer_not_to_say'), allowNull: true },
     ninEncrypted: { type: DataTypes.TEXT, allowNull: true },
+    /* Optional Voter's Identification Number, stored encrypted at rest. */
+    voterIdEncrypted: { type: DataTypes.TEXT, allowNull: true },
     passwordHash: { type: DataTypes.STRING(255), allowNull: false },
     isEmailVerified: { type: DataTypes.BOOLEAN, defaultValue: false },
     emailVerificationToken: { type: DataTypes.STRING(128), allowNull: true },
@@ -613,14 +616,68 @@ db.NewsPost.belongsTo(db.Administrator, { foreignKey: 'authorAdminId', as: 'auth
    4. DATABASE INITIALISATION & SAFE MIGRATION
    ------------------------------------------------------------------------- */
 
+/* Lists the model tables that do not exist in the database yet. */
+async function listMissingTables() {
+  const qi = sequelize.getQueryInterface();
+  let rawTables = [];
+  try {
+    rawTables = await qi.showAllTables();
+  } catch (err) {
+    console.warn('[DB] Could not list existing tables:', err.message);
+    return [];
+  }
+
+  const existing = new Set(
+    rawTables.map((t) => {
+      if (typeof t === 'string') return t.toLowerCase();
+      return String(t.tableName || t.TABLE_NAME || t.name || '').toLowerCase();
+    })
+  );
+
+  const missing = [];
+  for (const model of Object.values(sequelize.models)) {
+    const table = model.getTableName();
+    const name = typeof table === 'string' ? table : table.tableName;
+    if (!existing.has(String(name).toLowerCase())) missing.push(String(name));
+  }
+  return missing;
+}
+
+/* Ensures every table and every seed row exists on EVERY boot:
+   - missing tables are created (Sequelize emits CREATE TABLE IF NOT EXISTS with
+     the model's columns, indexes and foreign keys — the same shape as the
+     hand-written DDL);
+   - missing columns on tables that already exist are added by
+     runSafeMigrations() (additive only — nothing is ever dropped or renamed);
+   - reference data (permissions, roles, site settings, email templates, media
+     categories, AI config, super admin) is (re)created with findOrCreate, so a
+     row that was deleted by hand comes back on the next restart. */
 async function initializeDatabase() {
   await sequelize.authenticate();
   console.log('[DB] Connection established.');
 
+  const missingBefore = await listMissingTables();
+  const firstRun = missingBefore.length > 0;
+  if (firstRun) console.log('[DB] Creating missing tables:', missingBefore.join(', '));
+
   await sequelize.sync({ alter: false, force: false });
-  console.log('[DB] Tables synchronised (non-destructive).');
+
+  const missingAfter = await listMissingTables();
+  if (missingAfter.length) {
+    console.error('[DB] Tables still missing after sync:', missingAfter.join(', '));
+    console.error('[DB] Grant the database user CREATE / ALTER / INDEX privileges and restart.');
+  } else {
+    console.log(`[DB] Schema verified — ${firstRun ? 'missing tables created' : 'all tables present'} (non-destructive).`);
+  }
 
   await runSafeMigrations();
+  await runSeeders(firstRun);
+
+  console.log('[DB] Initialisation complete.');
+}
+
+async function runSeeders(firstRun) {
+  if (firstRun) console.log('[SEED] Fresh or partial database detected — seeding initial data.');
   await seedPermissions();
   await seedRoles();
   await seedSuperAdmin();
@@ -628,14 +685,13 @@ async function initializeDatabase() {
   await seedDefaultAiConfiguration();
   await seedDefaultEmailTemplates();
   await seedDefaultMediaCategories();
-
-  console.log('[DB] Initialisation complete.');
 }
 
 async function runSafeMigrations() {
   const qi = sequelize.getQueryInterface();
   const migrations = [
     { table: 'users', column: 'nin_encrypted', definition: { type: DataTypes.TEXT, allowNull: true } },
+    { table: 'users', column: 'voter_id_encrypted', definition: { type: DataTypes.TEXT, allowNull: true } },
     { table: 'administrators', column: 'avatar_path', definition: { type: DataTypes.STRING(500), allowNull: true } },
     { table: 'news_posts', column: 'deleted_at', definition: { type: DataTypes.DATE, allowNull: true } },
     { table: 'media_items', column: 'deleted_at', definition: { type: DataTypes.DATE, allowNull: true } },
@@ -788,22 +844,41 @@ async function seedSuperAdmin() {
     return;
   }
 
-  /* No administrator exists yet and no seed credentials are configured. Log
-     loudly and keep the public site online — only /admin/login is unusable
-     until the two variables are added and the app restarted. */
-  if (!email || !password) {
-    console.error('[ERROR] No administrator exists yet and SUPER_ADMIN_EMAIL / SUPER_ADMIN_PASSWORD are not set in .env — admin sign-in is unavailable until you add them and restart the app.');
-    return;
+  /* No administrator exists yet. Prefer the configured credentials; if they are
+     missing (or too short) generate a working account instead, so a fresh or
+     hand-wiped database is never left without a way to sign in. The generated
+     password is printed once, here and in stderr.log. */
+  let seedEmail = email;
+  let seedPassword = password;
+  let generated = false;
+
+  if (!seedEmail) {
+    let host = 'localhost';
+    try { host = new URL(APP_URL).hostname; } catch (_) { /* keep default */ }
+    seedEmail = `superadmin@${host}`;
+    generated = true;
   }
-  if (!isValidPassword(password)) {
-    console.error('[ERROR] SUPER_ADMIN_PASSWORD must be 8-128 characters — no administrator was created.');
-    return;
+  if (!isValidPassword(seedPassword)) {
+    seedPassword = `Yf!${crypto.randomBytes(9).toString('hex')}`;
+    generated = true;
   }
-  const passwordHash = await bcrypt.hash(password, 12);
-  const admin = await db.Administrator.create({ fullName, email, passwordHash, isSuperAdmin: true, isActive: true });
+
+  const passwordHash = await bcrypt.hash(seedPassword, 12);
+  const admin = await db.Administrator.create({ fullName, email: seedEmail, passwordHash, isSuperAdmin: true, isActive: true });
   const superAdminRole = await db.Role.findOne({ where: { slug: 'super-admin' } });
   if (superAdminRole) await admin.addRole(superAdminRole);
-  console.log('[SEED] Super Admin created:', email);
+
+  if (generated) {
+    console.warn('[SEED] =============================================================');
+    console.warn('[SEED] Super Admin created with GENERATED credentials — sign in and');
+    console.warn('[SEED] change the password immediately:');
+    console.warn(`[SEED]   URL      : ${APP_URL.replace(/\/$/, '')}/admin/login`);
+    console.warn(`[SEED]   Email    : ${seedEmail}`);
+    console.warn(`[SEED]   Password : ${seedPassword}`);
+    console.warn('[SEED] =============================================================');
+  } else {
+    console.log('[SEED] Super Admin created:', seedEmail);
+  }
 }
 
 async function seedDefaultSettings() {
@@ -820,7 +895,7 @@ async function seedDefaultSettings() {
     { key: 'whatsapp_url', value: '', group: 'social' },
     { key: 'turnstile_enabled', value: 'true', group: 'security' },
     { key: 'registration_enabled', value: 'true', group: 'security' },
-    { key: 'require_email_verification', value: 'true', group: 'security' },
+    { key: 'require_email_verification', value: 'false', group: 'security' },
     { key: 'login_max_attempts', value: '5', group: 'security' },
     { key: 'session_timeout_minutes', value: '1440', group: 'security' },
   ];
@@ -954,6 +1029,25 @@ app.use(
   })
 );
 
+/* gzip/deflate every text response (HTML, CSS, JS, JSON, SVG). This is the
+   single biggest win for first-load speed on a shared host. */
+app.use(compression({ threshold: 1024, level: 6 }));
+
+/* Long-lived caching for static assets. Images/fonts are immutable in practice
+   and cut repeat-visit transfer to zero; HTML is never served from /public. */
+const STATIC_ASSET_RE = /\.(?:woff2?|ttf|otf|eot|jpe?g|png|webp|avif|gif|svg|ico)$/i;
+app.use(
+  express.static(path.join(__dirname, 'public'), {
+    maxAge: NODE_ENV === 'production' ? '30d' : 0,
+    etag: true,
+    setHeaders(res, filePath) {
+      if (NODE_ENV === 'production' && STATIC_ASSET_RE.test(filePath)) {
+        res.setHeader('Cache-Control', 'public, max-age=31536000');
+      }
+    },
+  })
+);
+
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 app.use(cookieParser());
@@ -1025,12 +1119,8 @@ const aiLimiter = rateLimit({
 
 app.use(globalLimiter);
 
-app.use(
-  express.static(path.join(__dirname, 'public'), {
-    maxAge: NODE_ENV === 'production' ? '7d' : 0,
-    etag: true,
-  })
-);
+/* Static assets are already mounted above (before session/CSRF), so asset
+   requests never touch the session store. */
 
 app.use(async (req, res, next) => {
   res.locals.APP_NAME = APP_NAME;
@@ -1581,7 +1671,7 @@ app.post('/register', authLimiter, async (req, res, next) => {
     }
 
     const turnstileEnabled = await getBoolSetting(req, 'turnstile_enabled', true);
-    const { fullName, email, phone, gender, nin, password, confirmPassword, 'cf-turnstile-response': turnstileToken } = req.body;
+    const { fullName, email, phone, gender, nin, voterId, password, confirmPassword, 'cf-turnstile-response': turnstileToken } = req.body;
 
     const turnstileOk = await verifyTurnstile(turnstileToken, req.ip, { enabled: turnstileEnabled });
     if (!turnstileOk) {
@@ -1601,13 +1691,18 @@ app.post('/register', authLimiter, async (req, res, next) => {
     const verificationToken = makeToken(32);
     const verificationExpires = new Date(Date.now() + 24 * 60 * 60 * 1000);
 
+    /* Accounts are active immediately — email verification is optional. The
+       token is still generated and emailed so the address can be confirmed
+       later, but isEmailVerified is set now so sign-in is never blocked. */
     const user = await db.User.create({
       fullName: sanitizePlainText(fullName, 160),
       email: email.toLowerCase(),
       phone: sanitizePlainText(phone, 30),
       gender: ['male', 'female', 'other', 'prefer_not_to_say'].includes(gender) ? gender : null,
       ninEncrypted: nin ? encryptSensitive(sanitizePlainText(nin, 20)) : null,
+      voterIdEncrypted: voterId ? encryptSensitive(sanitizePlainText(voterId, 30)) : null,
       passwordHash,
+      isEmailVerified: true,
       emailVerificationToken: verificationToken,
       emailVerificationExpires: verificationExpires,
     });
@@ -1615,7 +1710,7 @@ app.post('/register', authLimiter, async (req, res, next) => {
     const verifyUrl = `${APP_URL}/verify-email?token=${verificationToken}&email=${encodeURIComponent(user.email)}`;
     await sendTemplatedEmail('verify_email', user.email, { fullName: user.fullName, verifyUrl });
 
-    req.flash('success', 'Registration successful. Please check your email to verify your account.');
+    req.flash('success', 'Registration successful — your account is active. You can sign in now; a confirmation email is on its way.');
     res.redirect('/login');
   } catch (err) { next(err); }
 });
@@ -1644,7 +1739,6 @@ app.get('/login', (req, res) => {
 app.post('/login', authLimiter, async (req, res, next) => {
   try {
     const turnstileEnabled = await getBoolSetting(req, 'turnstile_enabled', true);
-    const requireVerification = await getBoolSetting(req, 'require_email_verification', true);
     const { email, password, 'cf-turnstile-response': turnstileToken } = req.body;
 
     const turnstileOk = await verifyTurnstile(turnstileToken, req.ip, { enabled: turnstileEnabled });
@@ -1669,9 +1763,11 @@ app.post('/login', authLimiter, async (req, res, next) => {
       return res.redirect('/login');
     }
 
-    if (requireVerification && !user.isEmailVerified) {
-      req.flash('error', 'Please verify your email address before signing in.');
-      return res.redirect('/login');
+    /* Email verification is informational only — accounts are active the moment
+       they are created, so sign-in is never blocked on it. The confirmation
+       email is still sent and the link still works; we just note the state. */
+    if (!user.isEmailVerified) {
+      console.log('[AUTH] Sign-in with an unverified address (allowed; verification is informational only).', { userId: user.id });
     }
 
     user.loginAttempts = 0; user.lockedUntil = null; user.lastLoginAt = new Date();
