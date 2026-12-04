@@ -5,7 +5,7 @@
     <header class="yf-chat__head">
       <div class="yf-chat__id">
         <span class="yf-chat__avatar" aria-hidden="true">
-          <img src="<%= aiConfig.assistantIconPath %>" alt="" onerror="this.style.display='none';this.parentElement.classList.add('is-fallback');" loading="lazy">
+          <img src="<%= aiConfig.assistantIconPath %>" alt="" data-yf-avatar loading="lazy">
           <span class="yf-chat__avatar-fallback">YF</span>
         </span>
         <div>
@@ -86,6 +86,14 @@
 </style>
 <script>
 (function(){
+  /* CSP-safe avatar fallback: inline onerror handlers are blocked because our
+     Content-Security-Policy sets script-src-attr 'none'. */
+  document.querySelectorAll('img[data-yf-avatar]').forEach(function(img){
+    function fallback(){ img.style.display='none'; if(img.parentElement) img.parentElement.classList.add('is-fallback'); }
+    if(img.complete && img.naturalWidth===0) fallback();
+    img.addEventListener('error', fallback);
+  });
+
   const launcher=document.getElementById('yfChatLauncher');
   const panel=document.getElementById('yfChatPanel');
   const body=document.getElementById('yfChatBody');

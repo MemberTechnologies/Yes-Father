@@ -103,6 +103,8 @@ Per-task write-ups live in the project root as `RESULT-YYYY-MM-DD-<topic>.md`:
   `stderr.log` logging, `/healthz` endpoint and startup diagnostics.
 - `RESULT-2026-12-04-wmca-online-directory-listing.md` — "Index of /" on LiteSpeed/cPanel: the Node
   app must be registered via *Setup Node.js App*; adds Passenger socket-`PORT` support and `.htaccess`.
+- `RESULT-2026-12-04-503-super-admin-and-csp-turnstile.md` — 503 from a fatal super-admin seed, CSP
+  `script-src-attr` violations from inline handlers, Turnstile hostname mismatch, missing favicon/avatar.
 
 ## License
 

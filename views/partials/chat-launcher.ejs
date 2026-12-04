@@ -1,7 +1,7 @@
 <% if (aiConfig && aiConfig.assistantName) { %>
 <button type="button" class="yf-chat-launcher" id="yfChatLauncher" aria-label="Open <%= aiConfig.assistantName %> assistant" aria-controls="yfChatPanel">
   <span class="yf-chat-launcher__avatar" aria-hidden="true">
-    <img src="<%= aiConfig.assistantIconPath %>" alt="" onerror="this.style.display='none';this.parentElement.classList.add('is-fallback');" loading="lazy">
+    <img src="<%= aiConfig.assistantIconPath %>" alt="" data-yf-avatar loading="lazy">
     <span class="yf-chat-launcher__fallback">YF</span>
   </span>
   <span class="yf-chat-launcher__label"><%= aiConfig.assistantName %></span>

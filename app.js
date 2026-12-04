@@ -73,6 +73,24 @@ const ASSISTANT_UPLOAD_DIR = path.join(UPLOAD_ROOT, 'assistant');
   if (!fs.existsSync(d)) fs.mkdirSync(d, { recursive: true });
 });
 
+/* The assistant avatar default used to point at a PNG that never existed, so
+   every public page logged a 404 and rendered a broken image. Generate an SVG
+   placeholder on boot instead: no binary asset is needed in git and the file is
+   served by the app's static middleware. */
+const DEFAULT_ASSISTANT_ICON_SRC = '/uploads/assistant/default-avatar.svg';
+const DEFAULT_ASSISTANT_ICON_FILE = path.join(ASSISTANT_UPLOAD_DIR, 'default-avatar.svg');
+if (!fs.existsSync(DEFAULT_ASSISTANT_ICON_FILE)) {
+  const defaultAvatarSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Assistant">'
+    + '<rect width="64" height="64" rx="32" fill="#0a6b3d"/>'
+    + '<text x="32" y="42" text-anchor="middle" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="26" font-weight="700" fill="#ffffff">YF</text>'
+    + '</svg>\n';
+  try {
+    fs.writeFileSync(DEFAULT_ASSISTANT_ICON_FILE, defaultAvatarSvg, 'utf8');
+  } catch (err) {
+    console.error('[INIT] Could not write the default assistant avatar:', err.message);
+  }
+}
+
 /* ---------------------------------------------------------------------------
    0b. DURABLE FILE LOGGING — stderr.log
    Every console.error/warn/log is mirrored (with an ISO timestamp and level)
@@ -755,13 +773,30 @@ async function seedRoles() {
 
 async function seedSuperAdmin() {
   const email = (process.env.SUPER_ADMIN_EMAIL || '').trim().toLowerCase();
-  const password = process.env.SUPER_ADMIN_PASSWORD;
+  const password = process.env.SUPER_ADMIN_PASSWORD || '';
   const fullName = (process.env.SUPER_ADMIN_FULL_NAME || 'Super Administrator').trim();
-  if (!email || !password) throw new Error('SUPER_ADMIN_EMAIL and SUPER_ADMIN_PASSWORD must be set in .env');
 
-  const existing = await db.Administrator.findOne({ where: { email } });
+  /* Check for an existing super admin FIRST. Once one exists the .env values are
+     irrelevant, so removing them must never be able to take the site down
+     (previously this threw and the whole app exited → HTTP 503 for every page). */
+  const existing = await db.Administrator.findOne({
+    where: email ? { email } : { isSuperAdmin: true },
+    attributes: ['id', 'email'],
+  });
   if (existing) {
     console.log('[SEED] Super Admin already exists; credentials left unchanged.');
+    return;
+  }
+
+  /* No administrator exists yet and no seed credentials are configured. Log
+     loudly and keep the public site online — only /admin/login is unusable
+     until the two variables are added and the app restarted. */
+  if (!email || !password) {
+    console.error('[ERROR] No administrator exists yet and SUPER_ADMIN_EMAIL / SUPER_ADMIN_PASSWORD are not set in .env — admin sign-in is unavailable until you add them and restart the app.');
+    return;
+  }
+  if (!isValidPassword(password)) {
+    console.error('[ERROR] SUPER_ADMIN_PASSWORD must be 8-128 characters — no administrator was created.');
     return;
   }
   const passwordHash = await bcrypt.hash(password, 12);
@@ -1024,12 +1059,12 @@ app.use(async (req, res, next) => {
     res.locals.aiConfig = aiConfig
       ? {
           assistantName: aiConfig.assistantName,
-          assistantIconPath: aiConfig.assistantIconPath || '/uploads/assistant/default-avatar.png',
+          assistantIconPath: aiConfig.assistantIconPath || DEFAULT_ASSISTANT_ICON_SRC,
           welcomeMessage: aiConfig.welcomeMessage,
         }
-      : { assistantName: 'Yes Fada', assistantIconPath: '/uploads/assistant/default-avatar.png', welcomeMessage: 'Hello! How can I help you?' };
+      : { assistantName: 'Yes Fada', assistantIconPath: DEFAULT_ASSISTANT_ICON_SRC, welcomeMessage: 'Hello! How can I help you?' };
   } catch (_) {
-    res.locals.aiConfig = { assistantName: 'Yes Fada', assistantIconPath: '/uploads/assistant/default-avatar.png', welcomeMessage: 'Hello! How can I help you?' };
+    res.locals.aiConfig = { assistantName: 'Yes Fada', assistantIconPath: DEFAULT_ASSISTANT_ICON_SRC, welcomeMessage: 'Hello! How can I help you?' };
   }
   next();
 });
@@ -1134,7 +1169,17 @@ async function verifyTurnstile(token, remoteIp, options = {}) {
      verification is not applicable — allow the request through. */
   if (!enabled || !secretConfigured) return true;
 
-  if (!token) return false;
+  if (!token) {
+    /* No token means the widget never rendered (CSP, missing/incorrect site key,
+       or a hostname that is not allowed on the Turnstile widget). Log it so the
+       real cause shows up in stderr.log instead of a silent form rejection. */
+    console.error('[TURNSTILE] No token submitted — the widget did not render or was blocked. Rejecting the request.', {
+      enabled,
+      siteKeyConfigured: (process.env.TURNSTILE_SITE_KEY || '').trim().length > 0,
+      remoteIp: remoteIp || null,
+    });
+    return false;
+  }
 
   try {
     const params = new URLSearchParams();
@@ -1148,9 +1193,23 @@ async function verifyTurnstile(token, remoteIp, options = {}) {
       body: params.toString(),
     });
     const data = await resp.json();
-    return !!data.success;
+
+    if (!data.success) {
+      /* Cloudflare's error codes name the exact problem, e.g. invalid-input-secret
+         (wrong secret key), invalid-input-response (expired/reused token) or a
+         hostname that is not allowed on the widget. */
+      console.error('[TURNSTILE] Verification rejected by Cloudflare', {
+        errorCodes: data['error-codes'] || [],
+        hostname: data.hostname || null,
+        action: data.action || null,
+        remoteIp: remoteIp || null,
+      });
+      return false;
+    }
+
+    return true;
   } catch (err) {
-    console.error('[TURNSTILE] Verification error:', err.message);
+    console.error('[TURNSTILE] Verification request failed:', err.message);
     return false;
   }
 }
@@ -3017,7 +3076,17 @@ async function start() {
   });
 
   try {
-    if ((process.env.TURNSTILE_SECRET_KEY || '').length === 0) console.warn('[WARN] TURNSTILE_SECRET_KEY is not set. Spam protection is effectively disabled.');
+    /* Turnstile sanity check: a site key without a secret (or vice-versa) is a
+       very common misconfiguration that silently rejects every form. */
+    const turnstileSite = (process.env.TURNSTILE_SITE_KEY || '').trim();
+    const turnstileSecret = (process.env.TURNSTILE_SECRET_KEY || '').trim();
+    if (turnstileSite && !turnstileSecret) {
+      console.warn('[WARN] TURNSTILE_SITE_KEY is set but TURNSTILE_SECRET_KEY is empty — the widget renders but server-side verification is skipped.');
+    } else if (!turnstileSite && turnstileSecret) {
+      console.error('[ERROR] TURNSTILE_SECRET_KEY is set but TURNSTILE_SITE_KEY is empty — no widget is rendered, so contact/login/register will always fail verification. Set the site key, or clear both to disable Turnstile.');
+    } else if (!turnstileSite && !turnstileSecret) {
+      console.warn('[WARN] Turnstile is not configured — spam protection is effectively disabled.');
+    }
     if (!process.env.GEMINI_API_KEY && !process.env.GROQ_API_KEY) console.warn('[WARN] No AI provider API keys configured. Yes Fada will be unavailable.');
 
     await initializeDatabase();

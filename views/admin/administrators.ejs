@@ -82,7 +82,7 @@
               <td><% if (a.isActive) { %><span class="badge badge--green">Active</span><% } else { %><span class="badge badge--red">Disabled</span><% } %></td>
               <td class="actions">
                 <% if (!a.isSuperAdmin) { %>
-                  <button type="button" class="btn btn--xs btn--outline" onclick="openRoleEditor(<%= a.id %>, '<%= a.fullName.replace(/'/g, "\\'") %>')">Edit roles</button>
+                  <button type="button" class="btn btn--xs btn--outline" data-role-edit="<%= a.id %>" data-role-name="<%= a.fullName %>">Edit roles</button>
                 <% } else { %>
                   <span class="text-muted">Protected</span>
                 <% } %>
@@ -100,7 +100,7 @@
   <div class="modal">
     <div class="modal__head">
       <h3>Edit roles — <span id="roleEditorName"></span></h3>
-      <button type="button" class="modal__close" onclick="closeRoleEditor()">✕</button>
+      <button type="button" class="modal__close" data-role-close>✕</button>
     </div>
     <div class="modal__body">
       <form id="roleEditorForm" method="POST">
@@ -114,7 +114,7 @@
           </label>
         <% } }); %>
         <div style="margin-top:1.25rem;display:flex;gap:.5rem;justify-content:flex-end;">
-          <button type="button" class="btn btn--outline" onclick="closeRoleEditor()">Cancel</button>
+          <button type="button" class="btn btn--outline" data-role-close>Cancel</button>
           <button type="submit" class="btn btn--primary">Save roles</button>
         </div>
       </form>
@@ -141,6 +141,16 @@
   }
   document.getElementById('roleEditor').addEventListener('click', (e) => {
     if (e.target.id === 'roleEditor') closeRoleEditor();
+  });
+
+  /* CSP-safe wiring: data attributes replace the inline onclick handlers. */
+  document.addEventListener('click', function (event) {
+    const editBtn = event.target.closest('[data-role-edit]');
+    if (editBtn) {
+      openRoleEditor(editBtn.getAttribute('data-role-edit'), editBtn.getAttribute('data-role-name') || '');
+      return;
+    }
+    if (event.target.closest('[data-role-close]')) closeRoleEditor();
   });
 </script>
 
