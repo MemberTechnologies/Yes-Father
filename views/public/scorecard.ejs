@@ -1,0 +1,324 @@
+<%- include('../partials/public-header', { title: title }) %>
+<%- include('../partials/public-nav') %>
+
+<main id="main">
+  <section class="page-hero">
+    <div class="container">
+      <span class="eyebrow">2023 – 2027 Record</span>
+      <h1>Governor's Scorecard</h1>
+      <p class="page-hero__lede">An interactive record of verified development projects, milestones and sector outcomes. Published by the campaign administration.</p>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container">
+      <% if (publications && publications.length > 0 && publications.some(p => p.pages && p.pages.length > 0)) { %>
+        <div class="book-toolbar">
+          <div class="book-toolbar__pub">
+            <label for="pubSelect" class="visually-hidden">Select publication</label>
+            <select id="pubSelect" class="form-select" aria-label="Select a scorecard edition">
+              <% publications.forEach((p, i) => { %>
+                <% if (p.pages && p.pages.length > 0) { %>
+                  <option value="<%= i %>"><%= p.title %><%= p.edition ? ' — ' + p.edition : '' %></option>
+                <% } %>
+              <% }); %>
+            </select>
+          </div>
+          <div class="book-toolbar__actions">
+            <button type="button" class="btn btn--outline btn--sm" id="prevBtn" aria-label="Previous page">‹ Prev</button>
+            <span class="book-toolbar__indicator" id="pageIndicator" aria-live="polite">Page 1 of 1</span>
+            <button type="button" class="btn btn--primary btn--sm" id="nextBtn" aria-label="Next page">Next ›</button>
+            <button type="button" class="btn btn--outline btn--sm" id="viewModeBtn" aria-label="Toggle single or two-page view">Single page</button>
+          </div>
+        </div>
+
+        <div class="book-stage" id="bookStage">
+          <div class="book" id="book" role="region" aria-label="Interactive scorecard book">
+            <div class="book__page book__page--left" id="bookLeft" aria-live="polite"></div>
+            <div class="book__page book__page--right" id="bookRight" aria-live="polite"></div>
+            <div class="book__flipper" id="bookFlipper" aria-hidden="true">
+              <div class="book__face book__face--front" id="flipperFront"></div>
+              <div class="book__face book__face--back" id="flipperBack"></div>
+            </div>
+          </div>
+        </div>
+        <div class="book-hint">
+          <p><strong>Tips:</strong> use the buttons, your arrow keys, or swipe left/right on mobile to turn pages.</p>
+        </div>
+      <% } else { %>
+        <div class="empty-state">
+          <h3>Scorecard content coming soon</h3>
+          <p>Scorecard editions are published by the campaign administration. Please check back shortly.</p>
+        </div>
+      <% } %>
+    </div>
+  </section>
+</main>
+
+<%- include('../partials/public-footer') %>
+<%- include('../partials/chat-launcher') %>
+<%- include('../partials/chat-interface') %>
+
+<style>
+  .page-hero{background:linear-gradient(135deg,var(--green-800),var(--green-600));color:#fff;padding:5rem 0 4rem;}
+  .page-hero h1{color:#fff;font-size:clamp(2rem,4vw,3rem);margin-bottom:.75rem;}
+  .page-hero__lede{color:rgba(255,255,255,.85);font-size:1.1rem;max-width:680px;margin:0;}
+  .book-toolbar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:1rem;margin-bottom:1.5rem;background:#fff;padding:1rem 1.25rem;border-radius:var(--radius-lg);box-shadow:var(--shadow-sm);border:1px solid rgba(6,61,34,.08);}
+  .book-toolbar__pub{flex:1;min-width:220px;}
+  .book-toolbar__actions{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;}
+  .book-toolbar__indicator{font-size:.88rem;color:var(--ink-700);font-weight:600;min-width:90px;text-align:center;}
+  .book-stage{perspective:2600px;perspective-origin:center;background:linear-gradient(135deg,#f0efe6,#e6e2d2);border-radius:var(--radius-xl);padding:2.5rem 2rem;box-shadow:inset 0 0 80px rgba(6,61,34,.08);}
+  .book{position:relative;display:grid;grid-template-columns:1fr 1fr;gap:0;max-width:1100px;margin-inline:auto;aspect-ratio:16/10;transform-style:preserve-3d;}
+  .book::before{content:"";position:absolute;left:50%;top:-12px;bottom:-12px;width:14px;margin-left:-7px;background:linear-gradient(90deg,#c9b98a,#8a7a4a,#c9b98a);border-radius:2px;box-shadow:0 0 20px rgba(0,0,0,.2);z-index:2;pointer-events:none;}
+  .book__page{position:relative;background:#fdfaf0;border-radius:4px;overflow:hidden;box-shadow:inset 0 0 40px rgba(0,0,0,.05),0 10px 30px rgba(0,0,0,.15);padding:2rem 2rem 2.5rem;display:flex;flex-direction:column;color:var(--ink-900);}
+  .book__page--left{border-top-left-radius:8px;border-bottom-left-radius:8px;}
+  .book__page--right{border-top-right-radius:8px;border-bottom-right-radius:8px;}
+  .book__flipper{position:absolute;top:0;left:50%;width:50%;height:100%;transform-origin:left center;transform-style:preserve-3d;transition:transform .95s cubic-bezier(.7,.05,.25,1);pointer-events:none;z-index:5;}
+  .book__face{position:absolute;inset:0;backface-visibility:hidden;background:#fdfaf0;border-radius:4px;box-shadow:inset 0 0 40px rgba(0,0,0,.05);padding:2rem 2rem 2.5rem;overflow:hidden;display:flex;flex-direction:column;}
+  .book__face--back{transform:rotateY(180deg);}
+  .page-inner{display:flex;flex-direction:column;height:100%;font-size:.95rem;line-height:1.55;}
+  .page-inner__header{display:flex;justify-content:space-between;align-items:baseline;padding-bottom:.5rem;border-bottom:1px solid rgba(6,61,34,.12);margin-bottom:.75rem;}
+  .page-inner__num{font-family:var(--font-display);font-weight:800;font-size:.85rem;color:var(--green-700);letter-spacing:.08em;}
+  .page-inner__sector{font-size:.75rem;color:var(--ink-500);text-transform:uppercase;letter-spacing:.06em;}
+  .page-inner__title{font-family:var(--font-display);font-weight:700;font-size:1.15rem;margin:0 0 .5rem;color:var(--ink-900);}
+  .page-inner__media{position:relative;width:100%;aspect-ratio:16/10;background:#e8e2d0;border-radius:6px;overflow:hidden;margin:.5rem 0 .75rem;display:grid;place-items:center;color:var(--ink-500);font-size:.85rem;}
+  .page-inner__media img{width:100%;height:100%;object-fit:cover;}
+  .page-inner__media video{width:100%;height:100%;object-fit:contain;background:#000;}
+  .page-inner__caption{font-size:.9rem;color:var(--ink-700);font-style:italic;margin:0 0 .5rem;}
+  .page-inner__desc{font-size:.88rem;color:var(--ink-700);overflow:auto;flex:1;}
+  .page-inner__desc p{margin-bottom:.5rem;}
+  .page-inner__desc ul,.page-inner__desc ol{margin:.25rem 0 .5rem 1.2rem;padding:0;}
+  .page-inner__meta{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.75rem;padding-top:.5rem;border-top:1px solid rgba(6,61,34,.1);font-size:.72rem;color:var(--ink-500);}
+  .page-inner__meta span{padding:.15rem .55rem;background:rgba(10,107,61,.08);border-radius:999px;color:var(--green-800);font-weight:600;}
+  .book-hint{text-align:center;margin-top:1.5rem;color:var(--ink-500);font-size:.9rem;}
+  @media(max-width:820px){
+    .book{grid-template-columns:1fr;aspect-ratio:4/5;}
+    .book::before{display:none;}
+    .book__page--left{display:none;}
+    .book__page--right{border-radius:8px;}
+    .book__flipper{display:none;}
+    .book-stage{padding:1.25rem;}
+  }
+</style>
+
+<script>
+(function(){
+  const pubsData = <%- JSON.stringify(publications.map(p => ({
+    id: p.id,
+    title: p.title,
+    edition: p.edition || '',
+    pages: (p.pages || []).slice().sort((a,b)=>a.pageNumber-b.pageNumber).map(pg => ({
+      pageNumber: pg.pageNumber,
+      title: pg.title || '',
+      caption: pg.caption || '',
+      descriptionHtml: pg.descriptionHtml || '',
+      sector: pg.sector || '',
+      projectLocation: pg.projectLocation || '',
+      projectDate: pg.projectDate || '',
+      mediaType: pg.mediaType,
+      mediaPath: pg.mediaPath || '',
+      thumbnailPath: pg.thumbnailPath || pg.mediaPath || ''
+    }))
+  }))).replace(/</g, '\\u003c') %>;
+
+  const validPubs = pubsData.filter(p => p.pages && p.pages.length > 0);
+  if (validPubs.length === 0) return;
+
+  const pubSelect = document.getElementById('pubSelect');
+  const prevBtn = document.getElementById('prevBtn');
+  const nextBtn = document.getElementById('nextBtn');
+  const indicator = document.getElementById('pageIndicator');
+  const viewModeBtn = document.getElementById('viewModeBtn');
+  const leftEl = document.getElementById('bookLeft');
+  const rightEl = document.getElementById('bookRight');
+  const flipper = document.getElementById('bookFlipper');
+  const flipperFront = document.getElementById('flipperFront');
+  const flipperBack = document.getElementById('flipperBack');
+
+  let pubIndex = 0;
+  let spread = 0;
+  let flipping = false;
+  let singleMode = window.matchMedia('(max-width: 820px)').matches;
+
+  function currentPages(){ return validPubs[pubIndex].pages; }
+  function totalSpreads(){ return singleMode ? currentPages().length : Math.ceil(currentPages().length / 2); }
+
+  function renderPageHTML(page){
+    if(!page){
+      return '<div class="page-inner"><div class="page-inner__header"><span class="page-inner__num">—</span></div></div>';
+    }
+    let media = '';
+    if(page.mediaType === 'image' && page.mediaPath){
+      media = '<div class="page-inner__media"><img src="'+encodeURI(page.mediaPath)+'" alt="" loading="lazy"></div>';
+    } else if(page.mediaType === 'video' && page.mediaPath){
+      media = '<div class="page-inner__media"><video src="'+encodeURI(page.mediaPath)+'" controls preload="metadata"></video></div>';
+    } else if(page.mediaType === 'document' && page.mediaPath){
+      media = '<div class="page-inner__media">📄 <a href="'+encodeURI(page.mediaPath)+'" target="_blank" rel="noopener">Open document</a></div>';
+    }
+    const metaBits = [];
+    if(page.sector) metaBits.push('<span>'+escapeHtml(page.sector)+'</span>');
+    if(page.projectLocation) metaBits.push('<span>📍 '+escapeHtml(page.projectLocation)+'</span>');
+    if(page.projectDate) metaBits.push('<span>🗓 '+escapeHtml(page.projectDate)+'</span>');
+    return '<div class="page-inner">'
+      + '<div class="page-inner__header"><span class="page-inner__num">Page '+page.pageNumber+'</span>'+(page.sector?'<span class="page-inner__sector">'+escapeHtml(page.sector)+'</span>':'')+'</div>'
+      + (page.title?'<h3 class="page-inner__title">'+escapeHtml(page.title)+'</h3>':'')
+      + media
+      + (page.caption?'<p class="page-inner__caption">'+escapeHtml(page.caption)+'</p>':'')
+      + (page.descriptionHtml?'<div class="page-inner__desc">'+page.descriptionHtml+'</div>':'')
+      + (metaBits.length?'<div class="page-inner__meta">'+metaBits.join('')+'</div>':'')
+      + '</div>';
+  }
+  function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));}
+
+  function pagesForSpread(i){
+    const pages = currentPages();
+    if(singleMode){
+      return { left:null, right:pages[i] || null };
+    }
+    return { left: pages[i*2] || null, right: pages[i*2+1] || null };
+  }
+
+  function paintSpread(i){
+    const {left, right} = pagesForSpread(i);
+    leftEl.innerHTML = renderPageHTML(left);
+    rightEl.innerHTML = renderPageHTML(right);
+    const pages = currentPages();
+    const start = singleMode ? i+1 : i*2+1;
+    const end = singleMode ? i+1 : Math.min(i*2+2, pages.length);
+    indicator.textContent = 'Page ' + start + (end>start?'–'+end:'') + ' of ' + pages.length;
+    prevBtn.disabled = i === 0;
+    nextBtn.disabled = i >= totalSpreads() - 1;
+  }
+
+  function flipForward(done){
+    if(flipping) return;
+    if(spread >= totalSpreads()-1) return;
+    flipping = true;
+    const pages = currentPages();
+    const currentRight = pages[spread*2+1];
+    const nextLeft = pages[(spread+1)*2];
+    const nextRight = pages[(spread+1)*2+1];
+    flipperFront.innerHTML = renderPageHTML(currentRight);
+    flipperBack.innerHTML = renderPageHTML(nextLeft);
+    rightEl.innerHTML = renderPageHTML(nextRight);
+    requestAnimationFrame(() => {
+      flipper.style.transition = 'transform .95s cubic-bezier(.7,.05,.25,1)';
+      flipper.style.transform = 'rotateY(-180deg)';
+    });
+    setTimeout(() => {
+      leftEl.innerHTML = renderPageHTML(nextLeft);
+      spread++;
+      const pages2 = currentPages();
+      const start = spread*2+1;
+      const end = Math.min(spread*2+2, pages2.length);
+      indicator.textContent = 'Page ' + start + (end>start?'–'+end:'') + ' of ' + pages2.length;
+      prevBtn.disabled = spread === 0;
+      nextBtn.disabled = spread >= totalSpreads()-1;
+      flipper.style.transition = 'none';
+      flipper.style.transform = 'rotateY(0deg)';
+      flipping = false;
+      if(done) done();
+    }, 960);
+  }
+
+  function flipBackward(done){
+    if(flipping) return;
+    if(spread <= 0) return;
+    flipping = true;
+    const pages = currentPages();
+    const prevLeft = pages[(spread-1)*2];
+    const prevRight = pages[(spread-1)*2+1];
+    const currentLeft = pages[spread*2];
+    flipperFront.innerHTML = renderPageHTML(prevRight);
+    flipperBack.innerHTML = renderPageHTML(currentLeft);
+    leftEl.innerHTML = renderPageHTML(prevLeft);
+    rightEl.innerHTML = renderPageHTML(pages[spread*2+1]);
+    flipper.style.transition = 'none';
+    flipper.style.transform = 'rotateY(-180deg)';
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        flipper.style.transition = 'transform .95s cubic-bezier(.7,.05,.25,1)';
+        flipper.style.transform = 'rotateY(0deg)';
+      });
+    });
+    setTimeout(() => {
+      rightEl.innerHTML = renderPageHTML(prevRight);
+      spread--;
+      const pages2 = currentPages();
+      const start = spread*2+1;
+      const end = Math.min(spread*2+2, pages2.length);
+      indicator.textContent = 'Page ' + start + (end>start?'–'+end:'') + ' of ' + pages2.length;
+      prevBtn.disabled = spread === 0;
+      nextBtn.disabled = spread >= totalSpreads()-1;
+      flipper.style.transition = 'none';
+      flipper.style.transform = 'rotateY(0deg)';
+      flipping = false;
+      if(done) done();
+    }, 960);
+  }
+
+  function goNext(){
+    if(singleMode){
+      if(spread >= currentPages().length-1) return;
+      spread++;
+      paintSpread(spread);
+    } else {
+      flipForward();
+    }
+  }
+  function goPrev(){
+    if(singleMode){
+      if(spread <= 0) return;
+      spread--;
+      paintSpread(spread);
+    } else {
+      flipBackward();
+    }
+  }
+
+  nextBtn.addEventListener('click', goNext);
+  prevBtn.addEventListener('click', goPrev);
+
+  document.addEventListener('keydown', (e)=>{
+    if(!document.getElementById('book')) return;
+    if(e.key === 'ArrowRight') goNext();
+    if(e.key === 'ArrowLeft') goPrev();
+  });
+
+  // Touch swipe
+  let touchX = null;
+  const stage = document.getElementById('bookStage');
+  stage.addEventListener('touchstart', (e)=>{ touchX = e.touches[0].clientX; }, {passive:true});
+  stage.addEventListener('touchend', (e)=>{
+    if(touchX === null) return;
+    const dx = e.changedTouches[0].clientX - touchX;
+    touchX = null;
+    if(Math.abs(dx) < 50) return;
+    if(dx < 0) goNext(); else goPrev();
+  }, {passive:true});
+
+  if(pubSelect){
+    pubSelect.addEventListener('change', ()=>{
+      pubIndex = parseInt(pubSelect.value, 10) || 0;
+      spread = 0;
+      paintSpread(0);
+    });
+  }
+
+  viewModeBtn.addEventListener('click', ()=>{
+    singleMode = !singleMode;
+    viewModeBtn.textContent = singleMode ? 'Two pages' : 'Single page';
+    // Switch to single-page only if user wants; CSS also forces single on mobile.
+    document.getElementById('book').classList.toggle('book--single', singleMode);
+    spread = 0;
+    paintSpread(0);
+  });
+
+  // initialize
+  if(window.matchMedia('(max-width: 820px)').matches){
+    singleMode = true;
+    viewModeBtn.textContent = 'Two pages';
+  }
+  paintSpread(0);
+})();
+</script>

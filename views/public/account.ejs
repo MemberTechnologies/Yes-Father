@@ -1,0 +1,119 @@
+<%- include('../partials/public-header', { title: title }) %>
+<%- include('../partials/public-nav') %>
+
+<main id="main">
+  <section class="page-hero">
+    <div class="container">
+      <span class="eyebrow">My Account</span>
+      <h1>Welcome, <%= currentUser.fullName.split(' ')[0] %></h1>
+      <p class="page-hero__lede">Manage your profile, password and account security.</p>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container">
+      <% if (flash.error && flash.error.length) { %>
+        <div class="flash flash--error"><% flash.error.forEach(m => { %><div><%= m %></div><% }); %></div>
+      <% } %>
+      <% if (flash.success && flash.success.length) { %>
+        <div class="flash flash--success"><% flash.success.forEach(m => { %><div><%= m %></div><% }); %></div>
+      <% } %>
+
+      <div class="account-grid">
+        <div class="account-side">
+          <div class="account-card">
+            <div class="account-avatar"><%= currentUser.fullName.charAt(0).toUpperCase() %></div>
+            <h2><%= currentUser.fullName %></h2>
+            <p class="account-email"><%= currentUser.email %></p>
+            <% if (currentUser.isEmailVerified) { %><span class="account-badge">✓ Verified</span><% } else { %><span class="account-badge account-badge--warn">Unverified</span><% } %>
+          </div>
+          <div class="account-card">
+            <h3>Account info</h3>
+            <dl class="account-dl">
+              <dt>Registered</dt><dd><%= new Date(currentUser.createdAt).toLocaleDateString('en-GB') %></dd>
+              <dt>Last login</dt><dd><%= currentUser.lastLoginAt ? new Date(currentUser.lastLoginAt).toLocaleString('en-GB') : '—' %></dd>
+            </dl>
+            <form action="/logout" method="POST">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <button type="submit" class="btn btn--outline btn--sm btn--block">Sign out</button>
+            </form>
+          </div>
+        </div>
+
+        <div class="account-main">
+          <div class="card">
+            <h2>Profile</h2>
+            <form action="/account/profile" method="POST">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <div class="form-group">
+                <label for="fullName" class="form-label">Full name</label>
+                <input type="text" id="fullName" name="fullName" class="form-input" value="<%= currentUser.fullName %>" required maxlength="160">
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="phone" class="form-label">Phone</label>
+                  <input type="tel" id="phone" name="phone" class="form-input" value="<%= currentUser.phone || '' %>" maxlength="30">
+                </div>
+                <div class="form-group">
+                  <label for="gender" class="form-label">Gender</label>
+                  <select id="gender" name="gender" class="form-select">
+                    <option value="">Prefer not to say</option>
+                    <option value="male" <%= currentUser.gender === 'male' ? 'selected' : '' %>>Male</option>
+                    <option value="female" <%= currentUser.gender === 'female' ? 'selected' : '' %>>Female</option>
+                    <option value="other" <%= currentUser.gender === 'other' ? 'selected' : '' %>>Other</option>
+                  </select>
+                </div>
+              </div>
+              <button type="submit" class="btn btn--primary btn--sm">Save changes</button>
+            </form>
+          </div>
+
+          <div class="card" style="margin-top:1.5rem;">
+            <h2>Change password</h2>
+            <form action="/account/password" method="POST">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <div class="form-group">
+                <label for="currentPassword" class="form-label">Current password</label>
+                <input type="password" id="currentPassword" name="currentPassword" class="form-input" required autocomplete="current-password">
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="newPassword" class="form-label">New password</label>
+                  <input type="password" id="newPassword" name="newPassword" class="form-input" required minlength="8" autocomplete="new-password">
+                </div>
+                <div class="form-group">
+                  <label for="confirmPassword" class="form-label">Confirm new password</label>
+                  <input type="password" id="confirmPassword" name="confirmPassword" class="form-input" required minlength="8" autocomplete="new-password">
+                </div>
+              </div>
+              <button type="submit" class="btn btn--primary btn--sm">Change password</button>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<%- include('../partials/public-footer') %>
+<%- include('../partials/chat-launcher') %>
+<%- include('../partials/chat-interface') %>
+
+<style>
+  .page-hero{background:linear-gradient(135deg,var(--green-800),var(--green-600));color:#fff;padding:5rem 0 4rem;}
+  .page-hero h1{color:#fff;font-size:clamp(2rem,4vw,3rem);margin-bottom:.75rem;}
+  .page-hero__lede{color:rgba(255,255,255,.85);font-size:1.1rem;max-width:680px;margin:0;}
+  .account-grid{display:grid;grid-template-columns:320px 1fr;gap:2rem;}
+  @media(max-width:900px){.account-grid{grid-template-columns:1fr;}}
+  .account-card{background:#fff;border-radius:var(--radius-lg);padding:1.5rem;border:1px solid rgba(6,61,34,.08);box-shadow:var(--shadow-sm);margin-bottom:1rem;text-align:center;}
+  .account-card h3{font-size:.85rem;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-500);margin-bottom:1rem;text-align:left;}
+  .account-avatar{width:64px;height:64px;border-radius:50%;background:linear-gradient(135deg,var(--green-700),var(--green-500));color:#fff;display:grid;place-items:center;font-family:var(--font-display);font-weight:800;font-size:1.4rem;margin:0 auto .75rem;}
+  .account-card h2{font-size:1.05rem;margin-bottom:.25rem;}
+  .account-email{font-size:.85rem;color:var(--ink-500);margin-bottom:.75rem;}
+  .account-badge{display:inline-block;padding:.25rem .65rem;border-radius:999px;background:var(--green-100);color:var(--green-800);font-size:.75rem;font-weight:600;}
+  .account-badge--warn{background:var(--gold-100);color:#8a6a00;}
+  .account-dl{display:grid;grid-template-columns:auto 1fr;gap:.5rem 1rem;font-size:.85rem;text-align:left;margin:0 0 1rem;}
+  .account-dl dt{color:var(--ink-500);}
+  .account-dl dd{margin:0;color:var(--ink-900);font-weight:500;}
+  .card h2{font-size:1.25rem;margin-bottom:1.25rem;}
+</style>

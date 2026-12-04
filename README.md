@@ -1,0 +1,67 @@
+# Yes Father — Governor Hyacinth Alia 2027–2031
+
+Campaign website and content-management platform for the **Yes Father** re-election campaign.
+It is a single Express application (`app.js`) with server-rendered EJS views and a MySQL database accessed through Sequelize.
+
+## Features
+
+- **Public site** — home, about, manifesto, scorecard, media centre, news, contact, live streaming.
+- **User accounts** — registration, email verification, sign-in, password reset.
+- **Admin console** (`/admin`) — dashboard, users, administrators, roles & permissions, news, events,
+  media library, manifesto, scorecard, live streams, contact messages, email settings, AI configuration,
+  social/site/security settings, activity logs, reports and profile.
+- **"Yes Fada" AI assistant** — Google Gemini (primary) with Groq fallback and optional live web search.
+- **Live streaming** — YouTube embeds via `youtubeVideoId`; the legacy MediaMTX columns
+  (`streamKey`, `playbackUrl`, `recordingUrl`) are kept for backward compatibility.
+- **Hardening** — Helmet CSP, CSRF protection, rate limiting, Cloudflare Turnstile, bcrypt hashing,
+  hashed IPs in logs, cryptographically random tokens.
+
+## Requirements
+
+- Node.js >= 20
+- MySQL 8+ (or MariaDB 10.6+)
+
+## Setup
+
+```bash
+npm install
+copy .env.example .env      # Windows  (macOS/Linux: cp .env.example .env)
+npm start                   # http://localhost:3000
+```
+
+Create an **empty** database and database user first, then set the values in `.env`
+(`SESSION_SECRET` is mandatory and must be at least 32 characters).
+
+On first boot the app creates every table (`sequelize.sync({ alter: false })`), applies additive
+`runSafeMigrations()` column migrations, and seeds permissions, roles, the super administrator,
+default site settings, AI configuration, email templates and media categories.
+
+Admin sign-in: `/admin/login`, using `SUPER_ADMIN_EMAIL` / `SUPER_ADMIN_PASSWORD` from `.env`.
+Change that password immediately after the first sign-in.
+
+## Scripts
+
+| Command | Description |
+| --- | --- |
+| `npm start` | Start the server (`node app.js`) |
+| `npm run dev` | Same as `npm start` (restart manually after edits) |
+
+## Project structure
+
+```text
+app.js          Entire backend: models, safe migrations, seeders, middleware and all routes
+views/          EJS templates — admin/, public/, partials/, errors/
+public/         Static assets; public/uploads/* is git-ignored (folders are recreated on boot)
+.env.example    Documented environment template (secrets are placeholders)
+```
+
+## Live streaming
+
+Create a stream at `/admin/live` and paste either the 11-character YouTube video ID or a full
+YouTube link (the server normalises `watch?v=`, `youtu.be/`, `/embed/`, `/live/`, `/shorts/` and
+Studio `/video/<id>/edit` URLs). While `status = live` and `isPublic = true`, `/live` embeds
+`https://www.youtube.com/embed/<id>`. Make sure the video allows embedding.
+
+## License
+
+Proprietary — all rights reserved. Not for public redistribution.

@@ -1,0 +1,126 @@
+<%- include('../partials/public-header', { title: title }) %>
+<%- include('../partials/public-nav') %>
+
+<main id="main">
+  <section class="page-hero">
+    <div class="container">
+      <span class="eyebrow">Media Centre</span>
+      <h1>Photos, Videos &amp; Publications</h1>
+      <p class="page-hero__lede">Official campaign media assets, press materials and downloadable publications.</p>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container">
+      <form class="media-filters" method="GET" action="/media" role="search">
+        <div class="media-filters__field">
+          <label for="q" class="visually-hidden">Search media</label>
+          <input type="search" id="q" name="q" class="form-input" placeholder="Search by title or description…" value="<%= query.q %>">
+        </div>
+        <div class="media-filters__field">
+          <label for="category" class="visually-hidden">Category</label>
+          <select id="category" name="category" class="form-select">
+            <option value="">All categories</option>
+            <% categories.forEach(c => { %>
+              <option value="<%= c.slug %>" <%= query.category === c.slug ? 'selected' : '' %>><%= c.name %></option>
+            <% }); %>
+          </select>
+        </div>
+        <div class="media-filters__field">
+          <label for="type" class="visually-hidden">Type</label>
+          <select id="type" name="type" class="form-select">
+            <option value="">All types</option>
+            <% ['image','video','audio','document','press_release','speech','interview'].forEach(t => { %>
+              <option value="<%= t %>" <%= query.type === t ? 'selected' : '' %>><%= t.replace('_',' ') %></option>
+            <% }); %>
+          </select>
+        </div>
+        <button type="submit" class="btn btn--primary btn--sm">Filter</button>
+      </form>
+
+      <% if (items && items.length > 0) { %>
+        <div class="media-grid">
+          <% items.forEach(item => { %>
+            <article class="media-card">
+              <div class="media-card__preview">
+                <% if (item.mediaType === 'image' && item.filePath) { %>
+                  <img src="<%= item.thumbnailPath || item.filePath %>" alt="<%= item.title %>" loading="lazy">
+                <% } else if (item.mediaType === 'video' && item.filePath) { %>
+                  <video src="<%= item.filePath %>" controls preload="metadata" aria-label="<%= item.title %>"></video>
+                <% } else if (item.mediaType === 'audio' && item.filePath) { %>
+                  <div class="media-card__audio">🎧<audio src="<%= item.filePath %>" controls preload="metadata" aria-label="<%= item.title %>"></audio></div>
+                <% } else { %>
+                  <div class="media-card__placeholder"><span>📄</span></div>
+                <% } %>
+              </div>
+              <div class="media-card__body">
+                <div class="media-card__meta">
+                  <% if (item.category) { %><span class="media-card__cat"><%= item.category.name %></span><% } %>
+                  <span class="media-card__type"><%= item.mediaType.replace('_',' ') %></span>
+                </div>
+                <h3 class="media-card__title"><%= item.title %></h3>
+                <% if (item.description) { %><p class="media-card__desc"><%= item.description %></p><% } %>
+                <div class="media-card__actions">
+                  <% if (item.externalUrl) { %>
+                    <a href="<%= item.externalUrl %>" target="_blank" rel="noopener" class="btn btn--outline btn--sm">Open</a>
+                  <% } else if (item.filePath && item.downloadable) { %>
+                    <a href="<%= item.filePath %>" download class="btn btn--outline btn--sm">Download</a>
+                  <% } %>
+                  <% if (item.filePath) { %>
+                    <a href="<%= item.filePath %>" target="_blank" rel="noopener" class="btn btn--primary btn--sm">View</a>
+                  <% } %>
+                </div>
+              </div>
+            </article>
+          <% }); %>
+        </div>
+
+        <% if (totalPages > 1) { %>
+          <nav class="pagination" aria-label="Media pagination">
+            <% if (currentPage > 1) { %>
+              <a href="?page=<%= currentPage-1 %>&category=<%= query.category %>&type=<%= query.type %>&q=<%= query.q %>" class="btn btn--outline btn--sm">‹ Prev</a>
+            <% } %>
+            <span>Page <%= currentPage %> of <%= totalPages %></span>
+            <% if (currentPage < totalPages) { %>
+              <a href="?page=<%= currentPage+1 %>&category=<%= query.category %>&type=<%= query.type %>&q=<%= query.q %>" class="btn btn--primary btn--sm">Next ›</a>
+            <% } %>
+          </nav>
+        <% } %>
+      <% } else { %>
+        <div class="empty-state">
+          <h3>No media items match your filters</h3>
+          <p>Try adjusting your search or check back soon. Media is published by the campaign administration.</p>
+        </div>
+      <% } %>
+    </div>
+  </section>
+</main>
+
+<%- include('../partials/public-footer') %>
+<%- include('../partials/chat-launcher') %>
+<%- include('../partials/chat-interface') %>
+
+<style>
+  .page-hero{background:linear-gradient(135deg,var(--green-800),var(--green-600));color:#fff;padding:5rem 0 4rem;}
+  .page-hero h1{color:#fff;font-size:clamp(2rem,4vw,3rem);margin-bottom:.75rem;}
+  .page-hero__lede{color:rgba(255,255,255,.85);font-size:1.1rem;max-width:680px;margin:0;}
+  .media-filters{display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:.75rem;margin-bottom:2rem;background:#fff;padding:1.25rem;border-radius:var(--radius-lg);box-shadow:var(--shadow-sm);border:1px solid rgba(6,61,34,.08);}
+  @media(max-width:760px){.media-filters{grid-template-columns:1fr;}}
+  .media-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:1.5rem;}
+  .media-card{background:#fff;border-radius:var(--radius-lg);overflow:hidden;border:1px solid rgba(6,61,34,.08);box-shadow:var(--shadow-sm);display:flex;flex-direction:column;transition:transform .25s,box-shadow .25s;}
+  .media-card:hover{transform:translateY(-3px);box-shadow:var(--shadow-lg);}
+  .media-card__preview{aspect-ratio:16/10;background:#eef3ef;overflow:hidden;display:grid;place-items:center;}
+  .media-card__preview img{width:100%;height:100%;object-fit:cover;}
+  .media-card__preview video{width:100%;height:100%;object-fit:contain;background:#000;}
+  .media-card__audio{display:flex;flex-direction:column;align-items:center;gap:.5rem;padding:1rem;width:100%;}
+  .media-card__audio audio{width:100%;}
+  .media-card__placeholder{font-size:2.5rem;color:var(--green-500);}
+  .media-card__body{padding:1.15rem 1.25rem 1.25rem;display:flex;flex-direction:column;gap:.5rem;flex:1;}
+  .media-card__meta{display:flex;gap:.5rem;flex-wrap:wrap;font-size:.75rem;}
+  .media-card__cat{padding:.15rem .55rem;border-radius:999px;background:var(--green-100);color:var(--green-800);font-weight:600;}
+  .media-card__type{padding:.15rem .55rem;border-radius:999px;background:var(--gold-100);color:#8a6a00;font-weight:600;text-transform:capitalize;}
+  .media-card__title{font-size:1.05rem;margin:0;}
+  .media-card__desc{font-size:.88rem;color:var(--ink-500);margin:0;flex:1;}
+  .media-card__actions{display:flex;gap:.5rem;margin-top:.5rem;flex-wrap:wrap;}
+  .pagination{display:flex;justify-content:center;align-items:center;gap:1rem;margin-top:2.5rem;font-size:.9rem;color:var(--ink-500);}
+</style>

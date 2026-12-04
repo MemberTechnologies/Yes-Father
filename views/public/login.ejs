@@ -1,0 +1,64 @@
+<%- include('../partials/public-header', { title: title }) %>
+<%- include('../partials/public-nav') %>
+
+<main id="main">
+  <section class="auth-wrap">
+    <div class="auth-card">
+      <div class="auth-card__side">
+        <a href="/" class="auth-card__brand">Yes Father</a>
+        <h2>Welcome back.</h2>
+        <p>Sign in to access your supporter account, event updates and campaign information.</p>
+      </div>
+      <div class="auth-card__body">
+        <h1>Sign in</h1>
+        <% if (flash.error && flash.error.length) { %>
+          <div class="flash flash--error"><% flash.error.forEach(m => { %><div><%= m %></div><% }); %></div>
+        <% } %>
+        <% if (flash.success && flash.success.length) { %>
+          <div class="flash flash--success"><% flash.success.forEach(m => { %><div><%= m %></div><% }); %></div>
+        <% } %>
+        <% if (flash.info && flash.info.length) { %>
+          <div class="flash flash--info"><% flash.info.forEach(m => { %><div><%= m %></div><% }); %></div>
+        <% } %>
+
+        <form action="/login" method="POST" novalidate>
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <div class="form-group">
+            <label for="email" class="form-label">Email</label>
+            <input type="email" id="email" name="email" class="form-input" required autocomplete="email">
+          </div>
+          <div class="form-group">
+            <label for="password" class="form-label">Password</label>
+            <input type="password" id="password" name="password" class="form-input" required autocomplete="current-password">
+          </div>
+          <% if (turnstileSiteKey) { %>
+            <div class="form-group"><div class="cf-turnstile" data-sitekey="<%= turnstileSiteKey %>"></div></div>
+            <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+          <% } %>
+          <div class="auth-card__row">
+            <a href="/forgot-password">Forgot password?</a>
+            <a href="/register">Create account</a>
+          </div>
+          <button type="submit" class="btn btn--primary btn--block">Sign in</button>
+        </form>
+      </div>
+    </div>
+  </section>
+</main>
+
+<%- include('../partials/public-footer') %>
+<%- include('../partials/chat-launcher') %>
+<%- include('../partials/chat-interface') %>
+
+<style>
+  .auth-wrap{min-height:calc(100vh - 120px);display:grid;place-items:center;padding:3rem 1rem;background:linear-gradient(135deg,var(--green-50),#eef7f1);}
+  .auth-card{width:min(900px,100%);display:grid;grid-template-columns:1fr 1.1fr;background:#fff;border-radius:var(--radius-xl);overflow:hidden;box-shadow:var(--shadow-lg);}
+  @media(max-width:760px){.auth-card{grid-template-columns:1fr;}}
+  .auth-card__side{background:linear-gradient(135deg,var(--green-800),var(--green-600));color:#fff;padding:2.5rem;display:flex;flex-direction:column;justify-content:center;}
+  .auth-card__brand{font-family:var(--font-display);font-weight:800;font-size:1.1rem;color:var(--gold-400);margin-bottom:2rem;}
+  .auth-card__side h2{color:#fff;font-size:1.6rem;margin-bottom:.75rem;}
+  .auth-card__side p{color:rgba(255,255,255,.85);margin:0;}
+  .auth-card__body{padding:2.5rem;}
+  .auth-card__body h1{font-size:1.6rem;margin-bottom:1.5rem;}
+  .auth-card__row{display:flex;justify-content:space-between;margin-bottom:1.25rem;font-size:.88rem;}
+</style>

@@ -1,0 +1,185 @@
+    </main>
+    <footer class="admin-footer">
+      <p>© <%= new Date().getFullYear() %> Yes Father Campaign Administration</p>
+      <p>Signed in as <strong><%= currentAdmin ? currentAdmin.email : '—' %></strong></p>
+    </footer>
+  </div>
+</div>
+<div class="sidebar-overlay" id="sidebarOverlay" hidden></div>
+
+<style>
+  .admin-footer{padding:.85rem 1.5rem;border-top:1px solid rgba(6,61,34,.08);background:#fff;display:flex;justify-content:space-between;flex-wrap:wrap;gap:.5rem;font-size:.78rem;color:var(--ink-500);}
+  .admin-footer p{margin:0;}
+  .sidebar-overlay{position:fixed;inset:0;background:rgba(6,61,34,.4);z-index:150;display:none;}
+  .sidebar-overlay.is-open{display:block;}
+</style>
+
+<script>
+(function(){
+  const shell = document.getElementById('adminShell');
+  const sidebar = document.getElementById('adminSidebar');
+  const toggle = document.getElementById('sidebarToggle');
+  const overlay = document.getElementById('sidebarOverlay');
+
+  function isMobile() { return window.matchMedia('(max-width: 900px)').matches; }
+
+  // Persist collapse state on desktop
+  const stored = localStorage.getItem('yf.sidebar.collapsed');
+  if (stored === '1' && !isMobile()) {
+    shell.classList.add('is-collapsed');
+    toggle.setAttribute('aria-expanded', 'false');
+  }
+  if (stored === '1' && isMobile()) {
+    // do not restore collapsed on mobile
+    localStorage.removeItem('yf.sidebar.collapsed');
+  }
+
+  toggle.addEventListener('click', () => {
+    if (isMobile()) {
+      const open = sidebar.classList.toggle('is-open');
+      overlay.classList.toggle('is-open', open);
+      overlay.hidden = !open;
+      toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    } else {
+      const collapsed = shell.classList.toggle('is-collapsed');
+      localStorage.setItem('yf.sidebar.collapsed', collapsed ? '1' : '0');
+      toggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    }
+  });
+
+  overlay.addEventListener('click', () => {
+    sidebar.classList.remove('is-open');
+    overlay.classList.remove('is-open');
+    overlay.hidden = true;
+    toggle.setAttribute('aria-expanded', 'false');
+  });
+
+  // Close sidebar on mobile when clicking a link
+  if (sidebar) {
+    sidebar.querySelectorAll('a').forEach(a => {
+      a.addEventListener('click', () => {
+        if (isMobile()) {
+          sidebar.classList.remove('is-open');
+          overlay.classList.remove('is-open');
+          overlay.hidden = true;
+          toggle.setAttribute('aria-expanded', 'false');
+        }
+      });
+    });
+  }
+
+  // Badge fetching
+  function getCsrf() {
+    const meta = document.querySelector('meta[name="csrf-token"]');
+    return meta ? meta.content : '';
+  }
+
+  function refreshBadges() {
+    fetch('/admin/api/badge-counts', { credentials: 'same-origin' })
+      .then(r => r.ok ? r.json() : Promise.reject(r.status))
+      .then(data => {
+        document.querySelectorAll('[data-badge]').forEach(el => {
+          const key = el.dataset.badge;
+          const count = parseInt(data[key], 10) || 0;
+          if (count > 0) {
+            el.textContent = count > 99 ? '99+' : String(count);
+            el.hidden = false;
+          } else {
+            el.hidden = true;
+          }
+        });
+      })
+      .catch(err => { /* silently ignore */ });
+  }
+  window.YFRefreshBadges = refreshBadges;
+  refreshBadges();
+  setInterval(refreshBadges, 60000);
+
+  // Auto-dismiss flash messages
+  document.querySelectorAll('.flash').forEach(el => {
+    setTimeout(() => {
+      el.style.transition = 'opacity .4s, transform .4s';
+      el.style.opacity = '0';
+      el.style.transform = 'translateY(-4px)';
+      setTimeout(() => el.remove(), 400);
+    }, 6000);
+  });
+
+  // ── Rich Text Editor utility ──
+  window.YFEditor = (function(){
+    function init(el) {
+      if (!el || el.dataset.rteInit === '1') return;
+      el.dataset.rteInit = '1';
+      const visual = el.querySelector('.rte-visual');
+      const source = el.querySelector('.rte-source');
+      const modeButtons = el.querySelectorAll('[data-mode]');
+      const toolbar = el.querySelector('.rte-toolbar');
+      if (!visual || !source) return;
+
+      // Prefer initial content from the source textarea
+      if (source.value && source.value.trim()) visual.innerHTML = source.value;
+
+      let mode = 'visual';
+      function syncFromVisual() { source.value = visual.innerHTML; }
+      function syncFromSource() { visual.innerHTML = source.value; }
+
+      if (toolbar) {
+        toolbar.querySelectorAll('[data-cmd]').forEach(btn => {
+          btn.addEventListener('click', (e) => {
+            e.preventDefault();
+            visual.focus();
+            try { document.execCommand(btn.dataset.cmd, false, btn.dataset.value || null); }
+            catch(_) { /* noop */ }
+            syncFromVisual();
+          });
+        });
+        const linkBtn = toolbar.querySelector('[data-cmd="createLink"]');
+        if (linkBtn) {
+          linkBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            const url = window.prompt('Enter URL', 'https://');
+            if (!url) return;
+            visual.focus();
+            try { document.execCommand('createLink', false, url); } catch(_){}
+            syncFromVisual();
+          });
+        }
+      }
+
+      modeButtons.forEach(btn => {
+        btn.addEventListener('click', () => {
+          const newMode = btn.dataset.mode;
+          if (newMode === mode) return;
+          if (newMode === 'source') syncFromVisual();
+          else syncFromSource();
+          mode = newMode;
+          modeButtons.forEach(b => b.classList.toggle('is-active', b.dataset.mode === mode));
+          visual.style.display = mode === 'visual' ? '' : 'none';
+          source.style.display = mode === 'source' ? '' : 'none';
+        });
+      });
+
+      const form = el.closest('form');
+      if (form) {
+        form.addEventListener('submit', () => {
+          if (mode === 'visual') syncFromVisual();
+        });
+      }
+
+      visual.addEventListener('input', syncFromVisual);
+      source.addEventListener('input', () => { if (mode === 'source') syncFromSource(); });
+
+      // Default source hidden
+      source.style.display = 'none';
+    }
+    function initAll() { document.querySelectorAll('[data-rte]').forEach(init); }
+    return { init, initAll };
+  })();
+
+  // Init on load
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', window.YFEditor.initAll);
+  else window.YFEditor.initAll();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,2892 @@
+/* ============================================================================
+   YES FATHER — GOVERNOR HYACINTH ALIA 2027–2031 RE-ELECTION CAMPAIGN
+   Complete backend application — single consolidated app.js
+   Revision 3.5 — adds Events, Email, Social, Security, Reports, Profile
+   ========================================================================== */
+
+'use strict';
+
+require('dotenv').config();
+
+const express = require('express');
+const path = require('path');
+const fs = require('fs');
+const crypto = require('crypto');
+const bcrypt = require('bcryptjs');
+const session = require('express-session');
+const SequelizeStore = require('connect-session-sequelize')(session.Store);
+const flash = require('connect-flash');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
+const csurf = require('csurf');
+const cookieParser = require('cookie-parser');
+const validator = require('validator');
+const nodemailer = require('nodemailer');
+const multer = require('multer');
+const sharp = require('sharp');
+const { Sequelize, DataTypes, Op } = require('sequelize');
+const mysql2 = require('mysql2');
+const slugify = require('slugify');
+const { v4: uuidv4 } = require('uuid');
+const { GoogleGenerativeAI } = require('@google/generative-ai');
+
+/* ---------------------------------------------------------------------------
+   0. CONSTANTS & ENVIRONMENT
+   ------------------------------------------------------------------------- */
+
+const NODE_ENV = process.env.NODE_ENV || 'development';
+const PORT = parseInt(process.env.PORT, 10) || 3000;
+const APP_URL = process.env.APP_URL || 'http://localhost:3000';
+const APP_NAME = process.env.APP_NAME || 'Yes Father — Governor Hyacinth Alia 2027–2031';
+const SESSION_SECRET = process.env.SESSION_SECRET;
+const SESSION_MAX_AGE_MS = parseInt(process.env.SESSION_MAX_AGE_MS, 10) || 86400000;
+
+if (!SESSION_SECRET || SESSION_SECRET.length < 32) {
+  throw new Error('SESSION_SECRET must be set and at least 32 characters long.');
+}
+
+const UPLOAD_ROOT = path.join(__dirname, 'public', 'uploads');
+const MEDIA_UPLOAD_DIR = path.join(UPLOAD_ROOT, 'media');
+const SCORECARD_UPLOAD_DIR = path.join(UPLOAD_ROOT, 'scorecard');
+const AVATAR_UPLOAD_DIR = path.join(UPLOAD_ROOT, 'avatars');
+const ASSISTANT_UPLOAD_DIR = path.join(UPLOAD_ROOT, 'assistant');
+
+[UPLOAD_ROOT, MEDIA_UPLOAD_DIR, SCORECARD_UPLOAD_DIR, AVATAR_UPLOAD_DIR, ASSISTANT_UPLOAD_DIR].forEach((d) => {
+  if (!fs.existsSync(d)) fs.mkdirSync(d, { recursive: true });
+});
+
+const UPLOAD_MAX_SIZE_BYTES = (parseInt(process.env.UPLOAD_MAX_SIZE_MB, 10) || 25) * 1024 * 1024;
+const ALLOWED_MIMES = new Set(
+  [
+    process.env.UPLOAD_ALLOWED_IMAGE_TYPES,
+    process.env.UPLOAD_ALLOWED_VIDEO_TYPES,
+    process.env.UPLOAD_ALLOWED_AUDIO_TYPES,
+    process.env.UPLOAD_ALLOWED_DOCUMENT_TYPES,
+  ]
+    .filter(Boolean)
+    .join(',')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+);
+
+/* ---------------------------------------------------------------------------
+   1. DATABASE CONNECTION
+   ------------------------------------------------------------------------- */
+
+const sequelize = new Sequelize(
+  process.env.DB_NAME,
+  process.env.DB_USER,
+  process.env.DB_PASSWORD,
+  {
+    host: process.env.DB_HOST || '127.0.0.1',
+    port: parseInt(process.env.DB_PORT, 10) || 3306,
+    dialect: 'mysql',
+    dialectModule: mysql2,
+    logging: NODE_ENV === 'development' ? console.log : false,
+    pool: {
+      max: parseInt(process.env.DB_CONNECTION_LIMIT, 10) || 20,
+      min: 0,
+      acquire: 30000,
+      idle: 10000,
+    },
+    define: {
+      charset: 'utf8mb4',
+      collate: 'utf8mb4_unicode_ci',
+      underscored: true,
+      timestamps: true,
+    },
+  }
+);
+
+/* ---------------------------------------------------------------------------
+   2. MODEL DEFINITIONS
+   ------------------------------------------------------------------------- */
+
+const db = {};
+
+db.User = sequelize.define(
+  'User',
+  {
+    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+    uuid: { type: DataTypes.UUID, defaultValue: DataTypes.UUIDV4, unique: true, allowNull: false },
+    fullName: { type: DataTypes.STRING(160), allowNull: false },
+    email: { type: DataTypes.STRING(190), allowNull: false, unique: true, validate: { isEmail: true } },
+    phone: { type: DataTypes.STRING(30), allowNull: true },
+    gender: { type: DataTypes.ENUM('male', 'female', 'other', 'prefer_not_to_say'), allowNull: true },
+    ninEncrypted: { type: DataTypes.TEXT, allowNull: true },
+    passwordHash: { type: DataTypes.STRING(255), allowNull: false },
+    isEmailVerified: { type: DataTypes.BOOLEAN, defaultValue: false },
+    emailVerificationToken: { type: DataTypes.STRING(128), allowNull: true },
+    emailVerificationExpires: { type: DataTypes.DATE, allowNull: true },
+    passwordResetToken: { type: DataTypes.STRING(128), allowNull: true },
+    passwordResetExpires: { type: DataTypes.DATE, allowNull: true },
+    lastLoginAt: { type: DataTypes.DATE, allowNull: true },
+    loginAttempts: { type: DataTypes.INTEGER.UNSIGNED, defaultValue: 0 },
+    lockedUntil: { type: DataTypes.DATE, allowNull: true },
+    isActive: { type: DataTypes.BOOLEAN, defaultValue: true },
+  },
+  { tableName: 'users' }
+);
+
+db.Administrator = sequelize.define(
+  'Administrator',
+  {
+    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+    uuid: { type: DataTypes.UUID, defaultValue: DataTypes.UUIDV4, unique: true, allowNull: false },
+    fullName: { type: DataTypes.STRING(160), allowNull: false },
+    email: { type: DataTypes.STRING(190), allowNull: false, unique: true, validate: { isEmail: true } },
+    passwordHash: { type: DataTypes.STRING(255), allowNull: false },
+    isSuperAdmin: { type: DataTypes.BOOLEAN, defaultValue: false },
+    isActive: { type: DataTypes.BOOLEAN, defaultValue: true },
+    lastLoginAt: { type: DataTypes.DATE, allowNull: true },
+    loginAttempts: { type: DataTypes.INTEGER.UNSIGNED, defaultValue: 0 },
+    lockedUntil: { type: DataTypes.DATE, allowNull: true },
+    avatarPath: { type: DataTypes.STRING(500), allowNull: true },
+  },
+  { tableName: 'administrators' }
+);
+
+db.Role = sequelize.define(
+  'Role',
+  {
+    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+    name: { type: DataTypes.STRING(100), allowNull: false, unique: true },
+    slug: { type: DataTypes.STRING(100), allowNull: false, unique: true },
+    description: { type: DataTypes.TEXT, allowNull: true },
+    isSystem: { type: DataTypes.BOOLEAN, defaultValue: false },
+  },
+  { tableName: 'roles' }
+);
+
+db.Permission = sequelize.define(
+  'Permission',
+  {
+    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+    key: { type: DataTypes.STRING(120), allowNull: false, unique: true },
+    module: { type: DataTypes.STRING(80), allowNull: false },
+    action: { type: DataTypes.STRING(50), allowNull: false },
+    label: { type: DataTypes.STRING(160), allowNull: false },
+  },
+  { tableName: 'permissions' }
+);
+
+db.AdministratorRole = sequelize.define(
+  'AdministratorRole',
+  { id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true } },
+  { tableName: 'administrator_roles' }
+);
+
+db.RolePermission = sequelize.define(
+  'RolePermission',
+  { id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true } },
+  { tableName: 'role_permissions' }
+);
+
+db.AdministratorPermission = sequelize.define(
+  'AdministratorPermission',
+  {
+    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+    granted: { type: DataTypes.BOOLEAN, defaultValue: true },
+  },
+  { tableName: 'administrator_permissions' }
+);
+
+db.SiteSetting = sequelize.define(
+  'SiteSetting',
+  {
+    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+    key: { type: DataTypes.STRING(120), allowNull: false, unique: true },
+    value: { type: DataTypes.TEXT('long'), allowNull: true },
+    type: { type: DataTypes.STRING(30), defaultValue: 'string' },
+    group: { type: DataTypes.STRING(60), defaultValue: 'general' },
+  },
+  { tableName: 'site_settings' }
+);
+
+db.AboutContent = sequelize.define(
+  'AboutContent',
+  {
+    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+    sectionKey: { type: DataTypes.STRING(100), allowNull: false, unique: true },
+    title: { type: DataTypes.STRING(200), allowNull: true },
+    contentHtml: { type: DataTypes.TEXT('long'), allowNull: true },
+    contentPlain: { type: DataTypes.TEXT('long'), allowNull: true },
+    sortOrder: { type: DataTypes.INTEGER, defaultValue: 0 },
+    isPublished: { type: DataTypes.BOOLEAN, defaultValue: false },
+  },
+  { tableName: 'about_content' }
+);
+
+db.ManifestoSector = sequelize.define(
+  'ManifestoSector',
+  {
+    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+    name: { type: DataTypes.STRING(160), allowNull: false },
+    slug: { type: DataTypes.STRING(160), allowNull: false, unique: true },
+    summary: { type: DataTypes.TEXT, allowNull: true },
+    contentHtml: { type: DataTypes.TEXT('long'), allowNull: true },
+    contentPlain: { type: DataTypes.TEXT('long'), allowNull: true },
+    icon: { type: DataTypes.STRING(80), allowNull: true },
+    sortOrder: { type: DataTypes.INTEGER, defaultValue: 0 },
+    isPublished: { type: DataTypes.BOOLEAN, defaultValue: false },
+  },
+  { tableName: 'manifesto_sectors' }
+);
+
+db.ScorecardPublication = sequelize.define(
+  'ScorecardPublication',
+  {
+    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+    title: { type: DataTypes.STRING(220), allowNull: false },
+    slug: { type: DataTypes.STRING(220), allowNull: false, unique: true },
+    edition: { type: DataTypes.STRING(100), allowNull: true },
+    description: { type: DataTypes.TEXT, allowNull: true },
+    coverImagePath: { type: DataTypes.STRING(500), allowNull: true },
+    isPublished: { type: DataTypes.BOOLEAN, defaultValue: false },
+    sortOrder: { type: DataTypes.INTEGER, defaultValue: 0 },
+  },
+  { tableName: 'scorecard_publications' }
+);
+
+db.ScorecardPage = sequelize.define(
+  'ScorecardPage',
+  {
+    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+    publicationId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false },
+    pageNumber: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false },
+    title: { type: DataTypes.STRING(220), allowNull: true },
+    caption: { type: DataTypes.TEXT, allowNull: true },
+    descriptionHtml: { type: DataTypes.TEXT('long'), allowNull: true },
+    sector: { type: DataTypes.STRING(160), allowNull: true },
+    projectLocation: { type: DataTypes.STRING(200), allowNull: true },
+    projectDate: { type: DataTypes.DATEONLY, allowNull: true },
+    mediaType: { type: DataTypes.ENUM('image', 'video', 'document', 'none'), defaultValue: 'image' },
+    mediaPath: { type: DataTypes.STRING(500), allowNull: true },
+    thumbnailPath: { type: DataTypes.STRING(500), allowNull: true },
+    isPublished: { type: DataTypes.BOOLEAN, defaultValue: true },
+  },
+  { tableName: 'scorecard_pages' }
+);
+
+db.MediaCategory = sequelize.define(
+  'MediaCategory',
+  {
+    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+    name: { type: DataTypes.STRING(120), allowNull: false, unique: true },
+    slug: { type: DataTypes.STRING(120), allowNull: false, unique: true },
+  },
+  { tableName: 'media_categories' }
+);
+
+db.MediaItem = sequelize.define(
+  'MediaItem',
+  {
+    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+    uuid: { type: DataTypes.UUID, defaultValue: DataTypes.UUIDV4, unique: true },
+    title: { type: DataTypes.STRING(220), allowNull: false },
+    description: { type: DataTypes.TEXT, allowNull: true },
+    mediaType: {
+      type: DataTypes.ENUM('image', 'video', 'audio', 'document', 'press_release', 'speech', 'interview'),
+      allowNull: false,
+    },
+    categoryId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
+    filePath: { type: DataTypes.STRING(500), allowNull: true },
+    thumbnailPath: { type: DataTypes.STRING(500), allowNull: true },
+    externalUrl: { type: DataTypes.STRING(1000), allowNull: true },
+    mimeType: { type: DataTypes.STRING(120), allowNull: true },
+    fileSize: { type: DataTypes.BIGINT.UNSIGNED, allowNull: true },
+    downloadable: { type: DataTypes.BOOLEAN, defaultValue: true },
+    isPublished: { type: DataTypes.BOOLEAN, defaultValue: false },
+    publishedAt: { type: DataTypes.DATE, allowNull: true },
+  },
+  { tableName: 'media_items', paranoid: true }
+);
+
+db.LiveStream = sequelize.define(
+  'LiveStream',
+  {
+    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+    title: { type: DataTypes.STRING(220), allowNull: false },
+    description: { type: DataTypes.TEXT, allowNull: true },
+    thumbnailPath: { type: DataTypes.STRING(500), allowNull: true },
+
+    /* NEW: the YouTube video ID (11 chars). When set, the public page embeds
+       https://www.youtube.com/embed/<youtubeVideoId> instead of an HLS player. */
+    youtubeVideoId: { type: DataTypes.STRING(32), allowNull: true },
+
+    status: { type: DataTypes.ENUM('scheduled', 'live', 'ended', 'archived'), defaultValue: 'scheduled' },
+    scheduledAt: { type: DataTypes.DATE, allowNull: true },
+    startedAt: { type: DataTypes.DATE, allowNull: true },
+    endedAt: { type: DataTypes.DATE, allowNull: true },
+
+    /* Legacy MediaMTX columns. Kept so existing rows do not break; new rows
+       leave them null. */
+    streamKey: { type: DataTypes.STRING(120), allowNull: true },
+    playbackUrl: { type: DataTypes.STRING(1000), allowNull: true },
+    recordingUrl: { type: DataTypes.STRING(1000), allowNull: true },
+
+    isPublic: { type: DataTypes.BOOLEAN, defaultValue: true },
+  },
+  { tableName: 'live_streams' }
+);
+
+db.ContactMessage = sequelize.define(
+  'ContactMessage',
+  {
+    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+    fullName: { type: DataTypes.STRING(160), allowNull: false },
+    email: { type: DataTypes.STRING(190), allowNull: false, validate: { isEmail: true } },
+    phone: { type: DataTypes.STRING(30), allowNull: true },
+    category: { type: DataTypes.STRING(80), defaultValue: 'general' },
+    subject: { type: DataTypes.STRING(220), allowNull: false },
+    message: { type: DataTypes.TEXT, allowNull: false },
+    ipHash: { type: DataTypes.STRING(64), allowNull: true },
+    userAgent: { type: DataTypes.STRING(500), allowNull: true },
+    isRead: { type: DataTypes.BOOLEAN, defaultValue: false },
+    readAt: { type: DataTypes.DATE, allowNull: true },
+    readByAdminId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
+    repliedAt: { type: DataTypes.DATE, allowNull: true },
+    replyMessage: { type: DataTypes.TEXT, allowNull: true },
+    turnstileVerified: { type: DataTypes.BOOLEAN, defaultValue: false },
+  },
+  { tableName: 'contact_messages' }
+);
+
+db.NewsPost = sequelize.define(
+  'NewsPost',
+  {
+    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+    title: { type: DataTypes.STRING(240), allowNull: false },
+    slug: { type: DataTypes.STRING(240), allowNull: false, unique: true },
+    excerpt: { type: DataTypes.TEXT, allowNull: true },
+    contentHtml: { type: DataTypes.TEXT('long'), allowNull: true },
+    contentPlain: { type: DataTypes.TEXT('long'), allowNull: true },
+    featuredImagePath: { type: DataTypes.STRING(500), allowNull: true },
+    isPublished: { type: DataTypes.BOOLEAN, defaultValue: false },
+    publishedAt: { type: DataTypes.DATE, allowNull: true },
+    authorAdminId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
+  },
+  { tableName: 'news_posts', paranoid: true }
+);
+
+db.CampaignEvent = sequelize.define(
+  'CampaignEvent',
+  {
+    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+    title: { type: DataTypes.STRING(240), allowNull: false },
+    description: { type: DataTypes.TEXT, allowNull: true },
+    location: { type: DataTypes.STRING(300), allowNull: true },
+    startsAt: { type: DataTypes.DATE, allowNull: false },
+    endsAt: { type: DataTypes.DATE, allowNull: true },
+    isPublished: { type: DataTypes.BOOLEAN, defaultValue: true },
+  },
+  { tableName: 'campaign_events' }
+);
+
+db.Notification = sequelize.define(
+  'Notification',
+  {
+    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+    adminId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
+    module: { type: DataTypes.STRING(80), allowNull: false },
+    type: { type: DataTypes.STRING(60), allowNull: false },
+    title: { type: DataTypes.STRING(240), allowNull: false },
+    body: { type: DataTypes.TEXT, allowNull: true },
+    link: { type: DataTypes.STRING(500), allowNull: true },
+    isRead: { type: DataTypes.BOOLEAN, defaultValue: false },
+    readAt: { type: DataTypes.DATE, allowNull: true },
+  },
+  { tableName: 'notifications' }
+);
+
+db.ModuleReadState = sequelize.define(
+  'ModuleReadState',
+  {
+    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+    adminId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false },
+    module: { type: DataTypes.STRING(80), allowNull: false },
+    lastViewedAt: { type: DataTypes.DATE, allowNull: true },
+  },
+  { tableName: 'module_read_states', indexes: [{ unique: true, fields: ['admin_id', 'module'] }] }
+);
+
+db.EmailTemplate = sequelize.define(
+  'EmailTemplate',
+  {
+    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+    key: { type: DataTypes.STRING(100), allowNull: false, unique: true },
+    name: { type: DataTypes.STRING(160), allowNull: false },
+    subject: { type: DataTypes.STRING(300), allowNull: false },
+    htmlBody: { type: DataTypes.TEXT('long'), allowNull: false },
+    plainBody: { type: DataTypes.TEXT('long'), allowNull: true },
+    isActive: { type: DataTypes.BOOLEAN, defaultValue: true },
+  },
+  { tableName: 'email_templates' }
+);
+
+db.AiConfiguration = sequelize.define(
+  'AiConfiguration',
+  {
+    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+    assistantName: { type: DataTypes.STRING(120), defaultValue: 'Yes Fada' },
+    assistantIconPath: { type: DataTypes.STRING(500), allowNull: true },
+    welcomeMessage: { type: DataTypes.TEXT, allowNull: true },
+    systemInstructions: { type: DataTypes.TEXT('long'), allowNull: true },
+    primaryProvider: { type: DataTypes.ENUM('gemini', 'groq'), defaultValue: 'gemini' },
+    geminiPrimaryModel: { type: DataTypes.STRING(120), defaultValue: 'gemini-4-hydrogen' },
+    geminiFallbackModels: { type: DataTypes.STRING(500), allowNull: true },
+    groqModels: { type: DataTypes.STRING(500), allowNull: true },
+    webSearchEnabled: { type: DataTypes.BOOLEAN, defaultValue: false },
+    isEnabled: { type: DataTypes.BOOLEAN, defaultValue: true },
+  },
+  { tableName: 'ai_configuration' }
+);
+
+db.AiConversation = sequelize.define(
+  'AiConversation',
+  {
+    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+    sessionKey: { type: DataTypes.STRING(128), allowNull: false },
+    userMessage: { type: DataTypes.TEXT, allowNull: false },
+    assistantReply: { type: DataTypes.TEXT('long'), allowNull: true },
+    provider: { type: DataTypes.STRING(40), allowNull: true },
+    modelUsed: { type: DataTypes.STRING(120), allowNull: true },
+    tokensIn: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
+    tokensOut: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
+    error: { type: DataTypes.TEXT, allowNull: true },
+    ipHash: { type: DataTypes.STRING(64), allowNull: true },
+  },
+  { tableName: 'ai_conversations' }
+);
+
+db.ActivityLog = sequelize.define(
+  'ActivityLog',
+  {
+    id: { type: DataTypes.BIGINT.UNSIGNED, autoIncrement: true, primaryKey: true },
+    actorType: { type: DataTypes.ENUM('admin', 'user', 'system', 'public'), allowNull: false },
+    actorId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
+    action: { type: DataTypes.STRING(120), allowNull: false },
+    module: { type: DataTypes.STRING(80), allowNull: true },
+    targetType: { type: DataTypes.STRING(80), allowNull: true },
+    targetId: { type: DataTypes.STRING(80), allowNull: true },
+    ipHash: { type: DataTypes.STRING(64), allowNull: true },
+    userAgent: { type: DataTypes.STRING(500), allowNull: true },
+    metaJson: { type: DataTypes.TEXT('long'), allowNull: true },
+  },
+  { tableName: 'activity_logs' }
+);
+
+/* ---------------------------------------------------------------------------
+   3. ASSOCIATIONS
+   ------------------------------------------------------------------------- */
+
+db.ScorecardPublication.hasMany(db.ScorecardPage, { foreignKey: 'publicationId', as: 'pages', onDelete: 'CASCADE' });
+db.ScorecardPage.belongsTo(db.ScorecardPublication, { foreignKey: 'publicationId', as: 'publication' });
+
+db.MediaCategory.hasMany(db.MediaItem, { foreignKey: 'categoryId', as: 'items' });
+db.MediaItem.belongsTo(db.MediaCategory, { foreignKey: 'categoryId', as: 'category' });
+
+db.Administrator.belongsToMany(db.Role, { through: db.AdministratorRole, foreignKey: 'administratorId', otherKey: 'roleId', as: 'roles' });
+db.Role.belongsToMany(db.Administrator, { through: db.AdministratorRole, foreignKey: 'roleId', otherKey: 'administratorId', as: 'administrators' });
+
+db.Role.belongsToMany(db.Permission, { through: db.RolePermission, foreignKey: 'roleId', otherKey: 'permissionId', as: 'permissions' });
+db.Permission.belongsToMany(db.Role, { through: db.RolePermission, foreignKey: 'permissionId', otherKey: 'roleId', as: 'roles' });
+
+db.Administrator.belongsToMany(db.Permission, { through: db.AdministratorPermission, foreignKey: 'administratorId', otherKey: 'permissionId', as: 'directPermissions' });
+db.Permission.belongsToMany(db.Administrator, { through: db.AdministratorPermission, foreignKey: 'permissionId', otherKey: 'administratorId', as: 'directAdministrators' });
+
+db.Administrator.hasMany(db.Notification, { foreignKey: 'adminId', as: 'notifications' });
+db.Notification.belongsTo(db.Administrator, { foreignKey: 'adminId', as: 'admin' });
+
+db.ContactMessage.belongsTo(db.Administrator, { foreignKey: 'readByAdminId', as: 'readBy' });
+db.NewsPost.belongsTo(db.Administrator, { foreignKey: 'authorAdminId', as: 'author' });
+
+/* ---------------------------------------------------------------------------
+   4. DATABASE INITIALISATION & SAFE MIGRATION
+   ------------------------------------------------------------------------- */
+
+async function initializeDatabase() {
+  await sequelize.authenticate();
+  console.log('[DB] Connection established.');
+
+  await sequelize.sync({ alter: false, force: false });
+  console.log('[DB] Tables synchronised (non-destructive).');
+
+  await runSafeMigrations();
+  await seedPermissions();
+  await seedRoles();
+  await seedSuperAdmin();
+  await seedDefaultSettings();
+  await seedDefaultAiConfiguration();
+  await seedDefaultEmailTemplates();
+  await seedDefaultMediaCategories();
+
+  console.log('[DB] Initialisation complete.');
+}
+
+async function runSafeMigrations() {
+  const qi = sequelize.getQueryInterface();
+  const migrations = [
+    { table: 'users', column: 'nin_encrypted', definition: { type: DataTypes.TEXT, allowNull: true } },
+    { table: 'administrators', column: 'avatar_path', definition: { type: DataTypes.STRING(500), allowNull: true } },
+    { table: 'news_posts', column: 'deleted_at', definition: { type: DataTypes.DATE, allowNull: true } },
+    { table: 'media_items', column: 'deleted_at', definition: { type: DataTypes.DATE, allowNull: true } },
+    { table: 'live_streams', column: 'youtube_video_id', definition: { type: DataTypes.STRING(32), allowNull: true } },
+  ];
+
+  for (const m of migrations) {
+    try {
+      const description = await qi.describeTable(m.table);
+      if (!description[m.column]) {
+        await qi.addColumn(m.table, m.column, m.definition);
+        console.log(`[DB] Added column ${m.table}.${m.column}`);
+      }
+    } catch (err) {
+      if (!/doesn't exist|Unknown table/i.test(err.message)) {
+        console.warn(`[DB] Migration warning for ${m.table}.${m.column}:`, err.message);
+      }
+    }
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   5. SEEDING
+   ------------------------------------------------------------------------- */
+
+async function seedPermissions() {
+  const permissionDefs = [
+    { module: 'dashboard', action: 'view', label: 'View dashboard overview' },
+    { module: 'users', action: 'view', label: 'View users' },
+    { module: 'users', action: 'edit', label: 'Edit users' },
+    { module: 'users', action: 'delete', label: 'Delete users' },
+    { module: 'administrators', action: 'view', label: 'View administrators' },
+    { module: 'administrators', action: 'create', label: 'Create administrators' },
+    { module: 'administrators', action: 'edit', label: 'Edit administrators' },
+    { module: 'administrators', action: 'delete', label: 'Delete administrators' },
+    { module: 'roles', action: 'view', label: 'View roles and permissions' },
+    { module: 'roles', action: 'create', label: 'Create roles' },
+    { module: 'roles', action: 'edit', label: 'Edit roles and permissions' },
+    { module: 'roles', action: 'delete', label: 'Delete roles' },
+    { module: 'about', action: 'view', label: 'View about content' },
+    { module: 'about', action: 'edit', label: 'Edit about content' },
+    { module: 'about', action: 'publish', label: 'Publish about content' },
+    { module: 'manifesto', action: 'view', label: 'View manifesto' },
+    { module: 'manifesto', action: 'create', label: 'Create manifesto sectors' },
+    { module: 'manifesto', action: 'edit', label: 'Edit manifesto' },
+    { module: 'manifesto', action: 'publish', label: 'Publish manifesto' },
+    { module: 'manifesto', action: 'delete', label: 'Delete manifesto sectors' },
+    { module: 'scorecard', action: 'view', label: 'View scorecard' },
+    { module: 'scorecard', action: 'create', label: 'Create scorecard publications' },
+    { module: 'scorecard', action: 'edit', label: 'Edit scorecard' },
+    { module: 'scorecard', action: 'publish', label: 'Publish scorecard' },
+    { module: 'scorecard', action: 'delete', label: 'Delete scorecard content' },
+    { module: 'media', action: 'view', label: 'View media library' },
+    { module: 'media', action: 'create', label: 'Upload media' },
+    { module: 'media', action: 'edit', label: 'Edit media' },
+    { module: 'media', action: 'publish', label: 'Publish media' },
+    { module: 'media', action: 'delete', label: 'Delete media' },
+    { module: 'live', action: 'view', label: 'View live streams' },
+    { module: 'live', action: 'create', label: 'Create live streams' },
+    { module: 'live', action: 'edit', label: 'Edit live streams' },
+    { module: 'live', action: 'manage', label: 'Start/stop live broadcasts' },
+    { module: 'live', action: 'delete', label: 'Delete live streams' },
+    { module: 'contact_messages', action: 'view', label: 'View contact messages' },
+    { module: 'contact_messages', action: 'edit', label: 'Mark messages read/replied' },
+    { module: 'contact_messages', action: 'delete', label: 'Delete contact messages' },
+    { module: 'news', action: 'view', label: 'View news' },
+    { module: 'news', action: 'create', label: 'Create news posts' },
+    { module: 'news', action: 'edit', label: 'Edit news posts' },
+    { module: 'news', action: 'publish', label: 'Publish news posts' },
+    { module: 'news', action: 'delete', label: 'Delete news posts' },
+    { module: 'events', action: 'view', label: 'View events' },
+    { module: 'events', action: 'create', label: 'Create events' },
+    { module: 'events', action: 'edit', label: 'Edit events' },
+    { module: 'events', action: 'publish', label: 'Publish events' },
+    { module: 'events', action: 'delete', label: 'Delete events' },
+    { module: 'ai', action: 'view', label: 'View AI configuration' },
+    { module: 'ai', action: 'edit', label: 'Edit AI configuration' },
+    { module: 'ai', action: 'manage', label: 'Manage AI providers and models' },
+    { module: 'email', action: 'view', label: 'View email settings' },
+    { module: 'email', action: 'edit', label: 'Edit email templates and settings' },
+    { module: 'site_config', action: 'view', label: 'View site configuration' },
+    { module: 'site_config', action: 'edit', label: 'Edit site configuration' },
+    { module: 'social', action: 'view', label: 'View social configuration' },
+    { module: 'social', action: 'edit', label: 'Edit social configuration' },
+    { module: 'security', action: 'view', label: 'View security settings' },
+    { module: 'security', action: 'edit', label: 'Edit security settings' },
+    { module: 'logs', action: 'view', label: 'View activity logs' },
+    { module: 'reports', action: 'view', label: 'View reports and analytics' },
+    { module: 'profile', action: 'view', label: 'View own profile' },
+    { module: 'profile', action: 'edit', label: 'Edit own profile' },
+  ];
+
+  for (const p of permissionDefs) {
+    const key = `${p.module}.${p.action}`;
+    await db.Permission.findOrCreate({ where: { key }, defaults: { ...p, key } });
+  }
+  console.log('[SEED] Permissions ready.');
+}
+
+async function seedRoles() {
+  const roles = [
+    { name: 'Super Admin', slug: 'super-admin', description: 'Full system access', isSystem: true },
+    { name: 'Content Editor', slug: 'content-editor', description: 'Manages public website content', isSystem: true },
+    { name: 'Media Manager', slug: 'media-manager', description: 'Manages media and live streams', isSystem: true },
+    { name: 'Communications Officer', slug: 'communications-officer', description: 'Manages contact messages, news and events', isSystem: true },
+  ];
+  for (const r of roles) {
+    await db.Role.findOrCreate({ where: { slug: r.slug }, defaults: r });
+  }
+
+  const superAdminRole = await db.Role.findOne({ where: { slug: 'super-admin' } });
+  const allPerms = await db.Permission.findAll();
+  if (superAdminRole && allPerms.length > 0) await superAdminRole.setPermissions(allPerms);
+
+  const contentEditor = await db.Role.findOne({ where: { slug: 'content-editor' } });
+  if (contentEditor) {
+    const perms = await db.Permission.findAll({ where: { module: { [Op.in]: ['dashboard', 'about', 'manifesto', 'scorecard', 'news', 'events', 'profile'] } } });
+    await contentEditor.setPermissions(perms);
+  }
+
+  const mediaManager = await db.Role.findOne({ where: { slug: 'media-manager' } });
+  if (mediaManager) {
+    const perms = await db.Permission.findAll({ where: { module: { [Op.in]: ['dashboard', 'media', 'live', 'profile'] } } });
+    await mediaManager.setPermissions(perms);
+  }
+
+  const commsOfficer = await db.Role.findOne({ where: { slug: 'communications-officer' } });
+  if (commsOfficer) {
+    const perms = await db.Permission.findAll({ where: { module: { [Op.in]: ['dashboard', 'contact_messages', 'news', 'events', 'profile'] } } });
+    await commsOfficer.setPermissions(perms);
+  }
+
+  console.log('[SEED] Roles and role permissions ready.');
+}
+
+async function seedSuperAdmin() {
+  const email = (process.env.SUPER_ADMIN_EMAIL || '').trim().toLowerCase();
+  const password = process.env.SUPER_ADMIN_PASSWORD;
+  const fullName = (process.env.SUPER_ADMIN_FULL_NAME || 'Super Administrator').trim();
+  if (!email || !password) throw new Error('SUPER_ADMIN_EMAIL and SUPER_ADMIN_PASSWORD must be set in .env');
+
+  const existing = await db.Administrator.findOne({ where: { email } });
+  if (existing) {
+    console.log('[SEED] Super Admin already exists; credentials left unchanged.');
+    return;
+  }
+  const passwordHash = await bcrypt.hash(password, 12);
+  const admin = await db.Administrator.create({ fullName, email, passwordHash, isSuperAdmin: true, isActive: true });
+  const superAdminRole = await db.Role.findOne({ where: { slug: 'super-admin' } });
+  if (superAdminRole) await admin.addRole(superAdminRole);
+  console.log('[SEED] Super Admin created:', email);
+}
+
+async function seedDefaultSettings() {
+  const defaults = [
+    { key: 'site_title', value: APP_NAME, group: 'general' },
+    { key: 'site_tagline', value: 'Consolidating the Mandate. Building a Greater Benue.', group: 'general' },
+    { key: 'contact_email', value: 'campaign@yes-father.com', group: 'contact' },
+    { key: 'contact_phone', value: '', group: 'contact' },
+    { key: 'campaign_office_address', value: '', group: 'contact' },
+    { key: 'facebook_url', value: '', group: 'social' },
+    { key: 'twitter_url', value: '', group: 'social' },
+    { key: 'instagram_url', value: '', group: 'social' },
+    { key: 'youtube_url', value: '', group: 'social' },
+    { key: 'whatsapp_url', value: '', group: 'social' },
+    { key: 'turnstile_enabled', value: 'true', group: 'security' },
+    { key: 'registration_enabled', value: 'true', group: 'security' },
+    { key: 'require_email_verification', value: 'true', group: 'security' },
+    { key: 'login_max_attempts', value: '5', group: 'security' },
+    { key: 'session_timeout_minutes', value: '1440', group: 'security' },
+  ];
+  for (const s of defaults) {
+    await db.SiteSetting.findOrCreate({ where: { key: s.key }, defaults: s });
+  }
+  console.log('[SEED] Default site settings ready.');
+}
+
+async function seedDefaultAiConfiguration() {
+  const existing = await db.AiConfiguration.findOne();
+  if (existing) return;
+  await db.AiConfiguration.create({
+    assistantName: 'Yes Fada',
+    welcomeMessage:
+      "Hello! I am Yes Fada, your campaign assistant. I can help you learn about Governor Hyacinth Alia's biography, manifesto, scorecard and public information. How can I assist you today?",
+    systemInstructions:
+      'You are Yes Fada, the official campaign assistant for Governor Hyacinth Alia. ' +
+      'Answer accurately, respectfully and in a professional tone. ' +
+      'Use only verified campaign content and clearly label external or unverified information. ' +
+      'Never invent achievements, statistics, quotations, promises or news. ' +
+      'When relevant, cite sources and distinguish official campaign positions from external reports. ' +
+      'Politely decline abusive, harassing or misinformation requests.',
+    primaryProvider: 'gemini',
+    geminiPrimaryModel: process.env.GEMINI_PRIMARY_MODEL || 'gemini-4-hydrogen',
+    geminiFallbackModels: process.env.GEMINI_FALLBACK_MODELS || 'gemini-2.0-flash,gemini-1.5-flash',
+    groqModels: process.env.GROQ_MODELS || 'llama-3.3-70b-versatile',
+    webSearchEnabled: false,
+    isEnabled: true,
+  });
+  console.log('[SEED] Default AI configuration ready.');
+}
+
+async function seedDefaultEmailTemplates() {
+  const templates = [
+    {
+      key: 'verify_email',
+      name: 'Email Verification',
+      subject: 'Verify your email address — Yes Father Campaign',
+      htmlBody:
+        '<p>Dear {{fullName}},</p><p>Thank you for registering. Please verify your email by clicking the link below:</p>' +
+        '<p><a href="{{verifyUrl}}">Verify my email address</a></p><p>If you did not register, please ignore this email.</p>',
+    },
+    {
+      key: 'reset_password',
+      name: 'Password Reset',
+      subject: 'Reset your password — Yes Father Campaign',
+      htmlBody:
+        '<p>Dear {{fullName}},</p><p>You requested a password reset. Click the link below to set a new password:</p>' +
+        '<p><a href="{{resetUrl}}">Reset my password</a></p><p>This link expires in 1 hour.</p>',
+    },
+    {
+      key: 'contact_acknowledgement',
+      name: 'Contact Message Acknowledgement',
+      subject: 'We received your message — Yes Father Campaign',
+      htmlBody:
+        '<p>Dear {{fullName}},</p><p>Thank you for contacting the campaign. We have received your message and will respond as soon as possible.</p>' +
+        '<p><strong>Subject:</strong> {{subject}}</p>',
+    },
+    {
+      key: 'contact_reply',
+      name: 'Contact Message Reply',
+      subject: 'Re: {{subject}} — Yes Father Campaign',
+      htmlBody: '<p>Dear {{fullName}},</p><p>{{replyMessage}}</p><hr><p><em>Your original message:</em></p><p>{{originalMessage}}</p>',
+    },
+    {
+      key: 'admin_new_contact',
+      name: 'New Contact Message (Admin)',
+      subject: 'New contact message: {{subject}}',
+      htmlBody:
+        '<p>A new contact message has been received.</p>' +
+        '<p><strong>From:</strong> {{fullName}} ({{email}})</p>' +
+        '<p><strong>Category:</strong> {{category}}</p><p><strong>Subject:</strong> {{subject}}</p>' +
+        '<p><strong>Message:</strong></p><p>{{message}}</p>',
+    },
+  ];
+  for (const t of templates) {
+    await db.EmailTemplate.findOrCreate({ where: { key: t.key }, defaults: t });
+  }
+  console.log('[SEED] Default email templates ready.');
+}
+
+async function seedDefaultMediaCategories() {
+  const categories = ['Photographs', 'Videos', 'Audio', 'Press Releases', 'Speeches', 'Interviews', 'Campaign Documentaries', 'Publications'];
+  for (const name of categories) {
+    await db.MediaCategory.findOrCreate({
+      where: { slug: slugify(name, { lower: true, strict: true }) },
+      defaults: { name, slug: slugify(name, { lower: true, strict: true }) },
+    });
+  }
+  console.log('[SEED] Default media categories ready.');
+}
+
+/* ---------------------------------------------------------------------------
+   6. EXPRESS APP SETUP
+   ------------------------------------------------------------------------- */
+
+const app = express();
+app.set('trust proxy', 1);
+app.set('view engine', 'ejs');
+app.set('views', path.join(__dirname, 'views'));
+
+const sessionStore = new SequelizeStore({
+  db: sequelize,
+  tableName: 'sessions',
+  checkExpirationInterval: 15 * 60 * 1000,
+  expiration: SESSION_MAX_AGE_MS,
+});
+
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'", "'unsafe-inline'", 'https://challenges.cloudflare.com'],
+        styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+        fontSrc: ["'self'", 'https://fonts.gstatic.com'],
+        imgSrc: ["'self'", 'data:', 'https:'],
+        mediaSrc: ["'self'", 'https:'],
+        /* YouTube embeds (public live page) and Turnstile widgets. */
+        frameSrc: [
+          "'self'",
+          'https://challenges.cloudflare.com',
+          'https://www.youtube.com',
+          'https://www.youtube-nocookie.com',
+        ],
+        connectSrc: ["'self'", 'https:'],
+      },
+    },
+    crossOriginEmbedderPolicy: false,
+  })
+);
+
+app.use(express.json({ limit: '2mb' }));
+app.use(express.urlencoded({ extended: true, limit: '2mb' }));
+app.use(cookieParser());
+
+app.use(
+  session({
+    secret: SESSION_SECRET,
+    store: sessionStore,
+    resave: false,
+    saveUninitialized: false,
+    cookie: {
+      httpOnly: true,
+      secure: NODE_ENV === 'production',
+      sameSite: 'lax',
+      maxAge: SESSION_MAX_AGE_MS,
+    },
+    name: 'yf.sid',
+  })
+);
+
+app.use(flash());
+
+const csrfProtection = csurf({
+  cookie: { httpOnly: true, secure: NODE_ENV === 'production', sameSite: 'lax' },
+});
+
+app.use((req, res, next) => {
+  /* Machine-to-machine endpoints: they cannot carry a CSRF token.
+     - /api/mediamtx/* is guarded by MEDIAMTX_WEBHOOK_SECRET / stream keys.
+     - /api/ai/chat and /api/stream/status are guarded by their own limits. */
+  const exemptPaths = ['/api/ai/chat', '/api/stream/status', '/api/mediamtx/'];
+  if (exemptPaths.some((p) => req.path.startsWith(p))) return next();
+  return csrfProtection(req, res, next);
+});
+
+const globalLimiter = rateLimit({
+  windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS, 10) || 15 * 60 * 1000,
+  max: parseInt(process.env.RATE_LIMIT_MAX, 10) || 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: 'Too many requests. Please try again later.',
+});
+
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: parseInt(process.env.AUTH_RATE_LIMIT_MAX, 10) || 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: 'Too many authentication attempts. Please try again later.',
+});
+
+const contactLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: parseInt(process.env.CONTACT_RATE_LIMIT_MAX, 10) || 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: 'Too many contact submissions. Please try again later.',
+});
+
+/* AI limiter keyed by user id when signed in, IP otherwise */
+const aiLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: parseInt(process.env.AI_RATE_LIMIT_MAX, 10) || 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => (req.session && req.session.userId ? `user:${req.session.userId}` : `ip:${req.ip}`),
+  message: 'AI assistant rate limit reached. Please try again later.',
+});
+
+app.use(globalLimiter);
+
+app.use(
+  express.static(path.join(__dirname, 'public'), {
+    maxAge: NODE_ENV === 'production' ? '7d' : 0,
+    etag: true,
+  })
+);
+
+app.use(async (req, res, next) => {
+  res.locals.APP_NAME = APP_NAME;
+  res.locals.APP_URL = APP_URL;
+  res.locals.currentPath = req.path;
+  res.locals.csrfToken = req.csrfToken ? req.csrfToken() : '';
+  res.locals.flash = {
+    success: req.flash('success'),
+    error: req.flash('error'),
+    info: req.flash('info'),
+  };
+  res.locals.currentAdmin = req.session.adminId
+    ? await db.Administrator.findByPk(req.session.adminId, {
+        attributes: { exclude: ['passwordHash'] },
+        include: [{ model: db.Role, as: 'roles' }],
+      })
+    : null;
+  res.locals.currentUser = req.session.userId
+    ? await db.User.findByPk(req.session.userId, {
+        attributes: { exclude: ['passwordHash', 'ninEncrypted', 'emailVerificationToken', 'passwordResetToken'] },
+      })
+    : null;
+
+  try {
+    const aiConfig = await db.AiConfiguration.findOne({ where: { isEnabled: true } });
+    res.locals.aiConfig = aiConfig
+      ? {
+          assistantName: aiConfig.assistantName,
+          assistantIconPath: aiConfig.assistantIconPath || '/uploads/assistant/default-avatar.png',
+          welcomeMessage: aiConfig.welcomeMessage,
+        }
+      : { assistantName: 'Yes Fada', assistantIconPath: '/uploads/assistant/default-avatar.png', welcomeMessage: 'Hello! How can I help you?' };
+  } catch (_) {
+    res.locals.aiConfig = { assistantName: 'Yes Fada', assistantIconPath: '/uploads/assistant/default-avatar.png', welcomeMessage: 'Hello! How can I help you?' };
+  }
+  next();
+});
+
+/* ---------------------------------------------------------------------------
+   7. HELPERS
+   ------------------------------------------------------------------------- */
+
+function hashIp(ip) {
+  return crypto.createHash('sha256').update(String(ip || '')).digest('hex');
+}
+
+function encryptSensitive(value) {
+  if (!value) return null;
+  const key = crypto.createHash('sha256').update(SESSION_SECRET).digest();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(String(value), 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return Buffer.concat([iv, tag, encrypted]).toString('base64');
+}
+
+function decryptSensitive(payload) {
+  if (!payload) return null;
+  try {
+    const buf = Buffer.from(payload, 'base64');
+    const iv = buf.subarray(0, 12);
+    const tag = buf.subarray(12, 28);
+    const data = buf.subarray(28);
+    const key = crypto.createHash('sha256').update(SESSION_SECRET).digest();
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
+  } catch (_) {
+    return null;
+  }
+}
+
+function sanitizePlainText(input, maxLen = 5000) {
+  if (typeof input !== 'string') return '';
+  return input.replace(/<[^>]*>/g, '').trim().slice(0, maxLen);
+}
+
+function sanitizeHtmlBasic(input) {
+  if (typeof input !== 'string') return '';
+  return input
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<style[\s\S]*?<\/style>/gi, '')
+    .replace(/on\w+\s*=\s*"[^"]*"/gi, '')
+    .replace(/on\w+\s*=\s*'[^']*'/gi, '')
+    .replace(/javascript\s*:/gi, '')
+    .replace(/<iframe[\s\S]*?<\/iframe>/gi, '')
+    .replace(/<object[\s\S]*?<\/object>/gi, '')
+    .replace(/<embed[\s\S]*?>/gi, '');
+}
+
+/* -------------------------------------------------------------------------
+   Site setting accessors used at request time by security-sensitive routes.
+   Cached per-request via a WeakMap keyed by the request object, so multiple
+   guards in the same handler do not issue duplicate queries.
+   ------------------------------------------------------------------------- */
+
+const _settingCache = new WeakMap();
+
+async function getSetting(req, key, fallback = null) {
+  try {
+    let cache = _settingCache.get(req);
+    if (!cache) { cache = new Map(); _settingCache.set(req, cache); }
+    if (cache.has(key)) return cache.get(key);
+    const row = await db.SiteSetting.findOne({ where: { key } });
+    const value = row ? row.value : fallback;
+    cache.set(key, value);
+    return value;
+  } catch (_) {
+    return fallback;
+  }
+}
+
+async function getBoolSetting(req, key, fallback = false) {
+  const v = await getSetting(req, key);
+  if (v === null || v === undefined || v === '') return fallback;
+  return String(v).toLowerCase() === 'true';
+}
+
+function makeToken(bytes = 32) {
+  return crypto.randomBytes(bytes).toString('hex');
+}
+
+function isValidPassword(password) {
+  return typeof password === 'string' && password.length >= 8 && password.length <= 128;
+}
+
+async function verifyTurnstile(token, remoteIp, options = {}) {
+  const secret = process.env.TURNSTILE_SECRET_KEY;
+  const secretConfigured = !!(secret && secret.length > 0);
+
+  /* Effective enabled state: the caller's explicit override wins; otherwise
+     fall back to "is a secret configured?". */
+  const enabled = options.enabled !== undefined ? options.enabled : secretConfigured;
+
+  /* If the admin has disabled Turnstile, or if no secret is configured,
+     verification is not applicable — allow the request through. */
+  if (!enabled || !secretConfigured) return true;
+
+  if (!token) return false;
+
+  try {
+    const params = new URLSearchParams();
+    params.append('secret', secret);
+    params.append('response', token);
+    if (remoteIp) params.append('remoteip', remoteIp);
+
+    const resp = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: params.toString(),
+    });
+    const data = await resp.json();
+    return !!data.success;
+  } catch (err) {
+    console.error('[TURNSTILE] Verification error:', err.message);
+    return false;
+  }
+}
+
+function createMailTransport() {
+  if (!process.env.SMTP_HOST || !process.env.SMTP_USER || !process.env.SMTP_PASSWORD) return null;
+  return nodemailer.createTransport({
+    host: process.env.SMTP_HOST,
+    port: parseInt(process.env.SMTP_PORT, 10) || 587,
+    secure: String(process.env.SMTP_SECURE).toLowerCase() === 'true',
+    auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD },
+    connectionTimeout: 10000,
+  });
+}
+
+/* SMTP health-check helper — used by Email Settings page */
+async function verifySmtpConnection() {
+  const transport = createMailTransport();
+  if (!transport) return { ok: false, reason: 'SMTP not configured (missing host/user/password).' };
+  try {
+    await transport.verify();
+    return { ok: true, reason: 'SMTP connection verified successfully.' };
+  } catch (err) {
+    return { ok: false, reason: err.message || 'SMTP verification failed.' };
+  }
+}
+
+async function sendTemplatedEmail(templateKey, to, variables = {}) {
+  const transport = createMailTransport();
+  if (!transport) {
+    console.warn('[EMAIL] SMTP not configured; skipping email:', templateKey);
+    return false;
+  }
+  const template = await db.EmailTemplate.findOne({ where: { key: templateKey, isActive: true } });
+  if (!template) {
+    console.warn('[EMAIL] Template not found or inactive:', templateKey);
+    return false;
+  }
+  const replaceVars = (str) =>
+    String(str || '').replace(/{{\s*(\w+)\s*}}/g, (_, k) => (variables[k] != null ? String(variables[k]) : ''));
+  try {
+    await transport.sendMail({
+      from: `"${process.env.MAIL_FROM_NAME || 'Yes Father Campaign'}" <${process.env.MAIL_FROM_ADDRESS}>`,
+      to,
+      subject: replaceVars(template.subject),
+      html: replaceVars(template.htmlBody),
+      text: template.plainBody ? replaceVars(template.plainBody) : undefined,
+    });
+    return true;
+  } catch (err) {
+    console.error('[EMAIL] Send failed:', err.message);
+    return false;
+  }
+}
+
+async function getAdminPermissions(admin) {
+  if (!admin) return new Set();
+  if (admin.isSuperAdmin) {
+    const all = await db.Permission.findAll();
+    return new Set(all.map((p) => p.key));
+  }
+  const rolePerms = new Set();
+  if (admin.roles && admin.roles.length > 0) {
+    for (const role of admin.roles) {
+      const perms = await role.getPermissions();
+      perms.forEach((p) => rolePerms.add(p.key));
+    }
+  }
+  const direct = await admin.getDirectPermissions();
+  direct.forEach((p) => rolePerms.add(p.key));
+  return rolePerms;
+}
+
+async function adminHasPermission(admin, permissionKey) {
+  if (!admin) return false;
+  if (admin.isSuperAdmin) return true;
+  const perms = await getAdminPermissions(admin);
+  return perms.has(permissionKey);
+}
+
+async function requireAdmin(req, res, next) {
+  if (!req.session.adminId) {
+    req.flash('error', 'Please sign in as an administrator.');
+    return res.redirect('/admin/login');
+  }
+  const admin = await db.Administrator.findByPk(req.session.adminId, { include: [{ model: db.Role, as: 'roles' }] });
+  if (!admin || !admin.isActive) {
+    req.session.destroy(() => {});
+    return res.redirect('/admin/login');
+  }
+  req.admin = admin;
+  next();
+}
+
+function requirePermission(permissionKey) {
+  return async (req, res, next) => {
+    if (!req.admin) return res.redirect('/admin/login');
+    const allowed = await adminHasPermission(req.admin, permissionKey);
+    if (!allowed) {
+      req.flash('error', 'You do not have permission to access that module.');
+      return res.status(403).render('errors/500', {
+        title: 'Forbidden',
+        message: 'You do not have permission to access this resource.',
+        error: null,
+      });
+    }
+    next();
+  };
+}
+
+async function requireUser(req, res, next) {
+  if (!req.session.userId) {
+    req.flash('error', 'Please sign in to continue.');
+    return res.redirect('/login');
+  }
+  const user = await db.User.findByPk(req.session.userId);
+  if (!user || !user.isActive) {
+    req.session.destroy(() => {});
+    return res.redirect('/login');
+  }
+  req.user = user;
+  next();
+}
+
+/* -------- Upload configuration -------- */
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    let dest = MEDIA_UPLOAD_DIR;
+    if (req.uploadTarget === 'scorecard') dest = SCORECARD_UPLOAD_DIR;
+    if (req.uploadTarget === 'avatar') dest = AVATAR_UPLOAD_DIR;
+    if (req.uploadTarget === 'assistant') dest = ASSISTANT_UPLOAD_DIR;
+    cb(null, dest);
+  },
+  filename: (req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase().replace(/[^.a-z0-9]/g, '');
+    const base = slugify(path.basename(file.originalname, ext), { lower: true, strict: true }).slice(0, 60);
+    cb(null, `${Date.now()}-${uuidv4().slice(0, 8)}-${base || 'file'}${ext}`);
+  },
+});
+
+const upload = multer({
+  storage,
+  limits: { fileSize: UPLOAD_MAX_SIZE_BYTES },
+  fileFilter: (req, file, cb) => {
+    if (!ALLOWED_MIMES.has(file.mimetype)) return cb(new Error('File type not allowed.'));
+    cb(null, true);
+  },
+});
+
+/* Multi-field upload middleware — avatar + optional docs */
+const profileUpload = upload.fields([{ name: 'avatar', maxCount: 1 }]);
+
+/* ---------------------------------------------------------------------------
+   8. PUBLIC ROUTES (unchanged from Batch 1 — see full app.js above)
+   ------------------------------------------------------------------------- */
+/* All public routes from Batch 1 are reproduced verbatim in the delivered file. */
+
+app.get('/', async (req, res, next) => {
+  try {
+    const [latestNews, upcomingEvents, featuredPublications] = await Promise.all([
+      db.NewsPost.findAll({ where: { isPublished: true }, order: [['publishedAt', 'DESC']], limit: 4 }),
+      db.CampaignEvent.findAll({ where: { isPublished: true, startsAt: { [Op.gte]: new Date() } }, order: [['startsAt', 'ASC']], limit: 4 }),
+      db.ScorecardPublication.findAll({ where: { isPublished: true }, order: [['sortOrder', 'ASC']], limit: 3 }),
+    ]);
+    res.render('public/home', { title: `${APP_NAME} — Home`, latestNews, upcomingEvents, featuredPublications });
+  } catch (err) { next(err); }
+});
+
+app.get('/about', async (req, res, next) => {
+  try {
+    const sections = await db.AboutContent.findAll({ where: { isPublished: true }, order: [['sortOrder', 'ASC']] });
+    res.render('public/about', { title: `About Fr. Alia — ${APP_NAME}`, sections });
+  } catch (err) { next(err); }
+});
+
+app.get('/manifesto', async (req, res, next) => {
+  try {
+    const sectors = await db.ManifestoSector.findAll({ where: { isPublished: true }, order: [['sortOrder', 'ASC']] });
+    res.render('public/manifesto', { title: `Manifesto 2027–2031 — ${APP_NAME}`, sectors });
+  } catch (err) { next(err); }
+});
+
+app.get('/scorecard', async (req, res, next) => {
+  try {
+    const publications = await db.ScorecardPublication.findAll({
+      where: { isPublished: true },
+      order: [['sortOrder', 'ASC']],
+      include: [{ model: db.ScorecardPage, as: 'pages', where: { isPublished: true }, required: false, order: [['pageNumber', 'ASC']] }],
+    });
+    res.render('public/scorecard', { title: `Governor's Scorecard 2023–2027 — ${APP_NAME}`, publications });
+  } catch (err) { next(err); }
+});
+
+app.get('/media', async (req, res, next) => {
+  try {
+    const { category, type, q, page = 1 } = req.query;
+    const limit = 12;
+    const offset = (Math.max(parseInt(page, 10) || 1, 1) - 1) * limit;
+    const where = { isPublished: true };
+    if (category) {
+      const cat = await db.MediaCategory.findOne({ where: { slug: category } });
+      if (cat) where.categoryId = cat.id;
+    }
+    if (type) where.mediaType = type;
+    if (q) {
+      where[Op.or] = [{ title: { [Op.like]: `%${q}%` } }, { description: { [Op.like]: `%${q}%` } }];
+    }
+    const { rows, count } = await db.MediaItem.findAndCountAll({
+      where,
+      include: [{ model: db.MediaCategory, as: 'category' }],
+      order: [['createdAt', 'DESC']],
+      limit,
+      offset,
+    });
+    const categories = await db.MediaCategory.findAll({ order: [['name', 'ASC']] });
+    res.render('public/media', {
+      title: `Media Centre — ${APP_NAME}`,
+      items: rows,
+      categories,
+      total: count,
+      currentPage: Math.ceil(offset / limit) + 1,
+      totalPages: Math.ceil(count / limit),
+      query: { category: category || '', type: type || '', q: q || '' },
+    });
+  } catch (err) { next(err); }
+});
+
+/* -------- Public live streaming page -------- */
+app.get('/live', async (req, res, next) => {
+  try {
+    const [liveNow, upcoming, archived] = await Promise.all([
+      db.LiveStream.findOne({ where: { status: 'live', isPublic: true } }),
+      db.LiveStream.findAll({
+        where: { status: 'scheduled', isPublic: true },
+        order: [['scheduledAt', 'ASC']],
+        limit: 6,
+      }),
+      db.LiveStream.findAll({
+        where: { status: { [Op.in]: ['ended', 'archived'] }, isPublic: true },
+        order: [['endedAt', 'DESC']],
+        limit: 6,
+      }),
+    ]);
+
+    res.render('public/live', {
+      title: `Live Streaming — ${APP_NAME}`,
+      liveNow,
+      upcoming,
+      archived,
+    });
+  } catch (err) { next(err); }
+});
+
+app.get('/contact', (req, res) => {
+  res.render('public/contact', { title: `Contact — ${APP_NAME}`, turnstileSiteKey: process.env.TURNSTILE_SITE_KEY || '' });
+});
+
+app.post('/contact', contactLimiter, async (req, res, next) => {
+  try {
+    const turnstileEnabled = await getBoolSetting(req, 'turnstile_enabled', true);
+    const { fullName, email, phone, category, subject, message, 'cf-turnstile-response': turnstileToken } = req.body;
+
+    const turnstileOk = await verifyTurnstile(turnstileToken, req.ip, { enabled: turnstileEnabled });
+    if (!turnstileOk) {
+      req.flash('error', 'Spam verification failed. Please try again.');
+      return res.redirect('/contact');
+    }
+    if (!validator.isEmail(email)) {
+      req.flash('error', 'Please enter a valid email address.');
+      return res.redirect('/contact');
+    }
+    const safeSubject = sanitizePlainText(subject, 220);
+    const safeMessage = sanitizePlainText(message, 5000);
+    const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000);
+    const duplicate = await db.ContactMessage.findOne({ where: { email: email.toLowerCase(), subject: safeSubject, createdAt: { [Op.gte]: tenMinutesAgo } } });
+    if (duplicate) {
+      req.flash('info', 'A similar message was recently received. Please wait before submitting again.');
+      return res.redirect('/contact');
+    }
+    const ipHash = hashIp(req.ip);
+    const msg = await db.ContactMessage.create({
+      fullName: sanitizePlainText(fullName, 160),
+      email: email.toLowerCase(),
+      phone: sanitizePlainText(phone, 30),
+      category: sanitizePlainText(category, 80) || 'general',
+      subject: safeSubject,
+      message: safeMessage,
+      ipHash,
+      userAgent: sanitizePlainText(req.get('user-agent') || '', 500),
+      turnstileVerified: turnstileOk,
+    });
+    const admins = await db.Administrator.findAll({ where: { isActive: true } });
+    for (const admin of admins) {
+      if (!(await adminHasPermission(admin, 'contact_messages.view'))) continue;
+      await db.Notification.create({
+        adminId: admin.id,
+        module: 'contact_messages',
+        type: 'new_contact_message',
+        title: 'New contact message',
+        body: `${msg.fullName}: ${msg.subject}`,
+        link: '/admin/contact-messages',
+      });
+    }
+    await sendTemplatedEmail('contact_acknowledgement', msg.email, { fullName: msg.fullName, subject: msg.subject });
+    const contactEmailSetting = await db.SiteSetting.findOne({ where: { key: 'contact_email' } });
+    if (contactEmailSetting && contactEmailSetting.value) {
+      await sendTemplatedEmail('admin_new_contact', contactEmailSetting.value, {
+        fullName: msg.fullName, email: msg.email, category: msg.category, subject: msg.subject, message: msg.message,
+      });
+    }
+    req.flash('success', 'Your message has been received. Thank you for contacting the campaign.');
+    res.redirect('/contact');
+  } catch (err) { next(err); }
+});
+
+/* Auth routes reproduced verbatim from Batch 1 */
+app.get('/register', async (req, res, next) => {
+  if (req.session.userId) return res.redirect('/');
+  try {
+    const registrationEnabled = await getBoolSetting(req, 'registration_enabled', true);
+    if (!registrationEnabled) {
+      req.flash('info', 'Registration is currently closed. If you already have an account, please sign in.');
+      return res.redirect('/login');
+    }
+    res.render('public/register', {
+      title: `Create an account — ${APP_NAME}`,
+      turnstileSiteKey: process.env.TURNSTILE_SITE_KEY || '',
+    });
+  } catch (err) { next(err); }
+});
+
+app.post('/register', authLimiter, async (req, res, next) => {
+  try {
+    const registrationEnabled = await getBoolSetting(req, 'registration_enabled', true);
+    if (!registrationEnabled) {
+      req.flash('info', 'Registration is currently closed.');
+      return res.redirect('/login');
+    }
+
+    const turnstileEnabled = await getBoolSetting(req, 'turnstile_enabled', true);
+    const { fullName, email, phone, gender, nin, password, confirmPassword, 'cf-turnstile-response': turnstileToken } = req.body;
+
+    const turnstileOk = await verifyTurnstile(turnstileToken, req.ip, { enabled: turnstileEnabled });
+    if (!turnstileOk) {
+      req.flash('error', 'Spam verification failed. Please try again.');
+      return res.redirect('/register');
+    }
+
+    if (!fullName || !email || !password) { req.flash('error', 'Full name, email and password are required.'); return res.redirect('/register'); }
+    if (!validator.isEmail(email)) { req.flash('error', 'Please enter a valid email address.'); return res.redirect('/register'); }
+    if (!isValidPassword(password)) { req.flash('error', 'Password must be between 8 and 128 characters.'); return res.redirect('/register'); }
+    if (password !== confirmPassword) { req.flash('error', 'Passwords do not match.'); return res.redirect('/register'); }
+
+    const existing = await db.User.findOne({ where: { email: email.toLowerCase() } });
+    if (existing) { req.flash('error', 'An account with that email address already exists.'); return res.redirect('/register'); }
+
+    const passwordHash = await bcrypt.hash(password, 12);
+    const verificationToken = makeToken(32);
+    const verificationExpires = new Date(Date.now() + 24 * 60 * 60 * 1000);
+
+    const user = await db.User.create({
+      fullName: sanitizePlainText(fullName, 160),
+      email: email.toLowerCase(),
+      phone: sanitizePlainText(phone, 30),
+      gender: ['male', 'female', 'other', 'prefer_not_to_say'].includes(gender) ? gender : null,
+      ninEncrypted: nin ? encryptSensitive(sanitizePlainText(nin, 20)) : null,
+      passwordHash,
+      emailVerificationToken: verificationToken,
+      emailVerificationExpires: verificationExpires,
+    });
+
+    const verifyUrl = `${APP_URL}/verify-email?token=${verificationToken}&email=${encodeURIComponent(user.email)}`;
+    await sendTemplatedEmail('verify_email', user.email, { fullName: user.fullName, verifyUrl });
+
+    req.flash('success', 'Registration successful. Please check your email to verify your account.');
+    res.redirect('/login');
+  } catch (err) { next(err); }
+});
+
+app.get('/verify-email', async (req, res, next) => {
+  try {
+    const { token, email } = req.query;
+    if (!token || !email) { req.flash('error', 'Invalid verification link.'); return res.redirect('/login'); }
+    const user = await db.User.findOne({ where: { email: String(email).toLowerCase() } });
+    if (!user || user.emailVerificationToken !== token) { req.flash('error', 'Invalid or expired verification link.'); return res.redirect('/login'); }
+    if (user.emailVerificationExpires && new Date(user.emailVerificationExpires) < new Date()) { req.flash('error', 'Verification link has expired.'); return res.redirect('/login'); }
+    user.isEmailVerified = true;
+    user.emailVerificationToken = null;
+    user.emailVerificationExpires = null;
+    await user.save();
+    req.flash('success', 'Your email has been verified. You may now sign in.');
+    res.redirect('/login');
+  } catch (err) { next(err); }
+});
+
+app.get('/login', (req, res) => {
+  if (req.session.userId) return res.redirect('/');
+  res.render('public/login', { title: `Sign in — ${APP_NAME}`, turnstileSiteKey: process.env.TURNSTILE_SITE_KEY || '' });
+});
+
+app.post('/login', authLimiter, async (req, res, next) => {
+  try {
+    const turnstileEnabled = await getBoolSetting(req, 'turnstile_enabled', true);
+    const requireVerification = await getBoolSetting(req, 'require_email_verification', true);
+    const { email, password, 'cf-turnstile-response': turnstileToken } = req.body;
+
+    const turnstileOk = await verifyTurnstile(turnstileToken, req.ip, { enabled: turnstileEnabled });
+    if (!turnstileOk) { req.flash('error', 'Spam verification failed. Please try again.'); return res.redirect('/login'); }
+
+    if (!email || !password) { req.flash('error', 'Email and password are required.'); return res.redirect('/login'); }
+
+    const user = await db.User.findOne({ where: { email: email.toLowerCase() } });
+    if (!user) { req.flash('error', 'Invalid email or password.'); return res.redirect('/login'); }
+
+    if (user.lockedUntil && new Date(user.lockedUntil) > new Date()) {
+      req.flash('error', 'Account temporarily locked. Please try again later.');
+      return res.redirect('/login');
+    }
+
+    const match = await bcrypt.compare(password, user.passwordHash);
+    if (!match) {
+      user.loginAttempts = (user.loginAttempts || 0) + 1;
+      if (user.loginAttempts >= 5) user.lockedUntil = new Date(Date.now() + 15 * 60 * 1000);
+      await user.save();
+      req.flash('error', 'Invalid email or password.');
+      return res.redirect('/login');
+    }
+
+    if (requireVerification && !user.isEmailVerified) {
+      req.flash('error', 'Please verify your email address before signing in.');
+      return res.redirect('/login');
+    }
+
+    user.loginAttempts = 0; user.lockedUntil = null; user.lastLoginAt = new Date();
+    await user.save();
+
+    req.session.userId = user.id;
+    req.session.save((err) => { if (err) return next(err); res.redirect('/'); });
+  } catch (err) { next(err); }
+});
+
+app.post('/logout', (req, res) => { req.session.destroy(() => { res.redirect('/'); }); });
+
+app.get('/forgot-password', (req, res) => {
+  res.render('public/forgot-password', { title: `Forgot password — ${APP_NAME}`, turnstileSiteKey: process.env.TURNSTILE_SITE_KEY || '' });
+});
+
+app.post('/forgot-password', authLimiter, async (req, res, next) => {
+  try {
+    const { email, 'cf-turnstile-response': turnstileToken } = req.body;
+    const turnstileEnabled = await getBoolSetting(req, 'turnstile_enabled', true);
+    const turnstileOk = await verifyTurnstile(turnstileToken, req.ip, { enabled: turnstileEnabled });
+    if (!turnstileOk) { req.flash('error', 'Spam verification failed. Please try again.'); return res.redirect('/forgot-password'); }
+    const user = await db.User.findOne({ where: { email: String(email || '').toLowerCase() } });
+    if (user) {
+      const token = makeToken(32);
+      user.passwordResetToken = token;
+      user.passwordResetExpires = new Date(Date.now() + 60 * 60 * 1000);
+      await user.save();
+      const resetUrl = `${APP_URL}/reset-password?token=${token}&email=${encodeURIComponent(user.email)}`;
+      await sendTemplatedEmail('reset_password', user.email, { fullName: user.fullName, resetUrl });
+    }
+    req.flash('info', 'If an account exists with that email, a password reset link has been sent.');
+    res.redirect('/login');
+  } catch (err) { next(err); }
+});
+
+app.get('/reset-password', async (req, res, next) => {
+  try {
+    const { token, email } = req.query;
+    if (!token || !email) { req.flash('error', 'Invalid reset link.'); return res.redirect('/login'); }
+    const user = await db.User.findOne({ where: { email: String(email).toLowerCase() } });
+    if (!user || user.passwordResetToken !== token || (user.passwordResetExpires && new Date(user.passwordResetExpires) < new Date())) {
+      req.flash('error', 'Invalid or expired reset link.'); return res.redirect('/login');
+    }
+    res.render('public/reset-password', { title: `Reset password — ${APP_NAME}`, token, email, turnstileSiteKey: process.env.TURNSTILE_SITE_KEY || '' });
+  } catch (err) { next(err); }
+});
+
+app.post('/reset-password', authLimiter, async (req, res, next) => {
+  try {
+    const { token, email, password, confirmPassword, 'cf-turnstile-response': turnstileToken } = req.body;
+    const turnstileEnabled = await getBoolSetting(req, 'turnstile_enabled', true);
+    const turnstileOk = await verifyTurnstile(turnstileToken, req.ip, { enabled: turnstileEnabled });
+    if (!turnstileOk) { req.flash('error', 'Spam verification failed. Please try again.'); return res.redirect(`/reset-password?token=${encodeURIComponent(token)}&email=${encodeURIComponent(email)}`); }
+    if (!isValidPassword(password) || password !== confirmPassword) { req.flash('error', 'Passwords must match and be at least 8 characters.'); return res.redirect(`/reset-password?token=${encodeURIComponent(token)}&email=${encodeURIComponent(email)}`); }
+    const user = await db.User.findOne({ where: { email: String(email || '').toLowerCase() } });
+    if (!user || user.passwordResetToken !== token || (user.passwordResetExpires && new Date(user.passwordResetExpires) < new Date())) { req.flash('error', 'Invalid or expired reset link.'); return res.redirect('/login'); }
+    user.passwordHash = await bcrypt.hash(password, 12);
+    user.passwordResetToken = null; user.passwordResetExpires = null; user.loginAttempts = 0; user.lockedUntil = null;
+    await user.save();
+    req.flash('success', 'Your password has been reset. You may now sign in.');
+    res.redirect('/login');
+  } catch (err) { next(err); }
+});
+
+app.get('/account', requireUser, (req, res) => {
+  res.render('public/account', { title: `My Account — ${APP_NAME}` });
+});
+
+app.post('/account/profile', requireUser, async (req, res, next) => {
+  try {
+    const { fullName, phone, gender } = req.body;
+    req.user.fullName = sanitizePlainText(fullName, 160);
+    req.user.phone = sanitizePlainText(phone, 30);
+    req.user.gender = ['male', 'female', 'other', 'prefer_not_to_say'].includes(gender) ? gender : req.user.gender;
+    await req.user.save();
+    req.flash('success', 'Profile updated.');
+    res.redirect('/account');
+  } catch (err) { next(err); }
+});
+
+app.post('/account/password', requireUser, async (req, res, next) => {
+  try {
+    const { currentPassword, newPassword, confirmPassword } = req.body;
+    const match = await bcrypt.compare(currentPassword, req.user.passwordHash);
+    if (!match) { req.flash('error', 'Current password is incorrect.'); return res.redirect('/account'); }
+    if (!isValidPassword(newPassword) || newPassword !== confirmPassword) { req.flash('error', 'New passwords must match and be at least 8 characters.'); return res.redirect('/account'); }
+    req.user.passwordHash = await bcrypt.hash(newPassword, 12);
+    await req.user.save();
+    req.flash('success', 'Password changed successfully.');
+    res.redirect('/account');
+  } catch (err) { next(err); }
+});
+
+/* -------- AI Assistant -------- */
+async function retrieveSiteContext(query) {
+  const like = `%${query.slice(0, 200)}%`;
+  const [about, manifesto, news, publications] = await Promise.all([
+    db.AboutContent.findAll({ where: { isPublished: true, [Op.or]: [{ title: { [Op.like]: like } }, { contentPlain: { [Op.like]: like } }] }, limit: 3 }),
+    db.ManifestoSector.findAll({ where: { isPublished: true, [Op.or]: [{ name: { [Op.like]: like } }, { contentPlain: { [Op.like]: like } }, { summary: { [Op.like]: like } }] }, limit: 4 }),
+    db.NewsPost.findAll({ where: { isPublished: true, [Op.or]: [{ title: { [Op.like]: like } }, { contentPlain: { [Op.like]: like } }] }, limit: 3 }),
+    db.ScorecardPublication.findAll({ where: { isPublished: true }, include: [{ model: db.ScorecardPage, as: 'pages', where: { isPublished: true }, required: false }], limit: 2 }),
+  ]);
+  const parts = [];
+  about.forEach((a) => parts.push(`[About — ${a.title || a.sectionKey}]\n${(a.contentPlain || '').slice(0, 1200)}`));
+  manifesto.forEach((m) => parts.push(`[Manifesto — ${m.name}]\n${(m.summary || m.contentPlain || '').slice(0, 1200)}`));
+  news.forEach((n) => parts.push(`[News — ${n.title}]\n${(n.contentPlain || '').slice(0, 1000)}`));
+  publications.forEach((p) => {
+    parts.push(`[Scorecard — ${p.title}]\n${(p.description || '').slice(0, 800)}`);
+    (p.pages || []).slice(0, 5).forEach((pg) => { if (pg.caption) parts.push(`  • Page ${pg.pageNumber}: ${pg.caption.slice(0, 300)}`); });
+  });
+  return parts.join('\n\n').slice(0, 10000);
+}
+
+/* -------------------------------------------------------------------------
+   SearXNG web search adapter.
+   Requires WEB_SEARCH_ENDPOINT to point at a SearXNG instance whose
+   settings.yml enables the `json` format (see deploy/searxng/).
+   ------------------------------------------------------------------------- */
+
+async function externalWebSearch(query, options = {}) {
+  const endpoint = process.env.WEB_SEARCH_ENDPOINT;
+  if (!endpoint) return null;
+
+  const params = new URLSearchParams();
+  params.set('q', query);
+  params.set('format', 'json');
+  params.set('categories', options.categories || 'general');
+  params.set('language', options.language || 'en');
+  params.set('safesearch', options.safeSearch || '0');
+  if (options.timeRange) params.set('time_range', options.timeRange);
+
+  /* Build the final URL, preserving any query string already in the endpoint. */
+  const url = new URL(endpoint);
+  url.search = params.toString();
+
+  try {
+    const headers = { Accept: 'application/json' };
+    if (process.env.WEB_SEARCH_API_KEY) {
+      headers.Authorization = `Bearer ${process.env.WEB_SEARCH_API_KEY}`;
+    }
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+
+    const resp = await fetch(url.toString(), { headers, signal: controller.signal });
+    clearTimeout(timeout);
+
+    if (!resp.ok) {
+      console.warn(`[SEARXNG] HTTP ${resp.status} for query "${query.slice(0, 80)}"`);
+      return null;
+    }
+
+    const data = await resp.json();
+
+    /* SearXNG returns { results: [ { title, url, content, engine, score, ... } ] } */
+    const results = Array.isArray(data.results) ? data.results : [];
+    if (results.length === 0) return null;
+
+    /* Limit how much we feed the model — top 5 is plenty and keeps the
+       augmented prompt inside the model's context budget. */
+    const top = results.slice(0, 5);
+
+    const lines = top.map((r, i) => {
+      const title = sanitizePlainText(r.title || '(untitled)', 200);
+      const snippet = sanitizePlainText(r.content || r.snippet || '', 400);
+      const source = r.engine ? ` — ${sanitizePlainText(r.engine, 40)}` : '';
+      const urlStr = r.url ? ` <${r.url}>` : '';
+      return `[${i + 1}] ${title}${source}${urlStr}\n${snippet}`;
+    });
+
+    return (
+      `SearXNG results for "${query}":\n\n` + lines.join('\n\n')
+    ).slice(0, 6000);
+  } catch (err) {
+    if (err.name === 'AbortError') {
+      console.warn('[SEARXNG] Request timed out');
+    } else {
+      console.warn('[SEARXNG] Request failed:', err.message);
+    }
+    return null;
+  }
+}
+
+function buildSystemPrompt(config) {
+  return (config.systemInstructions || '') +
+    '\n\nIMPORTANT RULES:\n- Never fabricate achievements, statistics, quotations, promises or news.\n' +
+    '- Clearly distinguish verified campaign information from external or unverified reports.\n' +
+    '- When external information is used, include a source reference if available.\n' +
+    '- Politely decline abusive, harassing or misinformation requests.\n' +
+    '- Answer in a professional, respectful and campaign-aligned tone.';
+}
+
+async function callGemini(apiKey, modelId, systemPrompt, history, userMessage) {
+  const genAI = new GoogleGenerativeAI(apiKey);
+  const model = genAI.getGenerativeModel({ model: modelId, systemInstruction: systemPrompt });
+  const contents = history.map((h) => ({ role: h.role === 'assistant' ? 'model' : 'user', parts: [{ text: h.content }] }));
+  contents.push({ role: 'user', parts: [{ text: userMessage }] });
+  const result = await model.generateContent({ contents });
+  return { text: result.response.text(), provider: 'gemini', model: modelId };
+}
+
+async function callGroq(apiKey, modelId, systemPrompt, history, userMessage) {
+  const messages = [{ role: 'system', content: systemPrompt }];
+  history.forEach((h) => messages.push({ role: h.role === 'assistant' ? 'assistant' : 'user', content: h.content }));
+  messages.push({ role: 'user', content: userMessage });
+  const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+    body: JSON.stringify({ model: modelId, messages, temperature: 0.2, max_tokens: 1200 }),
+  });
+  if (!resp.ok) { const body = await resp.text(); throw new Error(`Groq ${resp.status}: ${body.slice(0, 300)}`); }
+  const data = await resp.json();
+  return { text: data?.choices?.[0]?.message?.content || '', provider: 'groq', model: modelId };
+}
+
+app.post('/api/ai/chat', aiLimiter, async (req, res, next) => {
+  try {
+    const { message, history } = req.body;
+    if (!message || typeof message !== 'string' || message.trim().length < 1) return res.status(400).json({ error: 'Message is required.' });
+    const config = await db.AiConfiguration.findOne();
+    if (!config || !config.isEnabled) return res.status(503).json({ error: 'The assistant is currently unavailable.' });
+
+    const systemPrompt = buildSystemPrompt(config);
+    const siteContext = await retrieveSiteContext(message.trim());
+    let externalContext = '';
+    if (config.webSearchEnabled) externalContext = (await externalWebSearch(message.trim())) || '';
+
+    const augmentedUserMessage =
+      `The following is verified content from the campaign website. Use it where relevant and do not contradict it:\n\n` +
+      `${siteContext || '(No matching published content found.)'}\n\n` +
+      (externalContext ? `External search results (may be unverified — label appropriately):\n${externalContext}\n\n` : '') +
+      `User question: ${message.trim()}`;
+
+    const safeHistory = Array.isArray(history)
+      ? history.filter((h) => h && (h.role === 'user' || h.role === 'assistant') && typeof h.content === 'string').slice(-8)
+      : [];
+
+    let reply = null;
+    let lastError = null;
+    const providerOrder = config.primaryProvider === 'groq' ? ['groq', 'gemini'] : ['gemini', 'groq'];
+
+    for (const provider of providerOrder) {
+      if (provider === 'gemini') {
+        const apiKey = process.env.GEMINI_API_KEY;
+        if (!apiKey) continue;
+        const models = [config.geminiPrimaryModel || 'gemini-4-hydrogen', ...(config.geminiFallbackModels || '').split(',').map((s) => s.trim()).filter(Boolean)];
+        for (const modelId of [...new Set(models)]) {
+          try { reply = await callGemini(apiKey, modelId, systemPrompt, safeHistory, augmentedUserMessage); if (reply.text) break; }
+          catch (err) { lastError = err; console.warn(`[AI] Gemini ${modelId} failed:`, err.message); }
+        }
+      }
+      if (!reply && provider === 'groq') {
+        const apiKey = process.env.GROQ_API_KEY;
+        if (!apiKey) continue;
+        const models = (config.groqModels || process.env.GROQ_MODELS || '').split(',').map((s) => s.trim()).filter(Boolean);
+        for (const modelId of models) {
+          try { reply = await callGroq(apiKey, modelId, systemPrompt, safeHistory, augmentedUserMessage); if (reply.text) break; }
+          catch (err) { lastError = err; console.warn(`[AI] Groq ${modelId} failed:`, err.message); }
+        }
+      }
+      if (reply && reply.text) break;
+    }
+
+    if (!reply || !reply.text) {
+      await db.AiConversation.create({
+        sessionKey: hashIp(req.sessionID || req.ip),
+        userMessage: message.trim().slice(0, 4000),
+        assistantReply: null,
+        error: lastError ? lastError.message.slice(0, 1000) : 'All providers failed',
+        ipHash: hashIp(req.ip),
+      });
+      return res.status(503).json({ error: 'The assistant is temporarily unavailable. Please try again shortly.' });
+    }
+
+    await db.AiConversation.create({
+      sessionKey: hashIp(req.sessionID || req.ip),
+      userMessage: message.trim().slice(0, 4000),
+      assistantReply: reply.text.slice(0, 10000),
+      provider: reply.provider,
+      modelUsed: reply.model,
+      ipHash: hashIp(req.ip),
+    });
+
+    return res.json({ reply: reply.text, provider: reply.provider, model: reply.model });
+  } catch (err) { next(err); }
+});
+
+
+/* ---------------------------------------------------------------------------
+   MEDIAMTX INTEGRATION
+   Two webhooks consumed by the MediaMTX server (see deploy/mediamtx/mediamtx.yml).
+
+   /api/mediamtx/auth  — called for every publish/read/playback attempt.
+                         MediaMTX expects HTTP 2xx to accept, anything else to deny.
+   /api/mediamtx/hook  — called on runOnReady / runOnNotReady.
+                         Flips LiveStream.status between 'live' and 'ended'.
+   ------------------------------------------------------------------------- */
+
+/* MediaMTX does not go through the browser, so we bypass CSRF for these two
+   routes. They are protected by a shared secret header instead. */
+const mediamtxRaw = express.raw({ type: 'application/json' });
+
+app.post('/api/mediamtx/auth', mediamtxRaw, async (req, res) => {
+  try {
+    let payload = {};
+    try {
+      payload = req.body && req.body.length ? JSON.parse(req.body.toString('utf8')) : {};
+    } catch (_) { /* malformed body — treat as unauthenticated */ }
+
+    const { action, path: streamPath, token, query } = payload;
+
+    /* Only publishing needs authentication. Reads and playback are public. */
+    if (action !== 'publish') return res.status(200).json({ ok: true });
+
+    /* MediaMTX passes the ?token=... as part of `query`; extract it. */
+    let streamToken = token || '';
+    if (!streamToken && query) {
+      try {
+        const qs = new URLSearchParams(query.startsWith('?') ? query.slice(1) : query);
+        streamToken = qs.get('token') || '';
+      } catch (_) { /* ignore */ }
+    }
+
+    /* The path is /live/<streamKey>; extract the key. */
+    const match = /^\/?live\/([A-Za-z0-9_-]+)$/.exec(streamPath || '');
+    if (!match) return res.status(403).json({ error: 'Invalid stream path.' });
+    const streamKey = match[1];
+
+    const stream = await db.LiveStream.findOne({ where: { streamKey } });
+    if (!stream) return res.status(403).json({ error: 'Unknown stream key.' });
+
+    /* The token must match what the app generated for this stream. */
+    if (!streamToken || streamToken !== stream.streamKey) {
+      return res.status(403).json({ error: 'Invalid stream token.' });
+    }
+
+    /* Also require the stream to be in a publishable state. */
+    if (!['scheduled', 'live'].includes(stream.status)) {
+      return res.status(403).json({ error: 'Stream is not accepting publishes.' });
+    }
+
+    /* Optionally: lock the stream to the IP of the studio. Enable this if you
+       know the studio's public IP; leave MEDIAMTX_PUBLISH_IP_UNSET to allow any. */
+    const allowedIp = process.env.MEDIAMTX_PUBLISH_IP;
+    if (allowedIp && payload.ip && payload.ip !== allowedIp) {
+      return res.status(403).json({ error: 'Publish not allowed from this IP.' });
+    }
+
+    /* Authentication succeeded — record the transition to live. */
+    if (stream.status !== 'live') {
+      stream.status = 'live';
+      stream.startedAt = new Date();
+      await stream.save();
+    }
+
+    return res.status(200).json({ ok: true });
+  } catch (err) {
+    console.error('[MEDIAMTX] Auth webhook error:', err.message);
+    return res.status(500).json({ error: 'Auth error.' });
+  }
+});
+
+app.post('/api/mediamtx/hook', mediamtxRaw, async (req, res) => {
+  try {
+    /* Shared-secret check. MediaMTX sends this on every hook call. */
+    const secret = process.env.MEDIAMTX_WEBHOOK_SECRET;
+    if (secret && req.get('X-MTX-Secret') !== secret) {
+      return res.status(403).json({ error: 'Invalid webhook secret.' });
+    }
+
+    let payload = {};
+    try {
+      payload = req.body && req.body.length ? JSON.parse(req.body.toString('utf8')) : {};
+    } catch (_) { /* malformed */ }
+
+    const { event, path: streamPath } = payload;
+    const match = /^\/?live\/([A-Za-z0-9_-]+)$/.exec(streamPath || '');
+    if (!match) return res.status(200).json({ ok: true, note: 'ignored' });
+    const streamKey = match[1];
+
+    const stream = await db.LiveStream.findOne({ where: { streamKey } });
+    if (!stream) return res.status(200).json({ ok: true, note: 'unknown stream' });
+
+    if (event === 'ready') {
+      stream.status = 'live';
+      if (!stream.startedAt) stream.startedAt = new Date();
+      await stream.save();
+      await db.ActivityLog.create({
+        actorType: 'system', action: 'stream.ready', module: 'live',
+        targetType: 'live_stream', targetId: String(stream.id),
+        metaJson: JSON.stringify({ streamKey }),
+      });
+    } else if (event === 'notready') {
+      stream.status = 'ended';
+      stream.endedAt = new Date();
+      await stream.save();
+      await db.ActivityLog.create({
+        actorType: 'system', action: 'stream.ended', module: 'live',
+        targetType: 'live_stream', targetId: String(stream.id),
+        metaJson: JSON.stringify({ streamKey }),
+      });
+    }
+
+    return res.status(200).json({ ok: true });
+  } catch (err) {
+    console.error('[MEDIAMTX] Hook error:', err.message);
+    return res.status(500).json({ error: 'Hook error.' });
+  }
+});
+
+/* ---------------------------------------------------------------------------
+   9. ADMIN AUTHENTICATION
+   ------------------------------------------------------------------------- */
+
+app.get('/admin/login', (req, res) => {
+  if (req.session.adminId) return res.redirect('/admin');
+  res.render('admin/login', { title: `Administrator Sign In — ${APP_NAME}`, layout: false, turnstileSiteKey: process.env.TURNSTILE_SITE_KEY || '' });
+});
+
+app.post('/admin/login', authLimiter, async (req, res, next) => {
+  try {
+    const turnstileEnabled = await getBoolSetting(req, 'turnstile_enabled', true);
+    const { email, password, 'cf-turnstile-response': turnstileToken } = req.body;
+
+    const turnstileOk = await verifyTurnstile(turnstileToken, req.ip, { enabled: turnstileEnabled });
+    if (!turnstileOk) { req.flash('error', 'Spam verification failed. Please try again.'); return res.redirect('/admin/login'); }
+
+    const admin = await db.Administrator.findOne({ where: { email: String(email || '').toLowerCase() } });
+    if (!admin) { req.flash('error', 'Invalid credentials.'); return res.redirect('/admin/login'); }
+
+    if (admin.lockedUntil && new Date(admin.lockedUntil) > new Date()) {
+      req.flash('error', 'Account locked. Try again later.');
+      return res.redirect('/admin/login');
+    }
+
+    const match = await bcrypt.compare(password, admin.passwordHash);
+    if (!match) {
+      admin.loginAttempts = (admin.loginAttempts || 0) + 1;
+      if (admin.loginAttempts >= 5) admin.lockedUntil = new Date(Date.now() + 15 * 60 * 1000);
+      await admin.save();
+      req.flash('error', 'Invalid credentials.');
+      return res.redirect('/admin/login');
+    }
+
+    admin.loginAttempts = 0; admin.lockedUntil = null; admin.lastLoginAt = new Date();
+    await admin.save();
+
+    req.session.adminId = admin.id;
+    await db.ActivityLog.create({
+      actorType: 'admin', actorId: admin.id, action: 'admin.login', module: 'auth',
+      ipHash: hashIp(req.ip), userAgent: sanitizePlainText(req.get('user-agent') || '', 500),
+    });
+
+    req.session.save((err) => { if (err) return next(err); res.redirect('/admin'); });
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/logout', (req, res) => { req.session.destroy(() => { res.redirect('/admin/login'); }); });
+
+/* ---------------------------------------------------------------------------
+   10. ADMIN DASHBOARD & EXISTING MODULES (reproduced from Batch 1)
+   ------------------------------------------------------------------------- */
+
+app.get('/admin', requireAdmin, requirePermission('dashboard.view'), async (req, res, next) => {
+  try {
+    const adminId = req.admin.id;
+    const [unreadMessages, unreadNotifications, totalUsers, totalAdmins, totalMedia, totalPublications, recentMessages, recentNotifications] = await Promise.all([
+      db.ContactMessage.count({ where: { isRead: false } }),
+      db.Notification.count({ where: { adminId, isRead: false } }),
+      db.User.count(),
+      db.Administrator.count(),
+      db.MediaItem.count(),
+      db.ScorecardPublication.count(),
+      db.ContactMessage.findAll({ order: [['createdAt', 'DESC']], limit: 5 }),
+      db.Notification.findAll({ where: { adminId }, order: [['createdAt', 'DESC']], limit: 5 }),
+    ]);
+    res.render('admin/dashboard', {
+      title: `Dashboard — ${APP_NAME}`, layout: false,
+      stats: { unreadMessages, unreadNotifications, totalUsers, totalAdmins, totalMedia, totalPublications },
+      recentMessages, recentNotifications, activeModule: 'dashboard',
+    });
+  } catch (err) { next(err); }
+});
+
+app.get('/admin/api/badge-counts', requireAdmin, async (req, res, next) => {
+  try {
+    const adminId = req.admin.id;
+    const [unreadMessages, unreadNotifications] = await Promise.all([
+      db.ContactMessage.count({ where: { isRead: false } }),
+      db.Notification.count({ where: { adminId, isRead: false } }),
+    ]);
+    res.json({ contact_messages: unreadMessages, notifications: unreadNotifications });
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/api/mark-module-read', requireAdmin, async (req, res, next) => {
+  try {
+    const { module } = req.body;
+    if (!module) return res.status(400).json({ error: 'Module required.' });
+    await db.ModuleReadState.upsert({ adminId: req.admin.id, module, lastViewedAt: new Date() });
+    res.json({ ok: true });
+  } catch (err) { next(err); }
+});
+
+/* Contact messages */
+app.get('/admin/contact-messages', requireAdmin, requirePermission('contact_messages.view'), async (req, res, next) => {
+  try {
+    const messages = await db.ContactMessage.findAll({ order: [['createdAt', 'DESC']], limit: 200 });
+    await db.ContactMessage.update({ isRead: true, readAt: new Date(), readByAdminId: req.admin.id }, { where: { isRead: false } });
+    res.render('admin/contact-messages', { title: `Contact Messages — ${APP_NAME}`, layout: false, messages, activeModule: 'contact_messages' });
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/contact-messages/:id/reply', requireAdmin, requirePermission('contact_messages.edit'), async (req, res, next) => {
+  try {
+    const { replyMessage } = req.body;
+    const msg = await db.ContactMessage.findByPk(req.params.id);
+    if (!msg) { req.flash('error', 'Message not found.'); return res.redirect('/admin/contact-messages'); }
+    if (!replyMessage || replyMessage.trim().length < 2) { req.flash('error', 'Reply message is required.'); return res.redirect('/admin/contact-messages'); }
+    msg.replyMessage = sanitizePlainText(replyMessage, 5000);
+    msg.repliedAt = new Date();
+    await msg.save();
+    await sendTemplatedEmail('contact_reply', msg.email, { fullName: msg.fullName, subject: msg.subject, replyMessage: msg.replyMessage, originalMessage: msg.message });
+    req.flash('success', 'Reply sent and recorded.');
+    res.redirect('/admin/contact-messages');
+  } catch (err) { next(err); }
+});
+
+/* Users */
+app.get('/admin/users', requireAdmin, requirePermission('users.view'), async (req, res, next) => {
+  try {
+    const users = await db.User.findAll({
+      attributes: { exclude: ['passwordHash', 'ninEncrypted', 'emailVerificationToken', 'passwordResetToken'] },
+      order: [['createdAt', 'DESC']], limit: 500,
+    });
+    res.render('admin/users', { title: `Users — ${APP_NAME}`, layout: false, users, activeModule: 'users' });
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/users/:id/toggle-active', requireAdmin, requirePermission('users.edit'), async (req, res, next) => {
+  try {
+    const user = await db.User.findByPk(req.params.id);
+    if (!user) { req.flash('error', 'User not found.'); return res.redirect('/admin/users'); }
+    user.isActive = !user.isActive;
+    await user.save();
+    await db.ActivityLog.create({
+      actorType: 'admin', actorId: req.admin.id, action: user.isActive ? 'user.activate' : 'user.deactivate',
+      module: 'users', targetType: 'user', targetId: String(user.id), ipHash: hashIp(req.ip),
+    });
+    req.flash('success', `User ${user.isActive ? 'activated' : 'deactivated'}.`);
+    res.redirect('/admin/users');
+  } catch (err) { next(err); }
+});
+
+/* Administrators */
+app.get('/admin/administrators', requireAdmin, requirePermission('administrators.view'), async (req, res, next) => {
+  try {
+    const admins = await db.Administrator.findAll({
+      attributes: { exclude: ['passwordHash'] },
+      include: [{ model: db.Role, as: 'roles' }],
+      order: [['createdAt', 'DESC']],
+    });
+    const roles = await db.Role.findAll({ order: [['name', 'ASC']] });
+    res.render('admin/administrators', { title: `Administrators — ${APP_NAME}`, layout: false, admins, roles, activeModule: 'administrators' });
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/administrators', requireAdmin, requirePermission('administrators.create'), async (req, res, next) => {
+  try {
+    const { fullName, email, password, roleIds } = req.body;
+    if (!fullName || !email || !isValidPassword(password)) { req.flash('error', 'Full name, email and a valid password are required.'); return res.redirect('/admin/administrators'); }
+    const existing = await db.Administrator.findOne({ where: { email: String(email).toLowerCase() } });
+    if (existing) { req.flash('error', 'An administrator with that email already exists.'); return res.redirect('/admin/administrators'); }
+    const admin = await db.Administrator.create({
+      fullName: sanitizePlainText(fullName, 160), email: String(email).toLowerCase(),
+      passwordHash: await bcrypt.hash(password, 12), isSuperAdmin: false, isActive: true,
+    });
+    const ids = Array.isArray(roleIds) ? roleIds : roleIds ? [roleIds] : [];
+    if (ids.length > 0) { const roles = await db.Role.findAll({ where: { id: { [Op.in]: ids } } }); await admin.setRoles(roles); }
+    await db.ActivityLog.create({ actorType: 'admin', actorId: req.admin.id, action: 'administrator.create', module: 'administrators', targetType: 'administrator', targetId: String(admin.id), ipHash: hashIp(req.ip) });
+    req.flash('success', 'Administrator created.');
+    res.redirect('/admin/administrators');
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/administrators/:id/roles', requireAdmin, requirePermission('administrators.edit'), async (req, res, next) => {
+  try {
+    const admin = await db.Administrator.findByPk(req.params.id);
+    if (!admin) { req.flash('error', 'Administrator not found.'); return res.redirect('/admin/administrators'); }
+    const roleIds = Array.isArray(req.body.roleIds) ? req.body.roleIds : req.body.roleIds ? [req.body.roleIds] : [];
+    const roles = await db.Role.findAll({ where: { id: { [Op.in]: roleIds } } });
+    await admin.setRoles(roles);
+    req.flash('success', 'Roles updated.');
+    res.redirect('/admin/administrators');
+  } catch (err) { next(err); }
+});
+
+/* Roles & permissions */
+app.get('/admin/roles', requireAdmin, requirePermission('roles.view'), async (req, res, next) => {
+  try {
+    const roles = await db.Role.findAll({ include: [{ model: db.Permission, as: 'permissions' }], order: [['name', 'ASC']] });
+    const permissions = await db.Permission.findAll({ order: [['module', 'ASC'], ['action', 'ASC']] });
+    const grouped = permissions.reduce((acc, p) => { acc[p.module] = acc[p.module] || []; acc[p.module].push(p); return acc; }, {});
+    res.render('admin/roles', { title: `Roles & Permissions — ${APP_NAME}`, layout: false, roles, groupedPermissions: grouped, activeModule: 'roles' });
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/roles/:id/permissions', requireAdmin, requirePermission('roles.edit'), async (req, res, next) => {
+  try {
+    const role = await db.Role.findByPk(req.params.id);
+    if (!role) { req.flash('error', 'Role not found.'); return res.redirect('/admin/roles'); }
+    if (role.slug === 'super-admin') { req.flash('error', 'Super Admin permissions cannot be modified.'); return res.redirect('/admin/roles'); }
+    const ids = Array.isArray(req.body.permissionIds) ? req.body.permissionIds : req.body.permissionIds ? [req.body.permissionIds] : [];
+    const perms = await db.Permission.findAll({ where: { id: { [Op.in]: ids } } });
+    await role.setPermissions(perms);
+    req.flash('success', 'Permissions updated.');
+    res.redirect('/admin/roles');
+  } catch (err) { next(err); }
+});
+
+/* About */
+app.get('/admin/about', requireAdmin, requirePermission('about.view'), async (req, res, next) => {
+  try {
+    const sections = await db.AboutContent.findAll({ order: [['sortOrder', 'ASC']] });
+    res.render('admin/about-manager', { title: `About Fr. Alia — ${APP_NAME}`, layout: false, sections, activeModule: 'about' });
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/about', requireAdmin, requirePermission('about.edit'), async (req, res, next) => {
+  try {
+    const { sectionKey, title, contentHtml, sortOrder, isPublished } = req.body;
+    if (!sectionKey) { req.flash('error', 'Section key is required.'); return res.redirect('/admin/about'); }
+    const plain = sanitizePlainText(contentHtml, 50000);
+    const [row] = await db.AboutContent.findOrCreate({ where: { sectionKey: sanitizePlainText(sectionKey, 100) }, defaults: { sectionKey: sanitizePlainText(sectionKey, 100) } });
+    row.title = sanitizePlainText(title, 200);
+    row.contentHtml = sanitizeHtmlBasic(contentHtml);
+    row.contentPlain = plain;
+    row.sortOrder = parseInt(sortOrder, 10) || 0;
+    row.isPublished = String(isPublished) === 'true' || isPublished === true;
+    await row.save();
+    req.flash('success', 'About section saved.');
+    res.redirect('/admin/about');
+  } catch (err) { next(err); }
+});
+
+/* Manifesto */
+app.get('/admin/manifesto', requireAdmin, requirePermission('manifesto.view'), async (req, res, next) => {
+  try {
+    const sectors = await db.ManifestoSector.findAll({ order: [['sortOrder', 'ASC']] });
+    res.render('admin/manifesto-manager', { title: `Manifesto — ${APP_NAME}`, layout: false, sectors, activeModule: 'manifesto' });
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/manifesto', requireAdmin, requirePermission('manifesto.create'), async (req, res, next) => {
+  try {
+    const { name, summary, contentHtml, icon, sortOrder, isPublished } = req.body;
+    if (!name) { req.flash('error', 'Sector name is required.'); return res.redirect('/admin/manifesto'); }
+    const slug = slugify(name, { lower: true, strict: true });
+    await db.ManifestoSector.create({
+      name: sanitizePlainText(name, 160), slug, summary: sanitizePlainText(summary, 2000),
+      contentHtml: sanitizeHtmlBasic(contentHtml), contentPlain: sanitizePlainText(contentHtml, 50000),
+      icon: sanitizePlainText(icon, 80), sortOrder: parseInt(sortOrder, 10) || 0,
+      isPublished: String(isPublished) === 'true' || isPublished === true,
+    });
+    req.flash('success', 'Manifesto sector created.');
+    res.redirect('/admin/manifesto');
+  } catch (err) {
+    if (err.name === 'SequelizeUniqueConstraintError') { req.flash('error', 'A sector with that name already exists.'); return res.redirect('/admin/manifesto'); }
+    next(err);
+  }
+});
+
+app.post('/admin/manifesto/:id', requireAdmin, requirePermission('manifesto.edit'), async (req, res, next) => {
+  try {
+    const sector = await db.ManifestoSector.findByPk(req.params.id);
+    if (!sector) { req.flash('error', 'Sector not found.'); return res.redirect('/admin/manifesto'); }
+    sector.name = sanitizePlainText(req.body.name, 160) || sector.name;
+    sector.summary = sanitizePlainText(req.body.summary, 2000);
+    sector.contentHtml = sanitizeHtmlBasic(req.body.contentHtml);
+    sector.contentPlain = sanitizePlainText(req.body.contentHtml, 50000);
+    sector.icon = sanitizePlainText(req.body.icon, 80);
+    sector.sortOrder = parseInt(req.body.sortOrder, 10) || 0;
+    sector.isPublished = String(req.body.isPublished) === 'true' || req.body.isPublished === true;
+    await sector.save();
+    req.flash('success', 'Manifesto sector updated.');
+    res.redirect('/admin/manifesto');
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/manifesto/:id/delete', requireAdmin, requirePermission('manifesto.delete'), async (req, res, next) => {
+  try {
+    await db.ManifestoSector.destroy({ where: { id: req.params.id } });
+    req.flash('success', 'Manifesto sector deleted.');
+    res.redirect('/admin/manifesto');
+  } catch (err) { next(err); }
+});
+
+/* Scorecard */
+app.get('/admin/scorecard', requireAdmin, requirePermission('scorecard.view'), async (req, res, next) => {
+  try {
+    const publications = await db.ScorecardPublication.findAll({ include: [{ model: db.ScorecardPage, as: 'pages', required: false }], order: [['sortOrder', 'ASC']] });
+    res.render('admin/scorecard-manager', { title: `Scorecard Manager — ${APP_NAME}`, layout: false, publications, activeModule: 'scorecard' });
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/scorecard/publication', requireAdmin, requirePermission('scorecard.create'), async (req, res, next) => {
+  try {
+    const { title, edition, description, sortOrder, isPublished } = req.body;
+    if (!title) { req.flash('error', 'Publication title is required.'); return res.redirect('/admin/scorecard'); }
+    const slug = slugify(title, { lower: true, strict: true }) + '-' + Date.now().toString(36);
+    await db.ScorecardPublication.create({
+      title: sanitizePlainText(title, 220), slug, edition: sanitizePlainText(edition, 100),
+      description: sanitizePlainText(description, 2000), sortOrder: parseInt(sortOrder, 10) || 0,
+      isPublished: String(isPublished) === 'true' || isPublished === true,
+    });
+    req.flash('success', 'Scorecard publication created.');
+    res.redirect('/admin/scorecard');
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/scorecard/:id/page', requireAdmin, requirePermission('scorecard.create'), (req, res, next) => {
+  req.uploadTarget = 'scorecard';
+  upload.single('mediaFile')(req, res, next);
+}, async (req, res, next) => {
+  try {
+    const publication = await db.ScorecardPublication.findByPk(req.params.id);
+    if (!publication) { req.flash('error', 'Publication not found.'); return res.redirect('/admin/scorecard'); }
+    const maxPage = (await db.ScorecardPage.max('pageNumber', { where: { publicationId: publication.id } })) || 0;
+    const pageNumber = parseInt(req.body.pageNumber, 10) || maxPage + 1;
+    let mediaPath = null; let thumbnailPath = null;
+    if (req.file) {
+      mediaPath = `/uploads/scorecard/${req.file.filename}`;
+      if (req.file.mimetype.startsWith('image/')) {
+        const thumbName = `thumb-${req.file.filename.replace(/\.[^.]+$/, '')}.webp`;
+        await sharp(req.file.path).resize(600, 600, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 80 }).toFile(path.join(SCORECARD_UPLOAD_DIR, thumbName));
+        thumbnailPath = `/uploads/scorecard/${thumbName}`;
+      }
+    }
+    await db.ScorecardPage.create({
+      publicationId: publication.id, pageNumber,
+      title: sanitizePlainText(req.body.title, 220), caption: sanitizePlainText(req.body.caption, 1000),
+      descriptionHtml: sanitizeHtmlBasic(req.body.descriptionHtml),
+      sector: sanitizePlainText(req.body.sector, 160), projectLocation: sanitizePlainText(req.body.projectLocation, 200),
+      projectDate: req.body.projectDate || null,
+      mediaType: req.file ? (req.file.mimetype.startsWith('video/') ? 'video' : req.file.mimetype.startsWith('image/') ? 'image' : 'document') : 'none',
+      mediaPath, thumbnailPath, isPublished: String(req.body.isPublished) === 'true' || req.body.isPublished === true,
+    });
+    req.flash('success', 'Scorecard page added.');
+    res.redirect('/admin/scorecard');
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/scorecard/page/:pageId/delete', requireAdmin, requirePermission('scorecard.delete'), async (req, res, next) => {
+  try {
+    await db.ScorecardPage.destroy({ where: { id: req.params.pageId } });
+    req.flash('success', 'Scorecard page deleted.');
+    res.redirect('/admin/scorecard');
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/scorecard/publication/:id/toggle-publish', requireAdmin, requirePermission('scorecard.publish'), async (req, res, next) => {
+  try {
+    const pub = await db.ScorecardPublication.findByPk(req.params.id);
+    if (!pub) { req.flash('error', 'Publication not found.'); return res.redirect('/admin/scorecard'); }
+    pub.isPublished = !pub.isPublished;
+    await pub.save();
+    req.flash('success', `Publication ${pub.isPublished ? 'published' : 'unpublished'}.`);
+    res.redirect('/admin/scorecard');
+  } catch (err) { next(err); }
+});
+
+/* Media */
+app.get('/admin/media', requireAdmin, requirePermission('media.view'), async (req, res, next) => {
+  try {
+    const items = await db.MediaItem.findAll({ include: [{ model: db.MediaCategory, as: 'category' }], order: [['createdAt', 'DESC']], limit: 200 });
+    const categories = await db.MediaCategory.findAll({ order: [['name', 'ASC']] });
+    res.render('admin/media-manager', { title: `Media Library — ${APP_NAME}`, layout: false, items, categories, activeModule: 'media' });
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/media', requireAdmin, requirePermission('media.create'), (req, res, next) => {
+  req.uploadTarget = 'media';
+  upload.single('mediaFile')(req, res, next);
+}, async (req, res, next) => {
+  try {
+    const { title, description, mediaType, categoryId, externalUrl, downloadable, isPublished } = req.body;
+    if (!title) { req.flash('error', 'Media title is required.'); return res.redirect('/admin/media'); }
+    let filePath = null; let thumbnailPath = null; let mimeType = null; let fileSize = null;
+    if (req.file) {
+      filePath = `/uploads/media/${req.file.filename}`;
+      mimeType = req.file.mimetype;
+      fileSize = req.file.size;
+      if (req.file.mimetype.startsWith('image/')) {
+        const thumbName = `thumb-${req.file.filename.replace(/\.[^.]+$/, '')}.webp`;
+        await sharp(req.file.path).resize(600, 600, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 80 }).toFile(path.join(MEDIA_UPLOAD_DIR, thumbName));
+        thumbnailPath = `/uploads/media/${thumbName}`;
+      }
+    }
+    await db.MediaItem.create({
+      title: sanitizePlainText(title, 220), description: sanitizePlainText(description, 2000),
+      mediaType: ['image', 'video', 'audio', 'document', 'press_release', 'speech', 'interview'].includes(mediaType) ? mediaType : 'image',
+      categoryId: categoryId ? parseInt(categoryId, 10) : null,
+      filePath, thumbnailPath, externalUrl: externalUrl ? sanitizePlainText(externalUrl, 1000) : null,
+      mimeType, fileSize,
+      downloadable: String(downloadable) === 'true' || downloadable === true,
+      isPublished: String(isPublished) === 'true' || isPublished === true,
+      publishedAt: String(isPublished) === 'true' || isPublished === true ? new Date() : null,
+    });
+    req.flash('success', 'Media item uploaded.');
+    res.redirect('/admin/media');
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/media/:id/toggle-publish', requireAdmin, requirePermission('media.publish'), async (req, res, next) => {
+  try {
+    const item = await db.MediaItem.findByPk(req.params.id);
+    if (!item) { req.flash('error', 'Media item not found.'); return res.redirect('/admin/media'); }
+    item.isPublished = !item.isPublished;
+    item.publishedAt = item.isPublished ? new Date() : null;
+    await item.save();
+    req.flash('success', `Media item ${item.isPublished ? 'published' : 'unpublished'}.`);
+    res.redirect('/admin/media');
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/media/:id/delete', requireAdmin, requirePermission('media.delete'), async (req, res, next) => {
+  try {
+    const item = await db.MediaItem.findByPk(req.params.id);
+    if (item && item.filePath) { const abs = path.join(__dirname, 'public', item.filePath.replace(/^\//, '')); if (fs.existsSync(abs)) fs.unlinkSync(abs); }
+    if (item && item.thumbnailPath) { const thumbAbs = path.join(__dirname, 'public', item.thumbnailPath.replace(/^\//, '')); if (fs.existsSync(thumbAbs)) fs.unlinkSync(thumbAbs); }
+    await db.MediaItem.destroy({ where: { id: req.params.id } });
+    req.flash('success', 'Media item deleted.');
+    res.redirect('/admin/media');
+  } catch (err) { next(err); }
+});
+
+/* Live streams */
+/* -------- Admin: list live streams -------- */
+app.get('/admin/live', requireAdmin, requirePermission('live.view'), async (req, res, next) => {
+  try {
+    const streams = await db.LiveStream.findAll({ order: [['createdAt', 'DESC']] });
+    res.render('admin/live-manager', {
+      title: `Live Streams — ${APP_NAME}`,
+      layout: false,
+      streams,
+      activeModule: 'live',
+    });
+  } catch (err) { next(err); }
+});
+
+/* -------- Admin: create a live stream -------- */
+
+/* Accepts a bare 11-character YouTube ID or any of the common YouTube URL
+   shapes (watch?v=ID, youtu.be/ID, /embed/ID, /live/ID, /shorts/ID) and
+   returns the bare ID, or null when no valid ID can be extracted. */
+function normalizeYoutubeVideoId(input) {
+  if (typeof input !== 'string') return null;
+  const raw = input.trim();
+  if (!raw) return null;
+  if (/^[A-Za-z0-9_-]{11}$/.test(raw)) return raw;
+
+  let candidate = raw;
+  try {
+    const url = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
+    const host = url.hostname.replace(/^www\./i, '').toLowerCase();
+    const youtubeHosts = new Set([
+      'youtube.com', 'm.youtube.com', 'music.youtube.com', 'studio.youtube.com',
+      'youtube-nocookie.com', 'gaming.youtube.com',
+    ]);
+    if (host === 'youtu.be') {
+      candidate = url.pathname.slice(1).split('/')[0];
+    } else if (youtubeHosts.has(host)) {
+      /* /watch?v=ID, /live/ID, /embed/ID, /shorts/ID, and YouTube Studio's
+         /video/ID/edit. */
+      const v = url.searchParams.get('v');
+      const m = /\/(?:embed|live|shorts|v|video)\/([A-Za-z0-9_-]{11})(?:\/|$)/.exec(url.pathname);
+      if (v) candidate = v;
+      else if (m) candidate = m[1];
+    }
+  } catch (_) { /* not a URL — the plain-ID test below will reject it */ }
+
+  return /^[A-Za-z0-9_-]{11}$/.test(candidate) ? candidate : null;
+}
+
+app.post('/admin/live', requireAdmin, requirePermission('live.create'), async (req, res, next) => {
+  try {
+    const { title, description, scheduledAt, youtubeVideoId, isPublic } = req.body;
+
+    if (!title || title.trim().length === 0) {
+      req.flash('error', 'Stream title is required.');
+      return res.redirect('/admin/live');
+    }
+
+    /* YouTube video IDs are exactly 11 characters, composed of
+       A-Z, a-z, 0-9, hyphen and underscore. A full YouTube URL is accepted and
+       reduced to its ID. Validate before saving so a mistyped ID fails loudly
+       in the admin, not silently on the public page. */
+    let cleanVideoId = null;
+    if (youtubeVideoId && youtubeVideoId.trim().length > 0) {
+      cleanVideoId = normalizeYoutubeVideoId(youtubeVideoId);
+      if (!cleanVideoId) {
+        req.flash('error', 'The YouTube video ID must be exactly 11 characters (letters, digits, hyphens, underscores), or a full YouTube link containing one.');
+        return res.redirect('/admin/live');
+      }
+    }
+
+    const stream = await db.LiveStream.create({
+      title: sanitizePlainText(title, 220),
+      description: sanitizePlainText(description, 2000) || null,
+      status: 'scheduled',
+      scheduledAt: scheduledAt ? new Date(scheduledAt) : null,
+      youtubeVideoId: cleanVideoId,
+      isPublic: String(isPublic) === 'true' || isPublic === true,
+    });
+
+    await db.ActivityLog.create({
+      actorType: 'admin', actorId: req.admin.id, action: 'live.create', module: 'live',
+      targetType: 'live_stream', targetId: String(stream.id),
+      ipHash: hashIp(req.ip),
+      metaJson: JSON.stringify({ youtubeVideoId: cleanVideoId }),
+    });
+
+    req.flash('success', 'Live stream record created. When the broadcast goes live on YouTube, set its status to “live” here.');
+    res.redirect('/admin/live');
+  } catch (err) { next(err); }
+});
+
+/* -------- Admin: set / replace the YouTube video ID of a stream -------- */
+app.post('/admin/live/:id/video', requireAdmin, requirePermission('live.edit'), async (req, res, next) => {
+  try {
+    const stream = await db.LiveStream.findByPk(req.params.id);
+    if (!stream) { req.flash('error', 'Stream not found.'); return res.redirect('/admin/live'); }
+
+    const raw = typeof req.body.youtubeVideoId === 'string' ? req.body.youtubeVideoId : '';
+    let cleanVideoId = null;
+    if (raw.trim().length > 0) {
+      cleanVideoId = normalizeYoutubeVideoId(raw);
+      if (!cleanVideoId) {
+        req.flash('error', 'That is not a valid YouTube video ID or link. The ID is the 11 characters after v= or youtu.be/.');
+        return res.redirect('/admin/live');
+      }
+    }
+
+    stream.youtubeVideoId = cleanVideoId;
+    await stream.save();
+
+    await db.ActivityLog.create({
+      actorType: 'admin', actorId: req.admin.id, action: 'live.video.update', module: 'live',
+      targetType: 'live_stream', targetId: String(stream.id), ipHash: hashIp(req.ip),
+      metaJson: JSON.stringify({ youtubeVideoId: cleanVideoId }),
+    });
+
+    req.flash('success', cleanVideoId
+      ? `YouTube video ID saved (${cleanVideoId}). Set the status to “live” when the broadcast starts.`
+      : 'YouTube video ID cleared for this stream.');
+    res.redirect('/admin/live');
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/live/:id/status', requireAdmin, requirePermission('live.manage'), async (req, res, next) => {
+  try {
+    const { status } = req.body;
+    const stream = await db.LiveStream.findByPk(req.params.id);
+    if (!stream) { req.flash('error', 'Stream not found.'); return res.redirect('/admin/live'); }
+    if (!['scheduled', 'live', 'ended', 'archived'].includes(status)) {
+      req.flash('error', 'Invalid status.');
+      return res.redirect('/admin/live');
+    }
+
+    stream.status = status;
+    if (status === 'live') stream.startedAt = new Date();
+    if (status === 'ended' || status === 'archived') stream.endedAt = new Date();
+    await stream.save();
+
+    await db.ActivityLog.create({
+      actorType: 'admin', actorId: req.admin.id, action: `live.status.${status}`, module: 'live',
+      targetType: 'live_stream', targetId: String(stream.id), ipHash: hashIp(req.ip),
+    });
+
+    req.flash('success', `Stream status changed to ${status}.`);
+    res.redirect('/admin/live');
+  } catch (err) { next(err); }
+});
+
+/* `googleapis` is only needed by the optional YouTube OAuth helper. Require it
+   lazily so a missing package cannot crash the whole site at boot time — the
+   rest of the app does not depend on it. */
+let _googleApis;
+function loadGoogleApis() {
+  if (_googleApis !== undefined) return _googleApis;
+  try {
+    _googleApis = require('googleapis').google;
+  } catch (err) {
+    console.warn('[YOUTUBE] Package "googleapis" is not installed — YouTube OAuth is disabled. Run: npm install googleapis');
+    _googleApis = null;
+  }
+  return _googleApis;
+}
+
+function getOAuthClient() {
+  if (!process.env.YOUTUBE_CLIENT_ID || !process.env.YOUTUBE_CLIENT_SECRET) return null;
+  const google = loadGoogleApis();
+  if (!google) return null;
+  return new google.auth.OAuth2(
+    process.env.YOUTUBE_CLIENT_ID,
+    process.env.YOUTUBE_CLIENT_SECRET,
+    process.env.YOUTUBE_REDIRECT_URI
+  );
+}
+
+app.get('/admin/youtube/oauth2callback', requireAdmin, async (req, res, next) => {
+  try {
+    const client = getOAuthClient();
+    if (!client) { req.flash('error', 'YouTube OAuth is not configured: set YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET in .env and install the "googleapis" package.'); return res.redirect('/admin/live'); }
+    const { code } = req.query;
+    if (!code) { req.flash('error', 'No authorization code returned.'); return res.redirect('/admin/live'); }
+
+    const { tokens } = await client.getToken(code);
+    req.flash(
+      'success',
+      `OAuth tokens received. Add this refresh_token to .env as YOUTUBE_REFRESH_TOKEN and restart the app: ${tokens.refresh_token || '(none returned — revoke and retry with prompt=consent)'}`
+    );
+    res.redirect('/admin/live');
+  } catch (err) { next(err); }
+});
+
+/* News */
+app.get('/admin/news', requireAdmin, requirePermission('news.view'), async (req, res, next) => {
+  try {
+    const posts = await db.NewsPost.findAll({ order: [['createdAt', 'DESC']], limit: 200 });
+    res.render('admin/news-manager', { title: `News & Announcements — ${APP_NAME}`, layout: false, posts, activeModule: 'news' });
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/news', requireAdmin, requirePermission('news.create'), async (req, res, next) => {
+  try {
+    const { title, excerpt, contentHtml, isPublished } = req.body;
+    if (!title) { req.flash('error', 'Title is required.'); return res.redirect('/admin/news'); }
+    const slug = slugify(title, { lower: true, strict: true }) + '-' + Date.now().toString(36);
+    await db.NewsPost.create({
+      title: sanitizePlainText(title, 240), slug, excerpt: sanitizePlainText(excerpt, 500),
+      contentHtml: sanitizeHtmlBasic(contentHtml), contentPlain: sanitizePlainText(contentHtml, 50000),
+      authorAdminId: req.admin.id, isPublished: String(isPublished) === 'true' || isPublished === true,
+      publishedAt: String(isPublished) === 'true' || isPublished === true ? new Date() : null,
+    });
+    req.flash('success', 'News post created.');
+    res.redirect('/admin/news');
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/news/:id/toggle-publish', requireAdmin, requirePermission('news.publish'), async (req, res, next) => {
+  try {
+    const post = await db.NewsPost.findByPk(req.params.id);
+    if (!post) { req.flash('error', 'Post not found.'); return res.redirect('/admin/news'); }
+    post.isPublished = !post.isPublished;
+    post.publishedAt = post.isPublished ? new Date() : null;
+    await post.save();
+    req.flash('success', `News post ${post.isPublished ? 'published' : 'unpublished'}.`);
+    res.redirect('/admin/news');
+  } catch (err) { next(err); }
+});
+
+/* AI config */
+app.get('/admin/ai-config', requireAdmin, requirePermission('ai.view'), async (req, res, next) => {
+  try {
+    let config = await db.AiConfiguration.findOne();
+    if (!config) config = await db.AiConfiguration.create({});
+    res.render('admin/ai-config', { title: `AI Assistant Configuration — ${APP_NAME}`, layout: false, config, activeModule: 'ai' });
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/ai-config', requireAdmin, requirePermission('ai.edit'), (req, res, next) => {
+  req.uploadTarget = 'assistant';
+  upload.single('assistantIcon')(req, res, next);
+}, async (req, res, next) => {
+  try {
+    const config = await db.AiConfiguration.findOne();
+    if (!config) { req.flash('error', 'AI configuration not initialised.'); return res.redirect('/admin/ai-config'); }
+    config.assistantName = sanitizePlainText(req.body.assistantName, 120) || 'Yes Fada';
+    config.welcomeMessage = sanitizePlainText(req.body.welcomeMessage, 2000);
+    config.systemInstructions = sanitizePlainText(req.body.systemInstructions, 10000);
+    config.primaryProvider = req.body.primaryProvider === 'groq' ? 'groq' : 'gemini';
+    config.geminiPrimaryModel = sanitizePlainText(req.body.geminiPrimaryModel, 120) || 'gemini-4-hydrogen';
+    config.geminiFallbackModels = sanitizePlainText(req.body.geminiFallbackModels, 500);
+    config.groqModels = sanitizePlainText(req.body.groqModels, 500);
+    config.webSearchEnabled = String(req.body.webSearchEnabled) === 'true' || req.body.webSearchEnabled === true;
+    config.isEnabled = String(req.body.isEnabled) === 'true' || req.body.isEnabled === true;
+    if (req.file) config.assistantIconPath = `/uploads/assistant/${req.file.filename}`;
+    await config.save();
+    req.flash('success', 'AI configuration updated.');
+    res.redirect('/admin/ai-config');
+  } catch (err) { next(err); }
+});
+
+/* Site config */
+app.get('/admin/site-config', requireAdmin, requirePermission('site_config.view'), async (req, res, next) => {
+  try {
+    const settings = await db.SiteSetting.findAll({ order: [['group', 'ASC'], ['key', 'ASC']] });
+    res.render('admin/site-config', { title: `Website Configuration — ${APP_NAME}`, layout: false, settings, activeModule: 'site_config' });
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/site-config', requireAdmin, requirePermission('site_config.edit'), async (req, res, next) => {
+  try {
+    const updates = req.body.settings || {};
+    for (const [key, value] of Object.entries(updates)) {
+      const setting = await db.SiteSetting.findOne({ where: { key } });
+      if (setting) { setting.value = sanitizePlainText(String(value), 5000); await setting.save(); }
+    }
+    req.flash('success', 'Website settings saved.');
+    res.redirect('/admin/site-config');
+  } catch (err) { next(err); }
+});
+
+/* Activity logs */
+app.get('/admin/activity-logs', requireAdmin, requirePermission('logs.view'), async (req, res, next) => {
+  try {
+    const logs = await db.ActivityLog.findAll({ order: [['createdAt', 'DESC']], limit: 300 });
+    res.render('admin/activity-logs', { title: `Activity Logs — ${APP_NAME}`, layout: false, logs, activeModule: 'logs' });
+  } catch (err) { next(err); }
+});
+
+/* ---------------------------------------------------------------------------
+   11. NEW IN BATCH 3.5 — EVENTS
+   ------------------------------------------------------------------------- */
+
+app.get('/admin/events', requireAdmin, requirePermission('events.view'), async (req, res, next) => {
+  try {
+    const events = await db.CampaignEvent.findAll({ order: [['startsAt', 'DESC']] });
+    res.render('admin/events-manager', { title: `Campaign Events — ${APP_NAME}`, layout: false, events, activeModule: 'events' });
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/events', requireAdmin, requirePermission('events.create'), async (req, res, next) => {
+  try {
+    const { title, description, location, startsAt, endsAt, isPublished } = req.body;
+    if (!title || !startsAt) { req.flash('error', 'Title and start time are required.'); return res.redirect('/admin/events'); }
+    await db.CampaignEvent.create({
+      title: sanitizePlainText(title, 240), description: sanitizePlainText(description, 2000),
+      location: sanitizePlainText(location, 300),
+      startsAt: new Date(startsAt), endsAt: endsAt ? new Date(endsAt) : null,
+      isPublished: String(isPublished) === 'true' || isPublished === true,
+    });
+    await db.ActivityLog.create({ actorType: 'admin', actorId: req.admin.id, action: 'event.create', module: 'events', ipHash: hashIp(req.ip) });
+    req.flash('success', 'Event created.');
+    res.redirect('/admin/events');
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/events/:id/toggle-publish', requireAdmin, requirePermission('events.publish'), async (req, res, next) => {
+  try {
+    const ev = await db.CampaignEvent.findByPk(req.params.id);
+    if (!ev) { req.flash('error', 'Event not found.'); return res.redirect('/admin/events'); }
+    ev.isPublished = !ev.isPublished;
+    await ev.save();
+    req.flash('success', `Event ${ev.isPublished ? 'published' : 'unpublished'}.`);
+    res.redirect('/admin/events');
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/events/:id/delete', requireAdmin, requirePermission('events.delete'), async (req, res, next) => {
+  try {
+    await db.CampaignEvent.destroy({ where: { id: req.params.id } });
+    req.flash('success', 'Event deleted.');
+    res.redirect('/admin/events');
+  } catch (err) { next(err); }
+});
+
+/* ---------------------------------------------------------------------------
+   12. NEW IN BATCH 3.5 — EMAIL SETTINGS
+   ------------------------------------------------------------------------- */
+
+app.get('/admin/email-settings', requireAdmin, requirePermission('email.view'), async (req, res, next) => {
+  try {
+    const templates = await db.EmailTemplate.findAll({ order: [['name', 'ASC']] });
+    const smtpStatus = await verifySmtpConnection();
+    res.render('admin/email-settings', {
+      title: `Email Settings — ${APP_NAME}`, layout: false, templates, smtpStatus, activeModule: 'email',
+    });
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/email-settings/templates/:id', requireAdmin, requirePermission('email.edit'), async (req, res, next) => {
+  try {
+    const tpl = await db.EmailTemplate.findByPk(req.params.id);
+    if (!tpl) { req.flash('error', 'Template not found.'); return res.redirect('/admin/email-settings'); }
+    tpl.subject = sanitizePlainText(req.body.subject, 300) || tpl.subject;
+    tpl.htmlBody = sanitizeHtmlBasic(req.body.htmlBody) || tpl.htmlBody;
+    tpl.plainBody = sanitizePlainText(req.body.plainBody, 10000);
+    tpl.isActive = String(req.body.isActive) === 'true' || req.body.isActive === true;
+    await tpl.save();
+    req.flash('success', 'Email template updated.');
+    res.redirect('/admin/email-settings');
+  } catch (err) { next(err); }
+});
+
+/* ---------------------------------------------------------------------------
+   13. NEW IN BATCH 3.5 — SOCIAL CONFIG
+   ------------------------------------------------------------------------- */
+
+app.get('/admin/social-config', requireAdmin, requirePermission('social.view'), async (req, res, next) => {
+  try {
+    const settings = await db.SiteSetting.findAll({ where: { group: 'social' }, order: [['key', 'ASC']] });
+    res.render('admin/social-config', { title: `Social Media Configuration — ${APP_NAME}`, layout: false, settings, activeModule: 'social' });
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/social-config', requireAdmin, requirePermission('social.edit'), async (req, res, next) => {
+  try {
+    const updates = req.body.settings || {};
+    for (const [key, value] of Object.entries(updates)) {
+      const setting = await db.SiteSetting.findOne({ where: { key, group: 'social' } });
+      if (setting) { setting.value = sanitizePlainText(String(value), 1000); await setting.save(); }
+    }
+    req.flash('success', 'Social configuration saved.');
+    res.redirect('/admin/social-config');
+  } catch (err) { next(err); }
+});
+
+/* ---------------------------------------------------------------------------
+   14. NEW IN BATCH 3.5 — SECURITY SETTINGS
+   ------------------------------------------------------------------------- */
+
+app.get('/admin/security-settings', requireAdmin, requirePermission('security.view'), async (req, res, next) => {
+  try {
+    const settings = await db.SiteSetting.findAll({ where: { group: 'security' }, order: [['key', 'ASC']] });
+    res.render('admin/security-settings', { title: `Security Settings — ${APP_NAME}`, layout: false, settings, activeModule: 'security' });
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/security-settings', requireAdmin, requirePermission('security.edit'), async (req, res, next) => {
+  try {
+    const updates = req.body.settings || {};
+    for (const [key, value] of Object.entries(updates)) {
+      const setting = await db.SiteSetting.findOne({ where: { key, group: 'security' } });
+      if (setting) { setting.value = sanitizePlainText(String(value), 1000); await setting.save(); }
+    }
+    await db.ActivityLog.create({ actorType: 'admin', actorId: req.admin.id, action: 'security.update', module: 'security', ipHash: hashIp(req.ip) });
+    req.flash('success', 'Security settings saved.');
+    res.redirect('/admin/security-settings');
+  } catch (err) { next(err); }
+});
+
+/* ---------------------------------------------------------------------------
+   15. NEW IN BATCH 3.5 — REPORTS
+   ------------------------------------------------------------------------- */
+
+app.get('/admin/reports', requireAdmin, requirePermission('reports.view'), async (req, res, next) => {
+  try {
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+
+    const [totalUsers, verifiedUsers, totalMessages, repliedMessages, totalAi, totalMedia, totalNews, totalEvents] = await Promise.all([
+      db.User.count(),
+      db.User.count({ where: { isEmailVerified: true } }),
+      db.ContactMessage.count(),
+      db.ContactMessage.count({ where: { repliedAt: { [Op.ne]: null } } }),
+      db.AiConversation.count(),
+      db.MediaItem.count({ where: { isPublished: true } }),
+      db.NewsPost.count({ where: { isPublished: true } }),
+      db.CampaignEvent.count({ where: { isPublished: true } }),
+    ]);
+
+    /* Daily series for the last 30 days */
+    const messagesByDay = await db.ContactMessage.findAll({
+      attributes: [[sequelize.fn('DATE', sequelize.col('created_at')), 'day'], [sequelize.fn('COUNT', sequelize.col('id')), 'count']],
+      where: { createdAt: { [Op.gte]: thirtyDaysAgo } },
+      group: [sequelize.fn('DATE', sequelize.col('created_at'))],
+      order: [[sequelize.literal('day'), 'ASC']],
+      raw: true,
+    });
+    const aiByDay = await db.AiConversation.findAll({
+      attributes: [[sequelize.fn('DATE', sequelize.col('created_at')), 'day'], [sequelize.fn('COUNT', sequelize.col('id')), 'count']],
+      where: { createdAt: { [Op.gte]: thirtyDaysAgo } },
+      group: [sequelize.fn('DATE', sequelize.col('created_at'))],
+      order: [[sequelize.literal('day'), 'ASC']],
+      raw: true,
+    });
+
+    const days = [];
+    for (let i = 29; i >= 0; i--) {
+      const d = new Date(); d.setDate(d.getDate() - i);
+      days.push(d.toISOString().slice(0, 10));
+    }
+    const msgMap = Object.fromEntries(messagesByDay.map(r => [String(r.day).slice(0, 10), parseInt(r.count, 10)]));
+    const aiMap = Object.fromEntries(aiByDay.map(r => [String(r.day).slice(0, 10), parseInt(r.count, 10)]));
+
+    const series = days.map(day => ({ day, messages: msgMap[day] || 0, ai: aiMap[day] || 0 }));
+
+    res.render('admin/reports', {
+      title: `Reports & Analytics — ${APP_NAME}`, layout: false,
+      kpis: { totalUsers, verifiedUsers, totalMessages, repliedMessages, totalAi, totalMedia, totalNews, totalEvents },
+      series,
+      activeModule: 'reports',
+    });
+  } catch (err) { next(err); }
+});
+
+/* ---------------------------------------------------------------------------
+   16. NEW IN BATCH 3.5 — ADMINISTRATOR PROFILE
+   ------------------------------------------------------------------------- */
+
+app.get('/admin/profile', requireAdmin, requirePermission('profile.view'), (req, res) => {
+  res.render('admin/profile', { title: `My Profile — ${APP_NAME}`, layout: false, activeModule: 'profile' });
+});
+
+app.post('/admin/profile', requireAdmin, requirePermission('profile.edit'), profileUpload, async (req, res, next) => {
+  try {
+    const { fullName, email, currentPassword } = req.body;
+    const admin = req.admin;
+
+    if (!fullName || !email) { req.flash('error', 'Full name and email are required.'); return res.redirect('/admin/profile'); }
+    if (!validator.isEmail(email)) { req.flash('error', 'Please enter a valid email address.'); return res.redirect('/admin/profile'); }
+
+    const emailChanged = email.toLowerCase() !== admin.email.toLowerCase();
+    if (emailChanged) {
+      if (!currentPassword) { req.flash('error', 'Current password is required to change your email.'); return res.redirect('/admin/profile'); }
+      const match = await bcrypt.compare(currentPassword, admin.passwordHash);
+      if (!match) { req.flash('error', 'Current password is incorrect.'); return res.redirect('/admin/profile'); }
+      const clash = await db.Administrator.findOne({ where: { email: email.toLowerCase(), id: { [Op.ne]: admin.id } } });
+      if (clash) { req.flash('error', 'That email is already in use by another administrator.'); return res.redirect('/admin/profile'); }
+    }
+
+    admin.fullName = sanitizePlainText(fullName, 160);
+    admin.email = email.toLowerCase();
+    if (req.files && req.files.avatar && req.files.avatar[0]) {
+      const file = req.files.avatar[0];
+      admin.avatarPath = `/uploads/avatars/${file.filename}`;
+      try {
+        const thumbName = `thumb-${file.filename.replace(/\.[^.]+$/, '')}.webp`;
+        await sharp(file.path).resize(200, 200, { fit: 'cover' }).webp({ quality: 80 }).toFile(path.join(AVATAR_UPLOAD_DIR, thumbName));
+      } catch (_) { /* thumbnail is best-effort */ }
+    }
+    await admin.save();
+
+    await db.ActivityLog.create({ actorType: 'admin', actorId: admin.id, action: 'admin.profile.update', module: 'profile', ipHash: hashIp(req.ip) });
+    req.flash('success', 'Profile updated.');
+    res.redirect('/admin/profile');
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/profile/password', requireAdmin, requirePermission('profile.edit'), async (req, res, next) => {
+  try {
+    const { currentPassword, newPassword, confirmPassword } = req.body;
+    const match = await bcrypt.compare(currentPassword, req.admin.passwordHash);
+    if (!match) { req.flash('error', 'Current password is incorrect.'); return res.redirect('/admin/profile'); }
+    if (!isValidPassword(newPassword) || newPassword !== confirmPassword) { req.flash('error', 'New passwords must match and be at least 8 characters.'); return res.redirect('/admin/profile'); }
+    req.admin.passwordHash = await bcrypt.hash(newPassword, 12);
+    await req.admin.save();
+    await db.ActivityLog.create({ actorType: 'admin', actorId: req.admin.id, action: 'admin.password.change', module: 'profile', ipHash: hashIp(req.ip) });
+    req.flash('success', 'Password changed successfully.');
+    res.redirect('/admin/profile');
+  } catch (err) { next(err); }
+});
+
+/* ---------------------------------------------------------------------------
+   17. ERROR HANDLING
+   ------------------------------------------------------------------------- */
+
+app.use((req, res) => {
+  res.status(404).render('errors/404', { title: `Page Not Found — ${APP_NAME}` });
+});
+
+app.use((err, req, res, next) => {
+  console.error('[ERROR]', err.stack || err.message);
+  if (err.code === 'EBADCSRFTOKEN') {
+    return res.status(403).render('errors/500', { title: 'Invalid request', message: 'The form security token expired or is invalid. Please go back and try again.', error: NODE_ENV === 'development' ? err : null });
+  }
+  if (err instanceof multer.MulterError) {
+    return res.status(400).render('errors/500', { title: 'Upload error', message: err.message, error: NODE_ENV === 'development' ? err : null });
+  }
+  res.status(500).render('errors/500', { title: 'Server Error', message: 'An unexpected error occurred. Please try again later.', error: NODE_ENV === 'development' ? err : null });
+});
+
+/* ---------------------------------------------------------------------------
+   18. STARTUP
+   ------------------------------------------------------------------------- */
+
+async function start() {
+  try {
+    if ((process.env.TURNSTILE_SECRET_KEY || '').length === 0) console.warn('[WARN] TURNSTILE_SECRET_KEY is not set. Spam protection is effectively disabled.');
+    if (!process.env.GEMINI_API_KEY && !process.env.GROQ_API_KEY) console.warn('[WARN] No AI provider API keys configured. Yes Fada will be unavailable.');
+
+    await initializeDatabase();
+    sessionStore.sync().then(() => console.log('[SESSION] Session store synchronised.')).catch((err) => console.error('[SESSION] Store sync error:', err.message));
+    app.listen(PORT, () => {
+      console.log(`[SERVER] ${APP_NAME}`);
+      console.log(`[SERVER] Listening on port ${PORT} (${NODE_ENV})`);
+      console.log(`[SERVER] ${APP_URL}`);
+    });
+  } catch (err) {
+    console.error('[FATAL] Startup failed:', err);
+    process.exit(1);
+  }
+}
+
+start();

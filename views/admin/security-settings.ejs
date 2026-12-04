@@ -1,0 +1,52 @@
+<%- include('../partials/admin-header', { title: title, activeModule: activeModule }) %>
+
+<% if (flash.success && flash.success.length) { %>
+  <div class="flash flash--success"><% flash.success.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+<% if (flash.error && flash.error.length) { %>
+  <div class="flash flash--error"><% flash.error.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+
+<section class="card">
+  <div class="card__head">
+    <div>
+      <h2 style="margin:0;">Security settings</h2>
+      <p style="margin:.25rem 0 0;color:var(--ink-500);font-size:.85rem;">These toggles and values are stored in the database and read at request time by the public routes.</p>
+    </div>
+  </div>
+  <form action="/admin/security-settings" method="POST">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <% settings.forEach(s => { 
+         const isToggle = s.type === 'boolean' || ['true','false'].includes(String(s.value).toLowerCase());
+         const labels = {
+           turnstile_enabled: { label: 'Enable Cloudflare Turnstile', help: 'Adds spam protection to public forms. Requires TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY in .env.' },
+           registration_enabled: { label: 'Allow public registration', help: 'When disabled, the registration page returns a “closed” notice.' },
+           require_email_verification: { label: 'Require email verification', help: 'Users must verify their email before they can sign in.' },
+           login_max_attempts: { label: 'Maximum login attempts', help: 'Number of failed attempts before an account is temporarily locked.' },
+           session_timeout_minutes: { label: 'Session timeout (minutes)', help: 'Idle session lifetime. Default 1440 (24 hours).' },
+         };
+         const meta = labels[s.key] || { label: s.key.replace(/_/g,' '), help: '' }; %>
+      <div class="form-group">
+        <label class="form-label"><%= meta.label %></label>
+        <% if (isToggle) { %>
+          <label class="form-check" style="padding:.5rem 0;">
+            <input type="hidden" name="settings[<%= s.key %>]" value="false">
+            <input type="checkbox" name="settings[<%= s.key %>]" value="true" <%= String(s.value).toLowerCase() === 'true' ? 'checked' : '' %>>
+            <span>Enabled</span>
+          </label>
+        <% } else { %>
+          <input type="number" name="settings[<%= s.key %>]" class="form-input" value="<%= s.value || '' %>" min="1" max="100000" style="max-width:260px;">
+        <% } %>
+        <% if (meta.help) { %><p class="form-help"><%= meta.help %></p><% } %>
+        <p class="form-help">Key: <code><%= s.key %></code></p>
+      </div>
+    <% }); %>
+    <button type="submit" class="btn btn--primary">Save security settings</button>
+  </form>
+</section>
+
+<style>
+  code{background:var(--green-50);padding:.15rem .4rem;border-radius:4px;font-size:.78rem;border:1px solid rgba(6,61,34,.1);}
+</style>
+
+<%- include('../partials/admin-footer') %>

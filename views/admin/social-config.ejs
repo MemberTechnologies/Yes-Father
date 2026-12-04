@@ -1,0 +1,41 @@
+<%- include('../partials/admin-header', { title: title, activeModule: activeModule }) %>
+
+<% if (flash.success && flash.success.length) { %>
+  <div class="flash flash--success"><% flash.success.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+<% if (flash.error && flash.error.length) { %>
+  <div class="flash flash--error"><% flash.error.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+
+<section class="card">
+  <div class="card__head">
+    <div>
+      <h2 style="margin:0;">Social media links</h2>
+      <p style="margin:.25rem 0 0;color:var(--ink-500);font-size:.85rem;">Full URLs (including <code>https://</code>). Leave blank to hide the icon on the public site.</p>
+    </div>
+  </div>
+  <form action="/admin/social-config" method="POST">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <% settings.forEach(s => { 
+         const labelMap = {
+           facebook_url: 'Facebook page URL',
+           twitter_url: 'X / Twitter URL',
+           instagram_url: 'Instagram profile URL',
+           youtube_url: 'YouTube channel URL',
+           whatsapp_url: 'WhatsApp link (wa.me/…)',
+         }; %>
+      <div class="form-group">
+        <label class="form-label" for="social-<%= s.key %>"><%= labelMap[s.key] || s.key.replace(/_/g,' ') %></label>
+        <input type="url" id="social-<%= s.key %>" name="settings[<%= s.key %>]" class="form-input" value="<%= s.value || '' %>" placeholder="https://…" maxlength="1000">
+        <p class="form-help">Key: <code><%= s.key %></code></p>
+      </div>
+    <% }); %>
+    <button type="submit" class="btn btn--primary">Save social links</button>
+  </form>
+</section>
+
+<style>
+  code{background:var(--green-50);padding:.15rem .4rem;border-radius:4px;font-size:.78rem;border:1px solid rgba(6,61,34,.1);}
+</style>
+
+<%- include('../partials/admin-footer') %>

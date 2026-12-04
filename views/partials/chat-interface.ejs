@@ -1,0 +1,211 @@
+<% if (aiConfig && aiConfig.assistantName) { %>
+<div class="yf-chat" id="yfChatPanel" role="dialog" aria-modal="false" aria-labelledby="yfChatTitle" hidden>
+  <div class="yf-chat__backdrop" data-yf-close></div>
+  <div class="yf-chat__window">
+    <header class="yf-chat__head">
+      <div class="yf-chat__id">
+        <span class="yf-chat__avatar" aria-hidden="true">
+          <img src="<%= aiConfig.assistantIconPath %>" alt="" onerror="this.style.display='none';this.parentElement.classList.add('is-fallback');" loading="lazy">
+          <span class="yf-chat__avatar-fallback">YF</span>
+        </span>
+        <div>
+          <h2 id="yfChatTitle"><%= aiConfig.assistantName %></h2>
+          <p class="yf-chat__status"><span class="dot"></span>Campaign Assistant</p>
+        </div>
+      </div>
+      <button type="button" class="yf-chat__close" data-yf-close aria-label="Close chat">✕</button>
+    </header>
+    <div class="yf-chat__body" id="yfChatBody" role="log" aria-live="polite" aria-relevant="additions">
+      <div class="yf-chat__messages" id="yfChatMessages"></div>
+      <div class="yf-chat__suggestions" id="yfChatSuggestions" hidden>
+        <p class="yf-chat__suggestions-title">Try asking:</p>
+        <div class="yf-chat__chips">
+          <button type="button" class="yf-chip" data-q="Who is Governor Hyacinth Alia?">Who is Governor Hyacinth Alia?</button>
+          <button type="button" class="yf-chip" data-q="What is in the 2027–2031 manifesto?">What is in the 2027–2031 manifesto?</button>
+          <button type="button" class="yf-chip" data-q="What are the key achievements on the scorecard?">Key achievements on the scorecard</button>
+          <button type="button" class="yf-chip" data-q="How can I contact the campaign?">How can I contact the campaign?</button>
+        </div>
+      </div>
+    </div>
+    <form class="yf-chat__form" id="yfChatForm" autocomplete="off">
+      <label for="yfChatInput" class="visually-hidden">Type your message</label>
+      <textarea id="yfChatInput" name="message" rows="1" placeholder="Ask about Fr. Alia, the manifesto, the scorecard…" maxlength="1000" required></textarea>
+      <button type="submit" class="yf-chat__send" id="yfChatSend" aria-label="Send message">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 12L20 4L14 20L12 14L4 12Z" fill="currentColor"/></svg>
+      </button>
+    </form>
+    <p class="yf-chat__disclaimer">Answers use verified campaign content and, where enabled, external search. Verify important information directly with the campaign.</p>
+  </div>
+</div>
+<style>
+  .yf-chat{position:fixed;inset:0;z-index:1001;display:grid;place-items:end;}
+  .yf-chat[hidden]{display:none;}
+  .yf-chat__backdrop{position:absolute;inset:0;background:rgba(6,61,34,.35);backdrop-filter:blur(2px);animation:yfFade .2s ease;}
+  @keyframes yfFade{from{opacity:0;}to{opacity:1;}}
+  .yf-chat__window{position:relative;width:min(420px,calc(100vw - 1.5rem));height:min(680px,calc(100vh - 1.5rem));margin:1rem;background:#fff;border-radius:var(--radius-lg);box-shadow:0 30px 60px rgba(6,61,34,.35);display:flex;flex-direction:column;overflow:hidden;animation:yfRise .25s ease;}
+  @keyframes yfRise{from{opacity:0;transform:translateY(12px);}to{opacity:1;transform:translateY(0);}}
+  @media(max-width:520px){.yf-chat__window{width:100vw;height:100vh;margin:0;border-radius:0;}}
+  .yf-chat__head{display:flex;align-items:center;justify-content:space-between;padding:1rem 1.15rem;background:linear-gradient(135deg,var(--green-800),var(--green-600));color:#fff;}
+  .yf-chat__id{display:flex;align-items:center;gap:.7rem;}
+  .yf-chat__avatar{position:relative;width:42px;height:42px;border-radius:50%;overflow:hidden;background:var(--gold-500);display:grid;place-items:center;flex-shrink:0;border:2px solid rgba(255,255,255,.35);}
+  .yf-chat__avatar img{width:100%;height:100%;object-fit:cover;position:absolute;inset:0;}
+  .yf-chat__avatar-fallback{display:none;font-family:var(--font-display);font-weight:800;color:var(--ink-900);font-size:.95rem;}
+  .yf-chat__avatar.is-fallback .yf-chat__avatar-fallback{display:block;}
+  .yf-chat__head h2{font-size:1.05rem;margin:0;color:#fff;line-height:1.2;}
+  .yf-chat__status{margin:0;font-size:.78rem;color:rgba(255,255,255,.85);display:flex;align-items:center;gap:.4rem;}
+  .yf-chat__status .dot{width:7px;height:7px;border-radius:50%;background:#4ade80;box-shadow:0 0 0 3px rgba(74,222,128,.25);}
+  .yf-chat__close{width:34px;height:34px;border-radius:50%;border:none;background:rgba(255,255,255,.15);color:#fff;font-size:1rem;cursor:pointer;transition:background .2s;}
+  .yf-chat__close:hover{background:rgba(255,255,255,.3);}
+  .yf-chat__body{flex:1;overflow-y:auto;padding:1.1rem;background:var(--green-50);scroll-behavior:smooth;}
+  .yf-chat__messages{display:flex;flex-direction:column;gap:.75rem;}
+  .yf-msg{max-width:85%;padding:.75rem 1rem;border-radius:18px;font-size:.93rem;line-height:1.5;word-wrap:break-word;animation:yfMsg .25s ease;}
+  .yf-msg--user{align-self:flex-end;background:var(--green-700);color:#fff;border-bottom-right-radius:6px;}
+  .yf-msg--assistant{align-self:flex-start;background:#fff;color:var(--ink-900);border:1px solid rgba(6,61,34,.08);border-bottom-left-radius:6px;box-shadow:var(--shadow-sm);}
+  .yf-msg--assistant strong{color:var(--green-800);}
+  .yf-msg--assistant a{color:var(--green-700);text-decoration:underline;word-break:break-word;}
+  .yf-msg--error{align-self:flex-start;background:var(--danger-bg);color:#991b1b;border:1px solid #fecaca;border-bottom-left-radius:6px;}
+  .yf-msg__meta{display:block;margin-top:.4rem;font-size:.72rem;opacity:.7;}
+  @keyframes yfMsg{from{opacity:0;transform:translateY(4px);}to{opacity:1;transform:translateY(0);}}
+  .yf-typing{align-self:flex-start;display:inline-flex;gap:.25rem;padding:.65rem .85rem;background:#fff;border:1px solid rgba(6,61,34,.08);border-radius:18px 18px 18px 6px;}
+  .yf-typing span{width:7px;height:7px;border-radius:50%;background:var(--green-500);animation:yfTyping 1.2s infinite;}
+  .yf-typing span:nth-child(2){animation-delay:.15s;}
+  .yf-typing span:nth-child(3){animation-delay:.3s;}
+  @keyframes yfTyping{0%,60%,100%{opacity:.3;transform:translateY(0);}30%{opacity:1;transform:translateY(-3px);}}
+  .yf-chat__suggestions{margin-top:1rem;}
+  .yf-chat__suggestions-title{font-size:.78rem;color:var(--ink-500);font-weight:600;margin:0 0 .5rem;text-transform:uppercase;letter-spacing:.06em;}
+  .yf-chat__chips{display:flex;flex-wrap:wrap;gap:.4rem;}
+  .yf-chip{padding:.5rem .85rem;background:#fff;border:1px solid rgba(6,61,34,.12);border-radius:999px;font-size:.82rem;color:var(--ink-700);cursor:pointer;font-family:inherit;transition:all .2s;}
+  .yf-chip:hover{background:var(--green-100);border-color:var(--green-500);color:var(--green-800);}
+  .yf-chat__form{display:flex;align-items:flex-end;gap:.5rem;padding:.75rem 1rem;background:#fff;border-top:1px solid rgba(6,61,34,.08);}
+  .yf-chat__form textarea{flex:1;resize:none;max-height:110px;min-height:42px;padding:.65rem .9rem;border-radius:18px;border:1.5px solid #d8e2db;font-family:inherit;font-size:.93rem;line-height:1.4;outline:none;transition:border-color .2s;}
+  .yf-chat__form textarea:focus{border-color:var(--green-500);}
+  .yf-chat__send{width:42px;height:42px;border-radius:50%;border:none;background:var(--green-700);color:#fff;cursor:pointer;display:grid;place-items:center;transition:background .2s,transform .2s;flex-shrink:0;}
+  .yf-chat__send:hover{background:var(--green-800);}
+  .yf-chat__send:disabled{opacity:.5;cursor:not-allowed;}
+  .yf-chat__disclaimer{font-size:.7rem;color:var(--ink-500);padding:.4rem 1rem .75rem;margin:0;background:#fff;text-align:center;line-height:1.4;}
+</style>
+<script>
+(function(){
+  const launcher=document.getElementById('yfChatLauncher');
+  const panel=document.getElementById('yfChatPanel');
+  const body=document.getElementById('yfChatBody');
+  const messages=document.getElementById('yfChatMessages');
+  const form=document.getElementById('yfChatForm');
+  const input=document.getElementById('yfChatInput');
+  const sendBtn=document.getElementById('yfChatSend');
+  const suggestions=document.getElementById('yfChatSuggestions');
+  if(!launcher||!panel)return;
+
+  const WELCOME = <%- JSON.stringify(aiConfig.welcomeMessage || 'Hello! How can I help you today?') %>;
+  let history=[];
+  let opened=false;
+  let sending=false;
+
+  function escapeHtml(s){
+    return String(s).replace(/[&<>"']/g,c=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+  }
+  function renderText(text){
+    // Preserve line breaks; bold **text** markers; render bare URLs as links.
+    let h = escapeHtml(text);
+    h = h.replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>');
+    h = h.replace(/(https?:\/\/[^\s<]+)/g,'<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
+    h = h.replace(/\n/g,'<br>');
+    return h;
+  }
+  function appendMessage(role,content,meta){
+    const div=document.createElement('div');
+    div.className='yf-msg yf-msg--'+role;
+    div.innerHTML=renderText(content) + (meta?'<span class="yf-msg__meta">'+escapeHtml(meta)+'</span>':'');
+    messages.appendChild(div);
+    body.scrollTop=body.scrollHeight;
+  }
+  function showTyping(){
+    const t=document.createElement('div');
+    t.className='yf-typing';t.id='yfTyping';
+    t.innerHTML='<span></span><span></span><span></span>';
+    messages.appendChild(t);body.scrollTop=body.scrollHeight;
+  }
+  function hideTyping(){const t=document.getElementById('yfTyping');if(t)t.remove();}
+
+  function open(){
+    if(opened)return;
+    panel.hidden=false;opened=true;
+    launcher.setAttribute('aria-expanded','true');
+    if(!messages.dataset.initialized){
+      appendMessage('assistant',WELCOME);
+      messages.dataset.initialized='1';
+      suggestions.hidden=false;
+    }
+    setTimeout(()=>input.focus(),150);
+    document.body.style.overflow='hidden';
+    document.addEventListener('keydown',onKey);
+  }
+  function close(){
+    panel.hidden=true;opened=false;
+    launcher.setAttribute('aria-expanded','false');
+    document.body.style.overflow='';
+    document.removeEventListener('keydown',onKey);
+  }
+  function onKey(e){if(e.key==='Escape')close();}
+
+  launcher.addEventListener('click',open);
+  panel.querySelectorAll('[data-yf-close]').forEach(el=>el.addEventListener('click',close));
+
+  suggestions.querySelectorAll('[data-q]').forEach(chip=>{
+    chip.addEventListener('click',()=>{ input.value=chip.dataset.q; send(); });
+  });
+
+  input.addEventListener('input',()=>{
+    input.style.height='auto';
+    input.style.height=Math.min(input.scrollHeight,110)+'px';
+  });
+  input.addEventListener('keydown',(e)=>{
+    if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();}
+  });
+
+  async function send(){
+    if(sending)return;
+    const text=input.value.trim();
+    if(!text)return;
+    sending=true;sendBtn.disabled=true;
+    suggestions.hidden=true;
+    appendMessage('user',text);
+    input.value='';input.style.height='auto';
+    const histSnapshot=history.slice(-8);
+    history.push({role:'user',content:text});
+    showTyping();
+    try{
+      const res=await fetch('/api/ai/chat',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({message:text,history:histSnapshot}),
+      });
+      hideTyping();
+      if(!res.ok){
+        let msg='The assistant is temporarily unavailable. Please try again shortly.';
+        try{const d=await res.json();if(d.error)msg=d.error;}catch(_){}
+        appendMessage('error',msg);
+        sending=false;sendBtn.disabled=false;
+        return;
+      }
+      const data=await res.json();
+      const reply=data.reply||'';
+      if(reply){
+        appendMessage('assistant',reply,'via '+((data.provider||'AI')+(data.model?' · '+data.model:'')));
+        history.push({role:'assistant',content:reply});
+        if(history.length>16)history=history.slice(-16);
+      }else{
+        appendMessage('error','No response received.');
+      }
+    }catch(err){
+      hideTyping();
+      appendMessage('error','Network error. Please check your connection and try again.');
+    }
+    sending=false;sendBtn.disabled=false;
+    input.focus();
+  }
+
+  form.addEventListener('submit',(e)=>{e.preventDefault();send();});
+})();
+</script>
+<% } %>

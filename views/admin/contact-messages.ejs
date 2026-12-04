@@ -1,0 +1,88 @@
+<%- include('../partials/admin-header', { title: title, activeModule: activeModule }) %>
+
+<% if (flash.success && flash.success.length) { %>
+  <div class="flash flash--success"><% flash.success.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+<% if (flash.error && flash.error.length) { %>
+  <div class="flash flash--error"><% flash.error.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+
+<section class="card card--flat">
+  <div class="card__head" style="padding:1.15rem 1.5rem;margin:0;border-bottom:1px solid rgba(6,61,34,.08);">
+    <div>
+      <h2 style="margin:0;">Contact inbox</h2>
+      <p style="margin:.25rem 0 0;color:var(--ink-500);font-size:.85rem;"><%= messages.length %> message<%= messages.length === 1 ? '' : 's' %> total · messages are marked as read when this page is opened.</p>
+    </div>
+  </div>
+
+  <% if (!messages || messages.length === 0) { %>
+    <div class="empty-state">
+      <h3>Inbox is empty</h3>
+      <p>Messages submitted through the public contact form will appear here.</p>
+    </div>
+  <% } else { %>
+    <div class="msg-list">
+      <% messages.forEach(m => { %>
+        <article class="msg">
+          <header class="msg__head">
+            <div class="msg__id">
+              <div class="msg__avatar"><%= m.fullName.charAt(0).toUpperCase() %></div>
+              <div>
+                <strong><%= m.fullName %></strong>
+                <a href="mailto:<%= m.email %>" class="msg__email"><%= m.email %></a>
+                <% if (m.phone) { %><span class="msg__phone"> · <%= m.phone %></span><% } %>
+              </div>
+            </div>
+            <div class="msg__meta">
+              <span class="badge badge--info"><%= m.category %></span>
+              <span class="msg__time"><%= new Date(m.createdAt).toLocaleString('en-GB',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}) %></span>
+              <% if (m.isRead) { %><span class="badge badge--gray">Read</span><% } else { %><span class="badge badge--gold">New</span><% } %>
+            </div>
+          </header>
+          <h3 class="msg__subject"><%= m.subject %></h3>
+          <p class="msg__body"><%= m.message %></p>
+          <% if (m.repliedAt) { %>
+            <div class="msg__reply">
+              <span class="msg__reply-label">✓ Replied <%= new Date(m.repliedAt).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}) %></span>
+              <p><%= m.replyMessage %></p>
+            </div>
+          <% } %>
+          <details class="msg__reply-form">
+            <summary>Reply to this message</summary>
+            <form action="/admin/contact-messages/<%= m.id %>/reply" method="POST">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <div class="form-group">
+                <label class="form-label">Your reply</label>
+                <textarea name="replyMessage" class="form-textarea" rows="4" required maxlength="5000"></textarea>
+                <p class="form-help">An email will be sent to <strong><%= m.email %></strong> with your reply. The message thread is preserved.</p>
+              </div>
+              <button type="submit" class="btn btn--primary">Send reply</button>
+            </form>
+          </details>
+        </article>
+      <% }); %>
+    </div>
+  <% } %>
+</section>
+
+<style>
+  .msg-list{display:flex;flex-direction:column;}
+  .msg{padding:1.25rem 1.5rem;border-bottom:1px solid rgba(6,61,34,.06);}
+  .msg:last-child{border-bottom:none;}
+  .msg__head{display:flex;justify-content:space-between;align-items:flex-start;gap:1rem;margin-bottom:.75rem;flex-wrap:wrap;}
+  .msg__id{display:flex;gap:.75rem;align-items:center;}
+  .msg__avatar{width:36px;height:36px;border-radius:50%;background:var(--green-100);color:var(--green-800);display:grid;place-items:center;font-family:var(--font-display);font-weight:800;font-size:.9rem;flex-shrink:0;}
+  .msg__id strong{display:block;font-size:.9rem;}
+  .msg__email,.msg__phone{font-size:.78rem;color:var(--ink-500);}
+  .msg__meta{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;font-size:.75rem;}
+  .msg__time{color:var(--ink-500);}
+  .msg__subject{font-family:var(--font-display);font-size:1rem;margin:0 0 .5rem;}
+  .msg__body{color:var(--ink-700);font-size:.875rem;margin:0 0 .75rem;white-space:pre-wrap;line-height:1.6;}
+  .msg__reply{background:var(--green-50);border-left:3px solid var(--green-500);padding:.75rem 1rem;border-radius:var(--radius);margin-bottom:.75rem;}
+  .msg__reply-label{font-size:.75rem;font-weight:600;color:var(--green-800);display:block;margin-bottom:.35rem;}
+  .msg__reply p{font-size:.85rem;color:var(--ink-700);margin:0;white-space:pre-wrap;}
+  .msg__reply-form summary{cursor:pointer;font-size:.82rem;font-weight:600;color:var(--green-700);padding:.5rem 0;}
+  .msg__reply-form[open] summary{margin-bottom:.75rem;}
+</style>
+
+<%- include('../partials/admin-footer') %>

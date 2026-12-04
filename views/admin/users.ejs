@@ -1,0 +1,70 @@
+<%- include('../partials/admin-header', { title: title, activeModule: activeModule }) %>
+
+<% if (flash.success && flash.success.length) { %>
+  <div class="flash flash--success"><% flash.success.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+<% if (flash.error && flash.error.length) { %>
+  <div class="flash flash--error"><% flash.error.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+
+<section class="card card--flat">
+  <div class="card__head" style="padding:1.15rem 1.5rem;margin:0;border-bottom:1px solid rgba(6,61,34,.08);">
+    <div>
+      <h2 style="margin:0;">Registered users</h2>
+      <p style="margin:.25rem 0 0;color:var(--ink-500);font-size:.85rem;"><%= users.length %> supporter account<%= users.length === 1 ? '' : 's' %>. Showing up to 500 most recent.</p>
+    </div>
+  </div>
+
+  <% if (!users || users.length === 0) { %>
+    <div class="empty-state">
+      <h3>No registered users yet</h3>
+      <p>Public registrations will appear here.</p>
+    </div>
+  <% } else { %>
+    <div class="table-wrap" style="border:none;border-radius:0;">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Email</th>
+            <th>Phone</th>
+            <th>Verified</th>
+            <th>Status</th>
+            <th>Registered</th>
+            <th class="actions">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% users.forEach(u => { %>
+            <tr>
+              <td><strong><%= u.fullName %></strong><br><span class="text-muted"><%= u.gender || '—' %></span></td>
+              <td><%= u.email %></td>
+              <td><%= u.phone || '—' %></td>
+              <td>
+                <% if (u.isEmailVerified) { %><span class="badge badge--green">Verified</span><% } else { %><span class="badge badge--gray">Unverified</span><% } %>
+              </td>
+              <td>
+                <% if (u.isActive) { %><span class="badge badge--green">Active</span><% } else { %><span class="badge badge--red">Disabled</span><% } %>
+              </td>
+              <td><span class="text-muted"><%= new Date(u.createdAt).toLocaleDateString('en-GB') %></span></td>
+              <td class="actions">
+                <form action="/admin/users/<%= u.id %>/toggle-active" method="POST" style="display:inline;">
+                  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                  <button type="submit" class="btn btn--xs <%= u.isActive ? 'btn--danger' : 'btn--primary' %>">
+                    <%= u.isActive ? 'Disable' : 'Enable' %>
+                  </button>
+                </form>
+              </td>
+            </tr>
+          <% }); %>
+        </tbody>
+      </table>
+    </div>
+  <% } %>
+</section>
+
+<style>
+  .text-muted{color:var(--ink-500);font-size:.78rem;}
+</style>
+
+<%- include('../partials/admin-footer') %>

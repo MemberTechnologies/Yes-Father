@@ -1,0 +1,89 @@
+<%- include('../partials/admin-header', { title: title, activeModule: activeModule }) %>
+
+<% if (flash.success && flash.success.length) { %>
+  <div class="flash flash--success"><% flash.success.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+<% if (flash.error && flash.error.length) { %>
+  <div class="flash flash--error"><% flash.error.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+
+<div class="profile-grid">
+  <section class="card">
+    <div class="card__head"><h2 style="margin:0;">Profile</h2></div>
+    <form action="/admin/profile" method="POST" enctype="multipart/form-data">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <div class="profile-avatar-row">
+        <div class="profile-avatar">
+          <% if (currentAdmin.avatarPath) { %>
+            <img src="<%= currentAdmin.avatarPath %>" alt="Your avatar">
+          <% } else { %>
+            <span><%= currentAdmin.fullName.charAt(0).toUpperCase() %></span>
+          <% } %>
+        </div>
+        <div style="flex:1;">
+          <label class="form-label" for="avatar">Avatar</label>
+          <input type="file" id="avatar" name="avatar" class="form-input" accept="image/png,image/jpeg,image/webp">
+          <p class="form-help">Optional. Max 25 MB. Images are automatically resized for the sidebar.</p>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="fullName">Full name</label>
+        <input type="text" id="fullName" name="fullName" class="form-input" value="<%= currentAdmin.fullName %>" required maxlength="160">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="email">Email address</label>
+        <input type="email" id="email" name="email" class="form-input" value="<%= currentAdmin.email %>" required maxlength="190">
+        <p class="form-help">Changing your email requires your current password.</p>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="currentPassword">Current password (required only if changing email)</label>
+        <input type="password" id="currentPassword" name="currentPassword" class="form-input" autocomplete="current-password">
+      </div>
+      <button type="submit" class="btn btn--primary">Save profile</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <div class="card__head"><h2 style="margin:0;">Change password</h2></div>
+    <form action="/admin/profile/password" method="POST">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <div class="form-group">
+        <label class="form-label" for="curPwd">Current password</label>
+        <input type="password" id="curPwd" name="currentPassword" class="form-input" required autocomplete="current-password">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="newPwd">New password</label>
+        <input type="password" id="newPwd" name="newPassword" class="form-input" required minlength="8" autocomplete="new-password">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="confPwd">Confirm new password</label>
+        <input type="password" id="confPwd" name="confirmPassword" class="form-input" required minlength="8" autocomplete="new-password">
+      </div>
+      <button type="submit" class="btn btn--primary">Change password</button>
+    </form>
+  </section>
+</div>
+
+<section class="card" style="margin-top:1.25rem;">
+  <div class="card__head"><h2 style="margin:0;">Account details</h2></div>
+  <dl class="account-dl">
+    <dt>Administrator ID</dt><dd>#<%= currentAdmin.id %></dd>
+    <dt>Role</dt><dd><%= currentAdmin.isSuperAdmin ? 'Super Admin' : (currentAdmin.roles && currentAdmin.roles.length ? currentAdmin.roles.map(r => r.name).join(', ') : 'No role assigned') %></dd>
+    <dt>Last login</dt><dd><%= currentAdmin.lastLoginAt ? new Date(currentAdmin.lastLoginAt).toLocaleString('en-GB') : '—' %></dd>
+    <dt>Account created</dt><dd><%= new Date(currentAdmin.createdAt).toLocaleString('en-GB') %></dd>
+  </dl>
+</section>
+
+<style>
+  .profile-grid{display:grid;grid-template-columns:1.4fr 1fr;gap:1.25rem;}
+  @media(max-width:1000px){.profile-grid{grid-template-columns:1fr;}}
+  .profile-avatar-row{display:flex;gap:1rem;align-items:flex-start;margin-bottom:1rem;}
+  .profile-avatar{width:80px;height:80px;border-radius:50%;background:var(--green-100);color:var(--green-800);display:grid;place-items:center;font-family:var(--font-display);font-weight:800;font-size:1.6rem;flex-shrink:0;overflow:hidden;border:2px solid rgba(6,61,34,.1);}
+  .profile-avatar img{width:100%;height:100%;object-fit:cover;}
+  .account-dl{display:grid;grid-template-columns:auto 1fr;gap:.6rem 1.5rem;margin:0;font-size:.875rem;}
+  .account-dl dt{color:var(--ink-500);}
+  .account-dl dd{margin:0;font-weight:500;}
+</style>
+
+<%- include('../partials/admin-footer') %>

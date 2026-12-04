@@ -1,0 +1,29 @@
+<%- include('../partials/public-header', { title: title }) %>
+<%- include('../partials/public-nav') %>
+
+<main id="main">
+  <section class="error-wrap">
+    <div class="error-card">
+      <div class="error-code">404</div>
+      <h1>Page not found</h1>
+      <p>The page you were looking for doesn't exist, has been moved, or is no longer available.</p>
+      <div class="error-actions">
+        <a href="/" class="btn btn--primary">Return home</a>
+        <a href="/contact" class="btn btn--outline">Contact the campaign</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<%- include('../partials/public-footer') %>
+<%- include('../partials/chat-launcher') %>
+<%- include('../partials/chat-interface') %>
+
+<style>
+  .error-wrap{min-height:calc(100vh - 120px);display:grid;place-items:center;padding:3rem 1rem;background:linear-gradient(135deg,var(--green-50),#eef7f1);}
+  .error-card{background:#fff;border-radius:var(--radius-xl);box-shadow:var(--shadow-lg);padding:3.5rem 2.5rem;text-align:center;max-width:520px;}
+  .error-code{font-family:var(--font-display);font-weight:800;font-size:5rem;line-height:1;color:var(--green-700);margin-bottom:.5rem;}
+  .error-card h1{font-size:1.75rem;margin-bottom:.75rem;}
+  .error-card p{color:var(--ink-500);margin-bottom:1.75rem;}
+  .error-actions{display:flex;gap:.75rem;justify-content:center;flex-wrap:wrap;}
+</style>

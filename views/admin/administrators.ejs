@@ -1,0 +1,147 @@
+<%- include('../partials/admin-header', { title: title, activeModule: activeModule }) %>
+
+<% if (flash.success && flash.success.length) { %>
+  <div class="flash flash--success"><% flash.success.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+<% if (flash.error && flash.error.length) { %>
+  <div class="flash flash--error"><% flash.error.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+
+<section class="card">
+  <div class="card__head">
+    <h2>Create administrator</h2>
+  </div>
+  <form action="/admin/administrators" method="POST">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Full name</label>
+        <input type="text" name="fullName" class="form-input" required maxlength="160">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Email</label>
+        <input type="email" name="email" class="form-input" required maxlength="190">
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Password</label>
+        <input type="password" name="password" class="form-input" required minlength="8" autocomplete="new-password">
+        <p class="form-help">Minimum 8 characters. Share securely with the administrator.</p>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Assign role</label>
+        <select name="roleIds" class="form-select">
+          <option value="">— No role (no access) —</option>
+          <% roles.forEach(r => { if (r.slug !== 'super-admin') { %>
+            <option value="<%= r.id %>"><%= r.name %></option>
+          <% } }); %>
+        </select>
+      </div>
+    </div>
+    <button type="submit" class="btn btn--primary">Create administrator</button>
+  </form>
+</section>
+
+<section class="card card--flat">
+  <div class="card__head" style="padding:1.15rem 1.5rem;margin:0;border-bottom:1px solid rgba(6,61,34,.08);">
+    <div>
+      <h2 style="margin:0;">Administrators</h2>
+      <p style="margin:.25rem 0 0;color:var(--ink-500);font-size:.85rem;"><%= admins.length %> administrator<%= admins.length === 1 ? '' : 's' %></p>
+    </div>
+  </div>
+  <% if (!admins || admins.length === 0) { %>
+    <div class="empty-state"><p>No administrators found.</p></div>
+  <% } else { %>
+    <div class="table-wrap" style="border:none;border-radius:0;">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Email</th>
+            <th>Roles</th>
+            <th>Last login</th>
+            <th>Status</th>
+            <th class="actions">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% admins.forEach(a => { %>
+            <tr>
+              <td>
+                <strong><%= a.fullName %></strong>
+                <% if (a.isSuperAdmin) { %><br><span class="badge badge--gold">Super Admin</span><% } %>
+              </td>
+              <td><%= a.email %></td>
+              <td>
+                <% if (a.roles && a.roles.length > 0) { %>
+                  <% a.roles.forEach(r => { %><span class="badge badge--green" style="margin-right:.25rem;"><%= r.name %></span><% }); %>
+                <% } else { %><span class="text-muted">No roles</span><% } %>
+              </td>
+              <td><span class="text-muted"><%= a.lastLoginAt ? new Date(a.lastLoginAt).toLocaleDateString('en-GB') : 'Never' %></span></td>
+              <td><% if (a.isActive) { %><span class="badge badge--green">Active</span><% } else { %><span class="badge badge--red">Disabled</span><% } %></td>
+              <td class="actions">
+                <% if (!a.isSuperAdmin) { %>
+                  <button type="button" class="btn btn--xs btn--outline" onclick="openRoleEditor(<%= a.id %>, '<%= a.fullName.replace(/'/g, "\\'") %>')">Edit roles</button>
+                <% } else { %>
+                  <span class="text-muted">Protected</span>
+                <% } %>
+              </td>
+            </tr>
+          <% }); %>
+        </tbody>
+      </table>
+    </div>
+  <% } %>
+</section>
+
+<!-- Role editor modal -->
+<div class="modal-backdrop" id="roleEditor">
+  <div class="modal">
+    <div class="modal__head">
+      <h3>Edit roles — <span id="roleEditorName"></span></h3>
+      <button type="button" class="modal__close" onclick="closeRoleEditor()">✕</button>
+    </div>
+    <div class="modal__body">
+      <form id="roleEditorForm" method="POST">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <p class="form-help" style="margin-bottom:1rem;">Select the roles to grant this administrator.</p>
+        <% roles.forEach(r => { if (r.slug !== 'super-admin') { %>
+          <label class="form-check" style="display:block;padding:.5rem 0;">
+            <input type="checkbox" name="roleIds" value="<%= r.id %>" style="margin-right:.5rem;">
+            <strong><%= r.name %></strong>
+            <% if (r.description) { %><br><span class="form-help" style="margin-left:1.6rem;display:inline-block;"><%= r.description %></span><% } %>
+          </label>
+        <% } }); %>
+        <div style="margin-top:1.25rem;display:flex;gap:.5rem;justify-content:flex-end;">
+          <button type="button" class="btn btn--outline" onclick="closeRoleEditor()">Cancel</button>
+          <button type="submit" class="btn btn--primary">Save roles</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<style>
+  .text-muted{color:var(--ink-500);font-size:.78rem;}
+</style>
+
+<script>
+  function openRoleEditor(adminId, adminName) {
+    const modal = document.getElementById('roleEditor');
+    const form = document.getElementById('roleEditorForm');
+    form.action = '/admin/administrators/' + adminId + '/roles';
+    document.getElementById('roleEditorName').textContent = adminName;
+    // Reset checkboxes
+    form.querySelectorAll('input[type="checkbox"]').forEach(cb => cb.checked = false);
+    modal.classList.add('is-open');
+  }
+  function closeRoleEditor() {
+    document.getElementById('roleEditor').classList.remove('is-open');
+  }
+  document.getElementById('roleEditor').addEventListener('click', (e) => {
+    if (e.target.id === 'roleEditor') closeRoleEditor();
+  });
+</script>
+
+<%- include('../partials/admin-footer') %>

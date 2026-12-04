@@ -1,0 +1,89 @@
+<%- include('../partials/admin-header', { title: title, activeModule: activeModule }) %>
+
+<% if (flash.success && flash.success.length) { %>
+  <div class="flash flash--success"><% flash.success.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+<% if (flash.error && flash.error.length) { %>
+  <div class="flash flash--error"><% flash.error.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+
+<section class="card">
+  <div class="card__head"><h2 style="margin:0;">SMTP status</h2></div>
+  <div class="smtp-status <%= smtpStatus.ok ? 'smtp-status--ok' : 'smtp-status--fail' %>">
+    <span class="smtp-status__dot"></span>
+    <div>
+      <strong><%= smtpStatus.ok ? 'Connection verified' : 'Connection failed' %></strong>
+      <p><%= smtpStatus.reason %></p>
+    </div>
+  </div>
+  <p class="form-help" style="margin-top:.75rem;">SMTP credentials are configured via environment variables (<code>SMTP_HOST</code>, <code>SMTP_PORT</code>, <code>SMTP_SECURE</code>, <code>SMTP_USER</code>, <code>SMTP_PASSWORD</code>, <code>MAIL_FROM_NAME</code>, <code>MAIL_FROM_ADDRESS</code>). They cannot be changed here for security reasons.</p>
+</section>
+
+<section class="card" style="margin-top:1.25rem;">
+  <div class="card__head"><h2 style="margin:0;">Email templates</h2></div>
+  <% templates.forEach(tpl => { %>
+    <details class="tpl">
+      <summary>
+        <div>
+          <strong><%= tpl.name %></strong>
+          <span class="badge <%= tpl.isActive ? 'badge--green' : 'badge--gray' %>"><%= tpl.isActive ? 'Active' : 'Inactive' %></span>
+          <span class="text-muted">key: <%= tpl.key %></span>
+        </div>
+      </summary>
+      <form action="/admin/email-settings/templates/<%= tpl.id %>" method="POST" style="padding:1rem 1.25rem;">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <div class="form-group">
+          <label class="form-label">Subject</label>
+          <input type="text" name="subject" class="form-input" value="<%= tpl.subject %>" maxlength="300" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label">HTML body</label>
+          <div class="rte" data-rte>
+            <div class="rte-toolbar" role="toolbar">
+              <button type="button" data-cmd="bold"><strong>B</strong></button>
+              <button type="button" data-cmd="italic"><em>I</em></button>
+              <button type="button" data-cmd="insertUnorderedList">•</button>
+              <button type="button" data-cmd="insertOrderedList">1.</button>
+              <button type="button" data-cmd="createLink">🔗</button>
+            </div>
+            <div class="rte-visual" contenteditable="true" data-placeholder="HTML email body…"></div>
+            <textarea class="rte-source" name="htmlBody" rows="8"><%= tpl.htmlBody %></textarea>
+            <div class="rte-modes">
+              <button type="button" data-mode="visual" class="is-active">Visual</button>
+              <button type="button" data-mode="source">HTML</button>
+            </div>
+          </div>
+          <p class="form-help">Use <code>{{variableName}}</code> placeholders. Available variables depend on the template.</p>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Plain-text body (optional)</label>
+          <textarea name="plainBody" class="form-textarea" rows="4" maxlength="10000"><%= tpl.plainBody || '' %></textarea>
+        </div>
+        <div class="form-group">
+          <label class="form-check"><input type="checkbox" name="isActive" value="true" <%= tpl.isActive ? 'checked' : '' %>> Active</label>
+        </div>
+        <button type="submit" class="btn btn--primary btn--sm">Save template</button>
+      </form>
+    </details>
+  <% }); %>
+</section>
+
+<style>
+  .text-muted{color:var(--ink-500);font-size:.78rem;}
+  code{background:var(--green-50);padding:.15rem .4rem;border-radius:4px;font-size:.78rem;border:1px solid rgba(6,61,34,.1);}
+  .smtp-status{display:flex;gap:.85rem;align-items:flex-start;padding:1rem 1.15rem;border-radius:var(--radius);border:1px solid;}
+  .smtp-status--ok{background:var(--success-bg);border-color:var(--success-border);color:var(--success);}
+  .smtp-status--fail{background:var(--danger-bg);border-color:var(--danger-border);color:var(--danger-fg);}
+  .smtp-status__dot{width:10px;height:10px;border-radius:50%;margin-top:.35rem;flex-shrink:0;background:currentColor;}
+  .smtp-status strong{display:block;font-size:.9rem;}
+  .smtp-status p{margin:.15rem 0 0;font-size:.82rem;}
+  .tpl{border-bottom:1px solid rgba(6,61,34,.06);}
+  .tpl:last-child{border-bottom:none;}
+  .tpl>summary{padding:1rem 1.5rem;cursor:pointer;list-style:none;font-size:.9rem;}
+  .tpl>summary::-webkit-details-marker{display:none;}
+  .tpl>summary strong{margin-right:.5rem;}
+  .tpl>summary .badge{margin-right:.5rem;font-size:.7rem;}
+  .tpl[open]>summary{background:var(--green-50);}
+</style>
+
+<%- include('../partials/admin-footer') %>

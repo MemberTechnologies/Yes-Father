@@ -1,0 +1,93 @@
+<%- include('../partials/admin-header', { title: title, activeModule: activeModule }) %>
+
+<% if (flash.success && flash.success.length) { %>
+  <div class="flash flash--success"><% flash.success.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+<% if (flash.error && flash.error.length) { %>
+  <div class="flash flash--error"><% flash.error.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+
+<section class="card">
+  <div class="card__head"><h2 style="margin:0;">Create news post</h2></div>
+  <form action="/admin/news" method="POST">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div class="form-group">
+      <label class="form-label">Title *</label>
+      <input type="text" name="title" class="form-input" required maxlength="240">
+    </div>
+    <div class="form-group">
+      <label class="form-label">Excerpt</label>
+      <textarea name="excerpt" class="form-textarea" rows="2" maxlength="500" placeholder="Short summary shown in previews."></textarea>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Content</label>
+      <div class="rte" data-rte>
+        <div class="rte-toolbar" role="toolbar">
+          <button type="button" data-cmd="bold"><strong>B</strong></button>
+          <button type="button" data-cmd="italic"><em>I</em></button>
+          <button type="button" data-cmd="underline"><u>U</u></button>
+          <button type="button" data-cmd="formatBlock" data-value="h2">H2</button>
+          <button type="button" data-cmd="formatBlock" data-value="h3">H3</button>
+          <button type="button" data-cmd="formatBlock" data-value="p">¶</button>
+          <button type="button" data-cmd="insertUnorderedList">•</button>
+          <button type="button" data-cmd="insertOrderedList">1.</button>
+          <button type="button" data-cmd="createLink">🔗</button>
+        </div>
+        <div class="rte-visual" contenteditable="true" data-placeholder="Write the full news article…"></div>
+        <textarea class="rte-source" name="contentHtml" rows="10"></textarea>
+        <div class="rte-modes">
+          <button type="button" data-mode="visual" class="is-active">Visual</button>
+          <button type="button" data-mode="source">HTML</button>
+        </div>
+      </div>
+    </div>
+    <div class="form-group">
+      <label class="form-check"><input type="checkbox" name="isPublished" value="true"> Publish immediately</label>
+    </div>
+    <button type="submit" class="btn btn--primary">Create post</button>
+  </form>
+</section>
+
+<section class="card card--flat" style="margin-top:1.25rem;">
+  <div class="card__head" style="padding:1.15rem 1.5rem;margin:0;border-bottom:1px solid rgba(6,61,34,.08);">
+    <h2 style="margin:0;">News posts (<%= posts.length %>)</h2>
+  </div>
+  <% if (!posts || posts.length === 0) { %>
+    <div class="empty-state"><p>No news posts yet.</p></div>
+  <% } else { %>
+    <div class="news-list">
+      <% posts.forEach(p => { %>
+        <div class="news-item">
+          <div class="news-item__body">
+            <div class="news-item__meta">
+              <span class="badge <%= p.isPublished ? 'badge--green' : 'badge--gray' %>"><%= p.isPublished ? 'Published' : 'Draft' %></span>
+              <% if (p.publishedAt) { %><span class="text-muted"><%= new Date(p.publishedAt).toLocaleDateString('en-GB') %></span><% } %>
+            </div>
+            <strong><%= p.title %></strong>
+            <% if (p.excerpt) { %><p class="text-muted"><%= p.excerpt %></p><% } %>
+          </div>
+          <div class="news-item__actions">
+            <form action="/admin/news/<%= p.id %>/toggle-publish" method="POST">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <button type="submit" class="btn btn--xs <%= p.isPublished ? 'btn--outline' : 'btn--primary' %>"><%= p.isPublished ? 'Unpublish' : 'Publish' %></button>
+            </form>
+          </div>
+        </div>
+      <% }); %>
+    </div>
+  <% } %>
+</section>
+
+<style>
+  .text-muted{color:var(--ink-500);font-size:.78rem;}
+  .news-list{display:flex;flex-direction:column;}
+  .news-item{display:flex;justify-content:space-between;gap:1rem;padding:1rem 1.5rem;border-bottom:1px solid rgba(6,61,34,.06);align-items:flex-start;}
+  .news-item:last-child{border-bottom:none;}
+  .news-item__body{flex:1;min-width:0;}
+  .news-item__meta{display:flex;gap:.5rem;align-items:center;margin-bottom:.25rem;}
+  .news-item__body strong{font-size:.95rem;display:block;margin-bottom:.15rem;}
+  .news-item__body p{margin:0;font-size:.82rem;}
+  .news-item__actions{flex-shrink:0;}
+</style>
+
+<%- include('../partials/admin-footer') %>

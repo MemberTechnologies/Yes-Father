@@ -1,0 +1,162 @@
+<%- include('../partials/admin-header', { title: title, activeModule: activeModule }) %>
+
+<% if (flash.success && flash.success.length) { %>
+  <div class="flash flash--success"><% flash.success.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+<% if (flash.error && flash.error.length) { %>
+  <div class="flash flash--error"><% flash.error.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+
+<section class="card">
+  <div class="card__head">
+    <div>
+      <h2 style="margin:0;">Create manifesto sector</h2>
+      <p style="margin:.25rem 0 0;color:var(--ink-500);font-size:.85rem;">Sector names must be unique. Slug is generated automatically.</p>
+    </div>
+  </div>
+  <form action="/admin/manifesto" method="POST">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Sector name *</label>
+        <input type="text" name="name" class="form-input" required maxlength="160" placeholder="e.g. Agriculture and Food Security">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Icon (emoji or letter)</label>
+        <input type="text" name="icon" class="form-input" maxlength="8" placeholder="e.g. 🌾">
+      </div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Summary</label>
+      <textarea name="summary" class="form-textarea" rows="2" maxlength="2000" placeholder="Short summary shown on the public manifesto page."></textarea>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Full content</label>
+      <div class="rte" data-rte>
+        <div class="rte-toolbar" role="toolbar">
+          <button type="button" data-cmd="bold"><strong>B</strong></button>
+          <button type="button" data-cmd="italic"><em>I</em></button>
+          <button type="button" data-cmd="underline"><u>U</u></button>
+          <button type="button" data-cmd="formatBlock" data-value="h2">H2</button>
+          <button type="button" data-cmd="formatBlock" data-value="h3">H3</button>
+          <button type="button" data-cmd="formatBlock" data-value="p">¶</button>
+          <button type="button" data-cmd="insertUnorderedList">•</button>
+          <button type="button" data-cmd="insertOrderedList">1.</button>
+          <button type="button" data-cmd="createLink">🔗</button>
+        </div>
+        <div class="rte-visual" contenteditable="true" data-placeholder="Describe the policy priorities for this sector…"></div>
+        <textarea class="rte-source" name="contentHtml" rows="8"></textarea>
+        <div class="rte-modes">
+          <button type="button" data-mode="visual" class="is-active">Visual</button>
+          <button type="button" data-mode="source">HTML</button>
+        </div>
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Sort order</label>
+        <input type="number" name="sortOrder" class="form-input" value="0" min="0" max="999">
+      </div>
+      <div class="form-group" style="display:flex;align-items:flex-end;">
+        <label class="form-check"><input type="checkbox" name="isPublished" value="true"> Publish this sector</label>
+      </div>
+    </div>
+    <button type="submit" class="btn btn--primary">Create sector</button>
+  </form>
+</section>
+
+<section class="card card--flat">
+  <div class="card__head" style="padding:1.15rem 1.5rem;margin:0;border-bottom:1px solid rgba(6,61,34,.08);">
+    <div>
+      <h2 style="margin:0;">Manifesto sectors</h2>
+      <p style="margin:.25rem 0 0;color:var(--ink-500);font-size:.85rem;"><%= sectors.length %> sector<%= sectors.length === 1 ? '' : 's' %> defined</p>
+    </div>
+  </div>
+  <% if (!sectors || sectors.length === 0) { %>
+    <div class="empty-state"><p>No sectors yet. Create the first one above.</p></div>
+  <% } else { %>
+    <div class="sector-list">
+      <% sectors.forEach(s => { %>
+        <details class="sector-item">
+          <summary>
+            <div class="sector-item__head">
+              <span class="sector-item__icon"><%= s.icon || '◆' %></span>
+              <strong><%= s.name %></strong>
+              <span class="badge <%= s.isPublished ? 'badge--green' : 'badge--gray' %>"><%= s.isPublished ? 'Published' : 'Draft' %></span>
+              <span class="text-muted">order: <%= s.sortOrder %></span>
+            </div>
+          </summary>
+          <div class="sector-item__body">
+            <form action="/admin/manifesto/<%= s.id %>" method="POST" style="padding:1rem 1.25rem;">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <div class="form-row">
+                <div class="form-group">
+                  <label class="form-label">Name</label>
+                  <input type="text" name="name" class="form-input" value="<%= s.name %>" maxlength="160">
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Icon</label>
+                  <input type="text" name="icon" class="form-input" value="<%= s.icon || '' %>" maxlength="8">
+                </div>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Summary</label>
+                <textarea name="summary" class="form-textarea" rows="2" maxlength="2000"><%= s.summary || '' %></textarea>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Full content</label>
+                <div class="rte" data-rte>
+                  <div class="rte-toolbar" role="toolbar">
+                    <button type="button" data-cmd="bold"><strong>B</strong></button>
+                    <button type="button" data-cmd="italic"><em>I</em></button>
+                    <button type="button" data-cmd="underline"><u>U</u></button>
+                    <button type="button" data-cmd="formatBlock" data-value="h2">H2</button>
+                    <button type="button" data-cmd="formatBlock" data-value="h3">H3</button>
+                    <button type="button" data-cmd="formatBlock" data-value="p">¶</button>
+                    <button type="button" data-cmd="insertUnorderedList">•</button>
+                    <button type="button" data-cmd="insertOrderedList">1.</button>
+                    <button type="button" data-cmd="createLink">🔗</button>
+                  </div>
+                  <div class="rte-visual" contenteditable="true" data-placeholder="Content…"></div>
+                  <textarea class="rte-source" name="contentHtml" rows="8"><%= s.contentHtml || '' %></textarea>
+                  <div class="rte-modes">
+                    <button type="button" data-mode="visual" class="is-active">Visual</button>
+                    <button type="button" data-mode="source">HTML</button>
+                  </div>
+                </div>
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label class="form-label">Sort order</label>
+                  <input type="number" name="sortOrder" class="form-input" value="<%= s.sortOrder %>" min="0" max="999">
+                </div>
+                <div class="form-group" style="display:flex;align-items:flex-end;">
+                  <label class="form-check"><input type="checkbox" name="isPublished" value="true" <%= s.isPublished ? 'checked' : '' %>> Published</label>
+                </div>
+              </div>
+              <button type="submit" class="btn btn--primary btn--sm">Update sector</button>
+            </form>
+            <form action="/admin/manifesto/<%= s.id %>/delete" method="POST" onsubmit="return confirm('Delete this sector? This cannot be undone.');" style="padding:0 1.25rem 1rem;">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <button type="submit" class="btn btn--danger btn--sm">Delete sector</button>
+            </form>
+          </div>
+        </details>
+      <% }); %>
+    </div>
+  <% } %>
+</section>
+
+<style>
+  .text-muted{color:var(--ink-500);font-size:.78rem;}
+  .sector-list{display:flex;flex-direction:column;}
+  .sector-item{border-bottom:1px solid rgba(6,61,34,.06);}
+  .sector-item:last-child{border-bottom:none;}
+  .sector-item>summary{padding:.85rem 1.5rem;cursor:pointer;list-style:none;}
+  .sector-item>summary::-webkit-details-marker{display:none;}
+  .sector-item__head{display:flex;align-items:center;gap:.65rem;font-size:.9rem;flex-wrap:wrap;}
+  .sector-item__icon{font-size:1.15rem;}
+  .sector-item[open]>summary{background:var(--green-50);}
+</style>
+
+<%- include('../partials/admin-footer') %>

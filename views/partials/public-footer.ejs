@@ -1,0 +1,75 @@
+<footer class="site-footer">
+  <div class="container">
+    <div class="site-footer__grid">
+      <div class="site-footer__brand">
+        <div class="site-footer__logo">
+          <svg viewBox="0 0 40 40" width="40" height="40" aria-hidden="true">
+            <circle cx="20" cy="20" r="19" fill="#14a85e"/>
+            <path d="M11 26V15l9-5 9 5v11h-5v-7h-8v7z" fill="#f0b429"/>
+          </svg>
+        </div>
+        <h2>Yes Father</h2>
+        <p>Official campaign website for Governor Hyacinth Iormem Alia — 2027–2031.</p>
+      </div>
+      <div>
+        <h3>Explore</h3>
+        <ul>
+          <li><a href="/about">About Fr. Alia</a></li>
+          <li><a href="/manifesto">Manifesto</a></li>
+          <li><a href="/scorecard">Scorecard</a></li>
+          <li><a href="/media">Media Centre</a></li>
+          <li><a href="/live">Live Streams</a></li>
+        </ul>
+      </div>
+      <div>
+        <h3>Engage</h3>
+        <ul>
+          <li><a href="/contact">Contact the Campaign</a></li>
+          <li><a href="/register">Join the Movement</a></li>
+          <li><a href="/login">Supporter Sign In</a></li>
+          <li><a href="/contact">Volunteer</a></li>
+          <li><a href="/contact">Request a Visit</a></li>
+        </ul>
+      </div>
+      <div>
+        <h3>Administration</h3>
+        <ul>
+          <li><a href="/admin/login">Admin Sign In</a></li>
+        </ul>
+        <p class="site-footer__note">Official campaign communications are published through the administration dashboard. For verification, please contact the campaign directly via the contact form.</p>
+      </div>
+    </div>
+    <div class="site-footer__bottom">
+      <p>&copy; <%= new Date().getFullYear() %> Yes Father Campaign. All rights reserved.</p>
+      <p class="site-footer__meta">Paid for by the Yes Father Campaign Organisation.</p>
+    </div>
+  </div>
+</footer>
+<style>
+  .site-footer{background:var(--green-900);color:rgba(255,255,255,.85);padding:4rem 0 2rem;margin-top:0;}
+  .site-footer__grid{display:grid;grid-template-columns:1.5fr 1fr 1fr 1.25fr;gap:2.5rem;}
+  @media(max-width:900px){.site-footer__grid{grid-template-columns:1fr 1fr;}}
+  @media(max-width:560px){.site-footer__grid{grid-template-columns:1fr;gap:2rem;}}
+  .site-footer h2,.site-footer h3{color:#fff;font-family:var(--font-display);}
+  .site-footer h2{font-size:1.25rem;margin:.5rem 0 .35rem;}
+  .site-footer h3{font-size:.95rem;letter-spacing:.06em;text-transform:uppercase;margin:0 0 1rem;color:var(--gold-400);}
+  .site-footer p{margin:0 0 .75rem;font-size:.9rem;line-height:1.6;}
+  .site-footer ul{list-style:none;padding:0;margin:0;}
+  .site-footer ul li{margin-bottom:.55rem;}
+  .site-footer a{color:rgba(255,255,255,.85);font-size:.9rem;}
+  .site-footer a:hover{color:var(--gold-400);}
+  .site-footer__logo svg{display:block;}
+  .site-footer__note{font-size:.8rem;color:rgba(255,255,255,.6);margin-top:1rem;}
+  .site-footer__bottom{border-top:1px solid rgba(255,255,255,.12);margin-top:2.5rem;padding-top:1.5rem;display:flex;flex-wrap:wrap;gap:.5rem;justify-content:space-between;align-items:center;font-size:.82rem;color:rgba(255,255,255,.65);}
+  .site-footer__bottom p{margin:0;}
+</style>
+<script>
+(function(){
+  // Auto-dismiss flash messages after 6 seconds
+  document.querySelectorAll('.flash').forEach(el=>{
+    setTimeout(()=>{ el.style.transition='opacity .4s, transform .4s'; el.style.opacity='0'; el.style.transform='translateY(-6px)'; setTimeout(()=>el.remove(),400); },6000);
+  });
+})();
+</script>
+</body>
+</html>

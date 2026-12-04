@@ -1,0 +1,98 @@
+<header class="site-nav" id="siteNav">
+  <div class="site-nav__inner container">
+    <a href="/" class="site-nav__brand" aria-label="<%= APP_NAME %> — Home">
+      <span class="site-nav__logo" aria-hidden="true">
+        <svg viewBox="0 0 40 40" width="40" height="40" role="img">
+          <defs>
+            <linearGradient id="navGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#0a6b3d"/>
+              <stop offset="100%" stop-color="#14a85e"/>
+            </linearGradient>
+          </defs>
+          <circle cx="20" cy="20" r="19" fill="url(#navGrad)"/>
+          <path d="M11 26V15l9-5 9 5v11h-5v-7h-8v7z" fill="#f0b429"/>
+        </svg>
+      </span>
+      <span class="site-nav__title">
+        <span class="site-nav__title-main">Yes Father</span>
+        <span class="site-nav__title-sub">Gov. Hyacinth Alia 2027–2031</span>
+      </span>
+    </a>
+    <button class="site-nav__toggle" id="navToggle" aria-label="Toggle navigation" aria-expanded="false" aria-controls="navMenu">
+      <span></span><span></span><span></span>
+    </button>
+    <nav class="site-nav__menu" id="navMenu" aria-label="Primary">
+      <ul>
+        <li><a href="/" class="<%= currentPath === '/' ? 'is-active' : '' %>">Home</a></li>
+        <li><a href="/about" class="<%= currentPath === '/about' ? 'is-active' : '' %>">About Fr. Alia</a></li>
+        <li><a href="/manifesto" class="<%= currentPath === '/manifesto' ? 'is-active' : '' %>">Manifesto</a></li>
+        <li><a href="/scorecard" class="<%= currentPath === '/scorecard' ? 'is-active' : '' %>">Scorecard</a></li>
+        <li><a href="/media" class="<%= currentPath === '/media' ? 'is-active' : '' %>">Media</a></li>
+        <li><a href="/live" class="<%= currentPath === '/live' ? 'is-active' : '' %>">Live</a></li>
+        <li><a href="/contact" class="<%= currentPath === '/contact' ? 'is-active' : '' %>">Contact</a></li>
+      </ul>
+      <div class="site-nav__cta">
+        <% if (currentUser) { %>
+          <a href="/account" class="btn btn--outline btn--sm">My Account</a>
+          <form action="/logout" method="POST" class="inline-form">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <button type="submit" class="btn btn--primary btn--sm">Sign Out</button>
+          </form>
+        <% } else { %>
+          <a href="/login" class="btn btn--outline btn--sm">Sign In</a>
+          <a href="/register" class="btn btn--primary btn--sm">Join the Movement</a>
+        <% } %>
+      </div>
+    </nav>
+  </div>
+</header>
+<style>
+  .site-nav{position:sticky;top:0;z-index:900;background:rgba(255,255,255,.94);backdrop-filter:saturate(180%) blur(12px);-webkit-backdrop-filter:saturate(180%) blur(12px);border-bottom:1px solid rgba(6,61,34,.08);transition:box-shadow .3s;}
+  .site-nav.is-scrolled{box-shadow:var(--shadow);}
+  .site-nav__inner{display:flex;align-items:center;justify-content:space-between;padding:.85rem 0;gap:1rem;}
+  .site-nav__brand{display:flex;align-items:center;gap:.65rem;color:var(--ink-900);flex-shrink:0;}
+  .site-nav__brand:hover{color:var(--ink-900);}
+  .site-nav__logo{display:inline-flex;flex-shrink:0;}
+  .site-nav__title{display:flex;flex-direction:column;line-height:1.1;}
+  .site-nav__title-main{font-family:var(--font-display);font-weight:800;font-size:1.15rem;letter-spacing:-.02em;}
+  .site-nav__title-sub{font-size:.72rem;color:var(--ink-500);font-weight:500;}
+  .site-nav__menu{display:flex;align-items:center;gap:1.5rem;}
+  .site-nav__menu ul{display:flex;align-items:center;gap:.25rem;list-style:none;margin:0;padding:0;}
+  .site-nav__menu a{display:inline-block;padding:.6rem .85rem;font-size:.92rem;font-weight:500;color:var(--ink-700);border-radius:var(--radius-sm);transition:color .2s,background .2s;}
+  .site-nav__menu a:hover{color:var(--green-700);background:var(--green-50);}
+  .site-nav__menu a.is-active{color:var(--green-800);background:var(--green-100);font-weight:600;}
+  .site-nav__cta{display:flex;align-items:center;gap:.5rem;}
+  .inline-form{display:inline;margin:0;}
+  .site-nav__toggle{display:none;flex-direction:column;justify-content:center;align-items:center;gap:5px;width:42px;height:42px;background:none;border:none;border-radius:var(--radius-sm);cursor:pointer;padding:0;}
+  .site-nav__toggle span{display:block;width:22px;height:2px;background:var(--ink-900);border-radius:2px;transition:transform .25s,opacity .25s;}
+  .site-nav__toggle[aria-expanded="true"] span:nth-child(1){transform:translateY(7px) rotate(45deg);}
+  .site-nav__toggle[aria-expanded="true"] span:nth-child(2){opacity:0;}
+  .site-nav__toggle[aria-expanded="true"] span:nth-child(3){transform:translateY(-7px) rotate(-45deg);}
+  @media(max-width:960px){
+    .site-nav__menu{position:absolute;top:100%;left:0;right:0;flex-direction:column;align-items:stretch;gap:0;background:#fff;border-bottom:1px solid rgba(6,61,34,.08);box-shadow:var(--shadow);padding:1rem 1.25rem 1.5rem;transform:translateY(-8px);opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;max-height:calc(100vh - 70px);overflow-y:auto;}
+    .site-nav__menu.is-open{opacity:1;transform:translateY(0);pointer-events:auto;}
+    .site-nav__menu ul{flex-direction:column;align-items:stretch;gap:.15rem;width:100%;}
+    .site-nav__menu a{display:block;padding:.85rem 1rem;font-size:1rem;}
+    .site-nav__cta{flex-direction:column;align-items:stretch;width:100%;margin-top:1rem;gap:.5rem;}
+    .site-nav__cta .btn,.site-nav__cta .inline-form,.site-nav__cta .inline-form .btn{width:100%;}
+    .site-nav__toggle{display:flex;}
+  }
+</style>
+<script>
+(function(){
+  const nav=document.getElementById('siteNav');
+  const toggle=document.getElementById('navToggle');
+  const menu=document.getElementById('navMenu');
+  const onScroll=()=>{ if(!nav)return; nav.classList.toggle('is-scrolled',window.scrollY>8); };
+  window.addEventListener('scroll',onScroll,{passive:true});onScroll();
+  if(toggle&&menu){
+    toggle.addEventListener('click',()=>{
+      const open=menu.classList.toggle('is-open');
+      toggle.setAttribute('aria-expanded',open?'true':'false');
+    });
+    menu.querySelectorAll('a').forEach(a=>a.addEventListener('click',()=>{
+      menu.classList.remove('is-open');toggle.setAttribute('aria-expanded','false');
+    }));
+  }
+})();
+</script>

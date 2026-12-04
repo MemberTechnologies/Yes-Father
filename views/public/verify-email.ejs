@@ -1,0 +1,30 @@
+<%- include('../partials/public-header', { title: 'Verify Email — Yes Father' }) %>
+<%- include('../partials/public-nav') %>
+
+<main id="main">
+  <section class="auth-wrap">
+    <div class="auth-card">
+      <div class="auth-card__body" style="text-align:center;">
+        <div style="font-size:3rem;margin-bottom:1rem;">📧</div>
+        <h1>Check your email</h1>
+        <p class="auth-sub">We've sent you a verification link. Click the link in the email to activate your account.</p>
+        <div style="display:flex;gap:.75rem;justify-content:center;flex-wrap:wrap;margin-top:1.5rem;">
+          <a href="/login" class="btn btn--primary">Go to sign in</a>
+          <a href="/contact" class="btn btn--outline">Contact support</a>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<%- include('../partials/public-footer') %>
+<%- include('../partials/chat-launcher') %>
+<%- include('../partials/chat-interface') %>
+
+<style>
+  .auth-wrap{min-height:calc(100vh - 120px);display:grid;place-items:center;padding:3rem 1rem;background:linear-gradient(135deg,var(--green-50),#eef7f1);}
+  .auth-card{background:#fff;border-radius:var(--radius-xl);box-shadow:var(--shadow-lg);overflow:hidden;width:min(520px,100%);}
+  .auth-card__body{padding:3rem 2.5rem;}
+  .auth-card__body h1{font-size:1.6rem;margin-bottom:.5rem;}
+  .auth-sub{color:var(--ink-500);font-size:.95rem;margin-bottom:1rem;}
+</style>

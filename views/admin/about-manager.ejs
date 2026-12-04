@@ -1,0 +1,143 @@
+<%- include('../partials/admin-header', { title: title, activeModule: activeModule }) %>
+
+<% if (flash.success && flash.success.length) { %>
+  <div class="flash flash--success"><% flash.success.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+<% if (flash.error && flash.error.length) { %>
+  <div class="flash flash--error"><% flash.error.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+
+<section class="card">
+  <div class="card__head">
+    <div>
+      <h2 style="margin:0;">Create / update a section</h2>
+      <p style="margin:.25rem 0 0;color:var(--ink-500);font-size:.85rem;">Each section has a unique key (e.g. <code>early-life</code>, <code>education</code>, <code>political-journey</code>). Saving with an existing key updates that section.</p>
+    </div>
+  </div>
+  <form action="/admin/about" method="POST">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Section key *</label>
+        <input type="text" name="sectionKey" class="form-input" required pattern="[a-z0-9\-]{2,100}" placeholder="e.g. early-life" maxlength="100">
+        <p class="form-help">Lowercase letters, numbers and hyphens only.</p>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Sort order</label>
+        <input type="number" name="sortOrder" class="form-input" value="0" min="0" max="999">
+        <p class="form-help">Lower numbers appear first.</p>
+      </div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Title</label>
+      <input type="text" name="title" class="form-input" maxlength="200" placeholder="e.g. Early Life and Education">
+    </div>
+    <div class="form-group">
+      <label class="form-label">Content</label>
+      <div class="rte" data-rte>
+        <div class="rte-toolbar" role="toolbar" aria-label="Formatting">
+          <button type="button" data-cmd="bold" title="Bold"><strong>B</strong></button>
+          <button type="button" data-cmd="italic" title="Italic"><em>I</em></button>
+          <button type="button" data-cmd="underline" title="Underline"><u>U</u></button>
+          <button type="button" data-cmd="formatBlock" data-value="h2" title="Heading 2">H2</button>
+          <button type="button" data-cmd="formatBlock" data-value="h3" title="Heading 3">H3</button>
+          <button type="button" data-cmd="formatBlock" data-value="p" title="Paragraph">¶</button>
+          <button type="button" data-cmd="insertUnorderedList" title="Bullet list">•</button>
+          <button type="button" data-cmd="insertOrderedList" title="Numbered list">1.</button>
+          <button type="button" data-cmd="createLink" title="Insert link">🔗</button>
+          <button type="button" data-cmd="unlink" title="Remove link">✕</button>
+        </div>
+        <div class="rte-visual" contenteditable="true" data-placeholder="Write the section content here…"></div>
+        <textarea class="rte-source" name="contentHtml" rows="8"></textarea>
+        <div class="rte-modes">
+          <button type="button" data-mode="visual" class="is-active">Visual</button>
+          <button type="button" data-mode="source">HTML</button>
+        </div>
+      </div>
+    </div>
+    <div class="form-group">
+      <label class="form-check"><input type="checkbox" name="isPublished" value="true"> Publish this section (visible on the public site)</label>
+    </div>
+    <button type="submit" class="btn btn--primary">Save section</button>
+  </form>
+</section>
+
+<section class="card card--flat">
+  <div class="card__head" style="padding:1.15rem 1.5rem;margin:0;border-bottom:1px solid rgba(6,61,34,.08);">
+    <div>
+      <h2 style="margin:0;">Existing sections</h2>
+      <p style="margin:.25rem 0 0;color:var(--ink-500);font-size:.85rem;"><%= sections.length %> section<%= sections.length === 1 ? '' : 's' %></p>
+    </div>
+  </div>
+  <% if (!sections || sections.length === 0) { %>
+    <div class="empty-state"><p>No sections yet. Create the first one above.</p></div>
+  <% } else { %>
+    <div class="about-list">
+      <% sections.forEach(s => { %>
+        <details class="about-item">
+          <summary>
+            <div>
+              <strong><%= s.title || s.sectionKey %></strong>
+              <span class="badge <%= s.isPublished ? 'badge--green' : 'badge--gray' %>"><%= s.isPublished ? 'Published' : 'Draft' %></span>
+              <span class="text-muted">key: <%= s.sectionKey %> · sort: <%= s.sortOrder %></span>
+            </div>
+          </summary>
+          <form action="/admin/about" method="POST" style="padding:1rem 1.25rem;">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <input type="hidden" name="sectionKey" value="<%= s.sectionKey %>">
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label">Title</label>
+                <input type="text" name="title" class="form-input" value="<%= s.title || '' %>" maxlength="200">
+              </div>
+              <div class="form-group">
+                <label class="form-label">Sort order</label>
+                <input type="number" name="sortOrder" class="form-input" value="<%= s.sortOrder %>" min="0" max="999">
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Content</label>
+              <div class="rte" data-rte>
+                <div class="rte-toolbar" role="toolbar" aria-label="Formatting">
+                  <button type="button" data-cmd="bold"><strong>B</strong></button>
+                  <button type="button" data-cmd="italic"><em>I</em></button>
+                  <button type="button" data-cmd="underline"><u>U</u></button>
+                  <button type="button" data-cmd="formatBlock" data-value="h2">H2</button>
+                  <button type="button" data-cmd="formatBlock" data-value="h3">H3</button>
+                  <button type="button" data-cmd="formatBlock" data-value="p">¶</button>
+                  <button type="button" data-cmd="insertUnorderedList">•</button>
+                  <button type="button" data-cmd="insertOrderedList">1.</button>
+                  <button type="button" data-cmd="createLink">🔗</button>
+                </div>
+                <div class="rte-visual" contenteditable="true" data-placeholder="Content…"></div>
+                <textarea class="rte-source" name="contentHtml" rows="8"><%= s.contentHtml || '' %></textarea>
+                <div class="rte-modes">
+                  <button type="button" data-mode="visual" class="is-active">Visual</button>
+                  <button type="button" data-mode="source">HTML</button>
+                </div>
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="form-check"><input type="checkbox" name="isPublished" value="true" <%= s.isPublished ? 'checked' : '' %>> Published</label>
+            </div>
+            <button type="submit" class="btn btn--primary btn--sm">Update section</button>
+          </form>
+        </details>
+      <% }); %>
+    </div>
+  <% } %>
+</section>
+
+<style>
+  .text-muted{color:var(--ink-500);font-size:.78rem;}
+  .about-list{display:flex;flex-direction:column;}
+  .about-item{border-bottom:1px solid rgba(6,61,34,.06);}
+  .about-item:last-child{border-bottom:none;}
+  .about-item>summary{padding:1rem 1.5rem;cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:.75rem;font-size:.9rem;}
+  .about-item>summary::-webkit-details-marker{display:none;}
+  .about-item>summary strong{display:inline-block;margin-right:.5rem;}
+  .about-item>summary .badge{margin-right:.5rem;font-size:.7rem;}
+  .about-item[open]>summary{background:var(--green-50);}
+</style>
+
+<%- include('../partials/admin-footer') %>

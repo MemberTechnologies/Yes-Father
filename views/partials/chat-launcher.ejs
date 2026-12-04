@@ -1,0 +1,23 @@
+<% if (aiConfig && aiConfig.assistantName) { %>
+<button type="button" class="yf-chat-launcher" id="yfChatLauncher" aria-label="Open <%= aiConfig.assistantName %> assistant" aria-controls="yfChatPanel">
+  <span class="yf-chat-launcher__avatar" aria-hidden="true">
+    <img src="<%= aiConfig.assistantIconPath %>" alt="" onerror="this.style.display='none';this.parentElement.classList.add('is-fallback');" loading="lazy">
+    <span class="yf-chat-launcher__fallback">YF</span>
+  </span>
+  <span class="yf-chat-launcher__label"><%= aiConfig.assistantName %></span>
+  <span class="yf-chat-launcher__pulse" aria-hidden="true"></span>
+</button>
+<style>
+  .yf-chat-launcher{position:fixed;right:1.25rem;bottom:1.25rem;z-index:1000;display:inline-flex;align-items:center;gap:.55rem;padding:.55rem 1.1rem .55rem .55rem;background:var(--green-700);color:#fff;border:none;border-radius:999px;cursor:pointer;font-family:inherit;font-weight:600;font-size:.92rem;box-shadow:0 14px 30px rgba(6,61,34,.35);transition:transform .25s,background .25s;}
+  .yf-chat-launcher:hover{background:var(--green-800);transform:translateY(-2px);}
+  .yf-chat-launcher:focus-visible{outline:3px solid var(--gold-500);outline-offset:2px;}
+  .yf-chat-launcher__avatar{position:relative;width:34px;height:34px;border-radius:50%;overflow:hidden;background:var(--gold-500);flex-shrink:0;display:grid;place-items:center;}
+  .yf-chat-launcher__avatar img{width:100%;height:100%;object-fit:cover;position:absolute;inset:0;}
+  .yf-chat-launcher__fallback{font-family:var(--font-display);font-weight:800;color:var(--ink-900);font-size:.85rem;display:none;}
+  .yf-chat-launcher__avatar.is-fallback .yf-chat-launcher__fallback{display:block;}
+  .yf-chat-launcher__label{white-space:nowrap;}
+  .yf-chat-launcher__pulse{position:absolute;top:6px;left:6px;width:8px;height:8px;background:#22c55e;border-radius:50%;box-shadow:0 0 0 0 rgba(34,197,94,.6);animation:yfPulse 2.4s infinite;pointer-events:none;}
+  @keyframes yfPulse{0%{box-shadow:0 0 0 0 rgba(34,197,94,.6);}70%{box-shadow:0 0 0 12px rgba(34,197,94,0);}100%{box-shadow:0 0 0 0 rgba(34,197,94,0);}}
+  @media(max-width:520px){.yf-chat-launcher__label{display:none;}.yf-chat-launcher{padding:.55rem;}}
+</style>
+<% } %>

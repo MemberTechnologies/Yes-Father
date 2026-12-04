@@ -1,0 +1,146 @@
+<%
+  const roleSlugs = (currentAdmin && currentAdmin.roles) ? currentAdmin.roles.map(r => r.slug) : [];
+  const isSuper = currentAdmin && currentAdmin.isSuperAdmin;
+  function canSee(module) {
+    if (isSuper) return true;
+    const roleModuleMap = {
+      'content-editor': ['dashboard','about','manifesto','scorecard','news','events'],
+      'media-manager': ['dashboard','media','live'],
+      'communications-officer': ['dashboard','contact_messages','news','events'],
+    };
+    return roleSlugs.some(r => (roleModuleMap[r] || []).includes(module));
+  }
+  const items = [
+    { group: 'Overview', links: [
+      { module: 'dashboard', href: '/admin', icon: '◫', label: 'Dashboard' }
+    ]},
+    { group: 'Content', links: [
+      { module: 'about', href: '/admin/about', icon: '◉', label: 'About Fr. Alia' },
+      { module: 'manifesto', href: '/admin/manifesto', icon: '◇', label: 'Manifesto' },
+      { module: 'scorecard', href: '/admin/scorecard', icon: '▤', label: 'Scorecard' },
+      { module: 'news', href: '/admin/news', icon: '▦', label: 'News & Announcements' },
+      { module: 'events', href: '/admin/events', icon: '◈', label: 'Campaign Events' }
+    ]},
+    { group: 'Media', links: [
+      { module: 'media', href: '/admin/media', icon: '▶', label: 'Media Library' },
+      { module: 'live', href: '/admin/live', icon: '◉', label: 'Live Streams' }
+    ]},
+    { group: 'Communication', links: [
+      { module: 'contact_messages', href: '/admin/contact-messages', icon: '✉', label: 'Contact Messages', badge: 'contact_messages' },
+      { module: 'email', href: '/admin/email-settings', icon: '✉', label: 'Email Settings' }
+    ]},
+    { group: 'System', links: [
+      { module: 'users', href: '/admin/users', icon: '👥', label: 'Users' },
+      { module: 'administrators', href: '/admin/administrators', icon: '⚑', label: 'Administrators' },
+      { module: 'roles', href: '/admin/roles', icon: '⛨', label: 'Roles & Permissions' },
+      { module: 'ai', href: '/admin/ai-config', icon: '✦', label: 'Yes Fada AI' },
+      { module: 'site_config', href: '/admin/site-config', icon: '⚙', label: 'Website Config' },
+      { module: 'social', href: '/admin/social-config', icon: '◇', label: 'Social Media' },
+      { module: 'security', href: '/admin/security-settings', icon: '⛨', label: 'Security' },
+      { module: 'reports', href: '/admin/reports', icon: '▥', label: 'Reports' },
+      { module: 'logs', href: '/admin/activity-logs', icon: '☰', label: 'Activity Logs' },
+      { module: 'profile', href: '/admin/profile', icon: '◐', label: 'My Profile' }
+    ]}
+  ];
+%>
+<aside class="admin-sidebar" id="adminSidebar" aria-label="Administration navigation">
+  <div class="admin-sidebar__brand">
+    <a href="/admin" class="admin-sidebar__brand-link" aria-label="Yes Father Administration Home">
+      <span class="admin-sidebar__logo" aria-hidden="true">
+        <svg viewBox="0 0 40 40" width="34" height="34"><circle cx="20" cy="20" r="19" fill="#f0b429"/><path d="M11 26V15l9-5 9 5v11h-5v-7h-8v7z" fill="#063d22"/></svg>
+      </span>
+      <span class="admin-sidebar__brand-text">
+        <span class="admin-sidebar__brand-main">Yes Father</span>
+        <span class="admin-sidebar__brand-sub">Administration</span>
+      </span>
+    </a>
+  </div>
+
+  <nav class="admin-sidebar__nav">
+    <% items.forEach(section => { 
+         const visibleLinks = section.links.filter(l => canSee(l.module));
+         if (visibleLinks.length === 0) return; %>
+      <div class="admin-sidebar__group">
+        <p class="admin-sidebar__group-label"><%= section.group %></p>
+        <% visibleLinks.forEach(link => { %>
+          <a href="<%= link.href %>" class="admin-sidebar__link <%= activeModule === link.module ? 'is-active' : '' %>" data-module="<%= link.module %>" title="<%= link.label %>">
+            <span class="admin-sidebar__icon" aria-hidden="true"><%= link.icon %></span>
+            <span class="admin-sidebar__label"><%= link.label %></span>
+            <% if (link.badge) { %>
+              <span class="admin-sidebar__badge" data-badge="<%= link.badge %>" hidden>0</span>
+            <% } %>
+          </a>
+        <% }); %>
+      </div>
+    <% }); %>
+  </nav>
+
+  <div class="admin-sidebar__user">
+    <div class="admin-sidebar__user-info">
+      <div class="admin-sidebar__avatar" aria-hidden="true">
+        <% if (currentAdmin && currentAdmin.avatarPath) { %>
+          <img src="<%= currentAdmin.avatarPath %>" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">
+        <% } else { %>
+          <%= (currentAdmin && currentAdmin.fullName) ? currentAdmin.fullName.charAt(0).toUpperCase() : '?' %>
+        <% } %>
+      </div>
+      <div class="admin-sidebar__user-meta">
+        <strong><%= currentAdmin ? currentAdmin.fullName : 'Administrator' %></strong>
+        <span><%= isSuper ? 'Super Admin' : (roleSlugs.length ? roleSlugs[0].replace(/-/g,' ') : 'Administrator') %></span>
+      </div>
+    </div>
+    <form action="/admin/logout" method="POST" class="admin-sidebar__logout-form">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <button type="submit" class="admin-sidebar__logout" aria-label="Sign out" title="Sign out">⏻</button>
+    </form>
+  </div>
+</aside>
+
+<style>
+  .admin-sidebar__brand{border-bottom:1px solid rgba(255,255,255,.1);padding:1rem 1rem;}
+  .admin-sidebar__brand-link{display:flex;align-items:center;gap:.65rem;color:#fff;text-decoration:none;}
+  .admin-sidebar__brand-link:hover{color:#fff;opacity:.92;}
+  .admin-sidebar__logo{flex-shrink:0;}
+  .admin-sidebar__brand-text{display:flex;flex-direction:column;line-height:1.15;min-width:0;}
+  .admin-sidebar__brand-main{font-family:var(--font-display);font-weight:800;font-size:.95rem;color:#fff;}
+  .admin-sidebar__brand-sub{font-size:.68rem;color:rgba(255,255,255,.55);text-transform:uppercase;letter-spacing:.08em;}
+  .admin-sidebar__nav{flex:1;overflow-y:auto;padding:.75rem .5rem;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.2) transparent;}
+  .admin-sidebar__nav::-webkit-scrollbar{width:5px;}
+  .admin-sidebar__nav::-webkit-scrollbar-thumb{background:rgba(255,255,255,.2);border-radius:4px;}
+  .admin-sidebar__group{margin-bottom:.85rem;}
+  .admin-sidebar__group-label{font-size:.65rem;font-weight:700;color:rgba(255,255,255,.4);text-transform:uppercase;letter-spacing:.1em;padding:.35rem .75rem;margin:0 0 .25rem;}
+  .admin-sidebar__link{display:flex;align-items:center;gap:.65rem;padding:.55rem .75rem;border-radius:var(--radius);color:rgba(255,255,255,.8);text-decoration:none;font-size:.85rem;font-weight:500;transition:all .18s;position:relative;}
+  .admin-sidebar__link:hover{background:rgba(255,255,255,.08);color:#fff;}
+  .admin-sidebar__link.is-active{background:var(--gold-500);color:var(--ink-900);font-weight:600;}
+  .admin-sidebar__icon{width:20px;text-align:center;font-size:.95rem;opacity:.8;flex-shrink:0;}
+  .admin-sidebar__label{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .admin-sidebar__badge{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 .4rem;border-radius:999px;background:#ef4444;color:#fff;font-size:.68rem;font-weight:700;}
+  .admin-sidebar__link.is-active .admin-sidebar__badge{background:var(--green-900);}
+  .admin-sidebar__user{border-top:1px solid rgba(255,255,255,.1);padding:.85rem 1rem;display:flex;align-items:center;gap:.5rem;}
+  .admin-sidebar__user-info{display:flex;align-items:center;gap:.6rem;flex:1;min-width:0;}
+  .admin-sidebar__avatar{width:34px;height:34px;border-radius:50%;background:var(--gold-500);color:var(--green-900);display:grid;place-items:center;font-family:var(--font-display);font-weight:800;font-size:.9rem;flex-shrink:0;overflow:hidden;}
+  .admin-sidebar__user-meta{display:flex;flex-direction:column;min-width:0;line-height:1.2;}
+  .admin-sidebar__user-meta strong{color:#fff;font-size:.82rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .admin-sidebar__user-meta span{color:rgba(255,255,255,.55);font-size:.7rem;text-transform:capitalize;}
+  .admin-sidebar__logout-form{margin:0;}
+  .admin-sidebar__logout{background:rgba(255,255,255,.08);border:none;color:rgba(255,255,255,.75);width:32px;height:32px;border-radius:var(--radius);cursor:pointer;font-size:.95rem;transition:all .2s;flex-shrink:0;}
+  .admin-sidebar__logout:hover{background:rgba(255,255,255,.2);color:#fff;}
+  .admin-shell.is-collapsed .admin-sidebar__brand-text,
+  .admin-shell.is-collapsed .admin-sidebar__group-label,
+  .admin-shell.is-collapsed .admin-sidebar__label,
+  .admin-shell.is-collapsed .admin-sidebar__user-meta{display:none;}
+  .admin-shell.is-collapsed .admin-sidebar__link{justify-content:center;padding:.65rem .5rem;}
+  .admin-shell.is-collapsed .admin-sidebar__brand-link{justify-content:center;}
+  .admin-shell.is-collapsed .admin-sidebar__user{justify-content:center;flex-direction:column;gap:.5rem;}
+  .admin-shell.is-collapsed .admin-sidebar__badge{position:absolute;top:6px;right:10px;min-width:16px;height:16px;font-size:.6rem;padding:0 .3rem;}
+  @media(max-width:900px){
+    .admin-shell.is-collapsed .admin-sidebar__brand-text,
+    .admin-shell.is-collapsed .admin-sidebar__group-label,
+    .admin-shell.is-collapsed .admin-sidebar__label,
+    .admin-shell.is-collapsed .admin-sidebar__user-meta{display:flex !important;}
+    .admin-shell.is-collapsed .admin-sidebar__link{justify-content:flex-start;padding:.55rem .75rem;}
+    .admin-shell.is-collapsed .admin-sidebar__brand-link{justify-content:flex-start;}
+    .admin-shell.is-collapsed .admin-sidebar__user{flex-direction:row;justify-content:space-between;}
+    .admin-shell.is-collapsed .admin-sidebar__badge{position:static;}
+  }
+</style>

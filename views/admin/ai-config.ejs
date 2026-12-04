@@ -1,0 +1,122 @@
+<%- include('../partials/admin-header', { title: title, activeModule: activeModule }) %>
+
+<% if (flash.success && flash.success.length) { %>
+  <div class="flash flash--success"><% flash.success.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+<% if (flash.error && flash.error.length) { %>
+  <div class="flash flash--error"><% flash.error.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+
+<section class="card">
+  <div class="card__head">
+    <div>
+      <h2 style="margin:0;">Yes Fada — AI Assistant</h2>
+      <p style="margin:.25rem 0 0;color:var(--ink-500);font-size:.85rem;">Configure the floating campaign assistant. Provider API keys are managed via environment variables, not here.</p>
+    </div>
+  </div>
+
+  <form action="/admin/ai-config" method="POST" enctype="multipart/form-data">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Assistant display name</label>
+        <input type="text" name="assistantName" class="form-input" value="<%= config.assistantName %>" maxlength="120" required>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Status</label>
+        <label class="form-check" style="padding-top:.5rem;">
+          <input type="checkbox" name="isEnabled" value="true" <%= config.isEnabled ? 'checked' : '' %>>
+          Assistant is enabled (visible on all public pages)
+        </label>
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label">Welcome message</label>
+      <textarea name="welcomeMessage" class="form-textarea" rows="3" maxlength="2000"><%= config.welcomeMessage || '' %></textarea>
+      <p class="form-help">The first message shown when a visitor opens the chat.</p>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label">System instructions</label>
+      <textarea name="systemInstructions" class="form-textarea" rows="8" maxlength="10000"><%= config.systemInstructions || '' %></textarea>
+      <p class="form-help">These instructions constrain the assistant's behaviour. The application appends additional safety and accuracy rules.</p>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label">Assistant icon</label>
+      <div class="icon-upload">
+        <% if (config.assistantIconPath) { %>
+          <img src="<%= config.assistantIconPath %>" alt="Current assistant icon" class="icon-upload__preview">
+        <% } else { %>
+          <div class="icon-upload__preview icon-upload__preview--empty">No icon</div>
+        <% } %>
+        <div style="flex:1;">
+          <input type="file" name="assistantIcon" class="form-input" accept="image/png,image/jpeg,image/webp">
+          <p class="form-help">Recommended 200×200 px. PNG, JPEG or WebP. If not uploaded, the launcher shows a "YF" fallback.</p>
+        </div>
+      </div>
+    </div>
+
+    <h3 style="margin-top:1.75rem;">Provider configuration</h3>
+
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Primary provider</label>
+        <select name="primaryProvider" class="form-select">
+          <option value="gemini" <%= config.primaryProvider === 'gemini' ? 'selected' : '' %>>Gemini (Google)</option>
+          <option value="groq" <%= config.primaryProvider === 'groq' ? 'selected' : '' %>>Groq</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Web search</label>
+        <label class="form-check" style="padding-top:.5rem;">
+          <input type="checkbox" name="webSearchEnabled" value="true" <%= config.webSearchEnabled ? 'checked' : '' %>>
+          Enable external web search (requires WEB_SEARCH_ENDPOINT in .env)
+        </label>
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label">Gemini primary model</label>
+      <input type="text" name="geminiPrimaryModel" class="form-input" value="<%= config.geminiPrimaryModel %>" maxlength="120">
+      <p class="form-help">Verify the exact model identifier against Google's current documentation before changing.</p>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Gemini fallback models (comma-separated)</label>
+      <input type="text" name="geminiFallbackModels" class="form-input" value="<%= config.geminiFallbackModels || '' %>" maxlength="500" placeholder="gemini-2.0-flash,gemini-1.5-flash">
+    </div>
+    <div class="form-group">
+      <label class="form-label">Groq models (comma-separated)</label>
+      <input type="text" name="groqModels" class="form-input" value="<%= config.groqModels || '' %>" maxlength="500" placeholder="llama-3.3-70b-versatile">
+    </div>
+
+    <div class="env-status">
+      <h4>API key status</h4>
+      <ul>
+        <li><span class="<%= process.env.GEMINI_API_KEY ? 'status-on' : 'status-off' %>"><%= process.env.GEMINI_API_KEY ? '✓' : '✗' %></span> GEMINI_API_KEY</li>
+        <li><span class="<%= process.env.GROQ_API_KEY ? 'status-on' : 'status-off' %>"><%= process.env.GROQ_API_KEY ? '✓' : '✗' %></span> GROQ_API_KEY</li>
+        <li><span class="<%= process.env.WEB_SEARCH_ENDPOINT ? 'status-on' : 'status-off' %>"><%= process.env.WEB_SEARCH_ENDPOINT ? '✓' : '✗' %></span> WEB_SEARCH_ENDPOINT</li>
+      </ul>
+      <p class="form-help">Configure these in the server's <code>.env</code> file. Never expose keys here.</p>
+    </div>
+
+    <button type="submit" class="btn btn--primary">Save AI configuration</button>
+  </form>
+</section>
+
+<style>
+  .icon-upload{display:flex;gap:1rem;align-items:flex-start;}
+  .icon-upload__preview{width:72px;height:72px;border-radius:50%;object-fit:cover;border:2px solid rgba(6,61,34,.1);flex-shrink:0;}
+  .icon-upload__preview--empty{display:grid;place-items:center;background:var(--green-100);color:var(--green-800);font-size:.7rem;font-weight:600;}
+  .env-status{background:var(--green-50);padding:1rem;border-radius:var(--radius);border:1px solid rgba(6,61,34,.08);margin:1rem 0;}
+  .env-status h4{margin:0 0 .5rem;font-size:.85rem;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-500);}
+  .env-status ul{list-style:none;padding:0;margin:0 0 .5rem;}
+  .env-status li{display:flex;gap:.5rem;align-items:center;font-size:.85rem;padding:.25rem 0;}
+  .env-status code{background:#fff;padding:.15rem .4rem;border-radius:4px;font-size:.78rem;border:1px solid rgba(6,61,34,.1);}
+  .status-on{color:#059669;font-weight:700;}
+  .status-off{color:#dc2626;font-weight:700;}
+</style>
+
+<%- include('../partials/admin-footer') %>

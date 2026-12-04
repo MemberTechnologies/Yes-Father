@@ -1,0 +1,157 @@
+<%- include('../partials/admin-header', { title: title, activeModule: activeModule }) %>
+
+<% if (flash.success && flash.success.length) { %>
+  <div class="flash flash--success"><% flash.success.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+<% if (flash.error && flash.error.length) { %>
+  <div class="flash flash--error"><% flash.error.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+
+<section class="stats-grid">
+  <a href="/admin/contact-messages" class="stat-card stat-card--accent">
+    <div class="stat-card__icon">✉</div>
+    <div class="stat-card__body">
+      <span class="stat-card__label">Unread Messages</span>
+      <span class="stat-card__value"><%= stats.unreadMessages %></span>
+      <span class="stat-card__hint">Contact inbox</span>
+    </div>
+  </a>
+  <div class="stat-card">
+    <div class="stat-card__icon">🔔</div>
+    <div class="stat-card__body">
+      <span class="stat-card__label">Notifications</span>
+      <span class="stat-card__value"><%= stats.unreadNotifications %></span>
+      <span class="stat-card__hint">Unread alerts</span>
+    </div>
+  </div>
+  <a href="/admin/users" class="stat-card">
+    <div class="stat-card__icon">👥</div>
+    <div class="stat-card__body">
+      <span class="stat-card__label">Registered Users</span>
+      <span class="stat-card__value"><%= stats.totalUsers %></span>
+      <span class="stat-card__hint">Supporter accounts</span>
+    </div>
+  </a>
+  <a href="/admin/administrators" class="stat-card">
+    <div class="stat-card__icon">⚑</div>
+    <div class="stat-card__body">
+      <span class="stat-card__label">Administrators</span>
+      <span class="stat-card__value"><%= stats.totalAdmins %></span>
+      <span class="stat-card__hint">Active staff</span>
+    </div>
+  </a>
+  <a href="/admin/media" class="stat-card">
+    <div class="stat-card__icon">▶</div>
+    <div class="stat-card__body">
+      <span class="stat-card__label">Media Items</span>
+      <span class="stat-card__value"><%= stats.totalMedia %></span>
+      <span class="stat-card__hint">Library size</span>
+    </div>
+  </a>
+  <a href="/admin/scorecard" class="stat-card">
+    <div class="stat-card__icon">▤</div>
+    <div class="stat-card__body">
+      <span class="stat-card__label">Scorecard Publications</span>
+      <span class="stat-card__value"><%= stats.totalPublications %></span>
+      <span class="stat-card__hint">Editions created</span>
+    </div>
+  </a>
+</section>
+
+<div class="dashboard-grid">
+  <section class="card card--flat">
+    <div class="card__head" style="padding:1.15rem 1.5rem;margin:0;border-bottom:1px solid rgba(6,61,34,.08);">
+      <h2>Recent contact messages</h2>
+      <a href="/admin/contact-messages" class="btn btn--ghost btn--sm">View all →</a>
+    </div>
+    <% if (recentMessages && recentMessages.length > 0) { %>
+      <div class="table-wrap" style="border:none;border-radius:0;">
+        <table class="table">
+          <thead><tr><th>From</th><th>Subject</th><th>Received</th><th>Status</th></tr></thead>
+          <tbody>
+            <% recentMessages.forEach(m => { %>
+              <tr>
+                <td><strong><%= m.fullName %></strong><br><span class="text-muted"><%= m.email %></span></td>
+                <td><%= m.subject %></td>
+                <td><%= new Date(m.createdAt).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}) %></td>
+                <td><% if (m.isRead) { %><span class="badge badge--gray">Read</span><% } else { %><span class="badge badge--gold">Unread</span><% } %></td>
+              </tr>
+            <% }); %>
+          </tbody>
+        </table>
+      </div>
+    <% } else { %>
+      <div class="empty-state"><p>No messages received yet.</p></div>
+    <% } %>
+  </section>
+
+  <section class="card">
+    <div class="card__head">
+      <h2>Recent notifications</h2>
+    </div>
+    <% if (recentNotifications && recentNotifications.length > 0) { %>
+      <ul class="notif-list">
+        <% recentNotifications.forEach(n => { %>
+          <li class="notif-item">
+            <div class="notif-item__dot" style="background:<%= n.isRead ? 'var(--ink-300)' : 'var(--green-500)' %>"></div>
+            <div class="notif-item__body">
+              <strong><%= n.title %></strong>
+              <% if (n.body) { %><p><%= n.body %></p><% } %>
+              <span class="notif-item__time"><%= new Date(n.createdAt).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}) %></span>
+            </div>
+          </li>
+        <% }); %>
+      </ul>
+    <% } else { %>
+      <div class="empty-state"><p>No notifications yet.</p></div>
+    <% } %>
+  </section>
+</div>
+
+<section class="card quick-actions">
+  <h2>Quick actions</h2>
+  <div class="quick-actions__grid">
+    <a href="/admin/news" class="quick-action"><span>▦</span><div><strong>Post news</strong><small>Publish campaign updates</small></div></a>
+    <a href="/admin/media" class="quick-action"><span>▶</span><div><strong>Upload media</strong><small>Photos, videos, documents</small></div></a>
+    <a href="/admin/scorecard" class="quick-action"><span>▤</span><div><strong>Update scorecard</strong><small>Add achievements</small></div></a>
+    <a href="/admin/live" class="quick-action"><span>◉</span><div><strong>Schedule live stream</strong><small>Plan broadcast</small></div></a>
+    <a href="/admin/ai-config" class="quick-action"><span>✦</span><div><strong>Configure Yes Fada</strong><small>AI assistant settings</small></div></a>
+    <a href="/admin/contact-messages" class="quick-action"><span>✉</span><div><strong>Review inbox</strong><small>Respond to supporters</small></div></a>
+  </div>
+</section>
+
+<style>
+  .stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:1rem;margin-bottom:1.5rem;}
+  .stat-card{display:flex;align-items:flex-start;gap:.85rem;background:#fff;border-radius:var(--radius-lg);padding:1.15rem 1.25rem;border:1px solid rgba(6,61,34,.06);box-shadow:var(--shadow-sm);color:var(--ink-900);transition:transform .2s,box-shadow .2s;}
+  .stat-card:hover{transform:translateY(-2px);box-shadow:var(--shadow);color:var(--ink-900);}
+  .stat-card--accent{background:linear-gradient(135deg,var(--green-800),var(--green-600));color:#fff;border-color:transparent;}
+  .stat-card--accent:hover{color:#fff;}
+  .stat-card--accent .stat-card__label,.stat-card--accent .stat-card__hint{color:rgba(255,255,255,.8);}
+  .stat-card__icon{width:42px;height:42px;border-radius:var(--radius);background:var(--green-100);display:grid;place-items:center;font-size:1.2rem;flex-shrink:0;color:var(--green-800);}
+  .stat-card--accent .stat-card__icon{background:rgba(255,255,255,.18);color:#fff;}
+  .stat-card__body{display:flex;flex-direction:column;gap:.15rem;min-width:0;}
+  .stat-card__label{font-size:.75rem;color:var(--ink-500);text-transform:uppercase;letter-spacing:.05em;font-weight:600;}
+  .stat-card__value{font-family:var(--font-display);font-size:1.6rem;font-weight:800;line-height:1.1;}
+  .stat-card__hint{font-size:.72rem;color:var(--ink-500);}
+  .dashboard-grid{display:grid;grid-template-columns:1.5fr 1fr;gap:1.25rem;margin-bottom:1.5rem;}
+  @media(max-width:1000px){.dashboard-grid{grid-template-columns:1fr;}}
+  .text-muted{color:var(--ink-500);font-size:.8rem;}
+  .notif-list{list-style:none;padding:0;margin:0;}
+  .notif-item{display:flex;gap:.75rem;padding:.75rem 0;border-bottom:1px solid rgba(6,61,34,.06);}
+  .notif-item:last-child{border-bottom:none;}
+  .notif-item__dot{width:8px;height:8px;border-radius:50%;margin-top:.5rem;flex-shrink:0;}
+  .notif-item__body{flex:1;min-width:0;}
+  .notif-item__body strong{font-size:.875rem;display:block;margin-bottom:.15rem;}
+  .notif-item__body p{font-size:.8rem;color:var(--ink-500);margin:0 0 .2rem;}
+  .notif-item__time{font-size:.72rem;color:var(--ink-300);}
+  .quick-actions{margin-top:0;}
+  .quick-actions__grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:.75rem;}
+  .quick-action{display:flex;align-items:center;gap:.85rem;padding:.9rem 1rem;border-radius:var(--radius);border:1px solid rgba(6,61,34,.08);background:#fff;color:var(--ink-900);transition:all .2s;}
+  .quick-action:hover{background:var(--green-50);border-color:var(--green-500);color:var(--ink-900);transform:translateY(-1px);}
+  .quick-action>span{width:36px;height:36px;border-radius:var(--radius);background:var(--green-100);color:var(--green-800);display:grid;place-items:center;font-size:1.05rem;flex-shrink:0;}
+  .quick-action div{display:flex;flex-direction:column;line-height:1.25;}
+  .quick-action strong{font-size:.875rem;}
+  .quick-action small{font-size:.72rem;color:var(--ink-500);}
+</style>
+
+<%- include('../partials/admin-footer') %>

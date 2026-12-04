@@ -1,0 +1,163 @@
+<%- include('../partials/public-header', { title: title }) %>
+<%- include('../partials/public-nav') %>
+
+<main id="main">
+  <section class="page-hero">
+    <div class="container">
+      <span class="eyebrow">Live</span>
+      <h1>Live Streaming</h1>
+      <p class="page-hero__lede">Watch campaign broadcasts, rallies and official events live on YouTube — or catch up on archived recordings.</p>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container">
+
+      <% if (liveNow) { %>
+        <div class="live-player-wrap">
+          <div class="live-player">
+            <div class="live-player__badge"><span class="dot"></span>LIVE NOW</div>
+            <h2><%= liveNow.title %></h2>
+            <% if (liveNow.description) { %><p><%= liveNow.description %></p><% } %>
+
+            <% if (liveNow.youtubeVideoId) { %>
+              <div class="live-player__frame live-player__frame--yt">
+                <iframe
+                  src="https://www.youtube.com/embed/<%= liveNow.youtubeVideoId %>?autoplay=1&rel=0&modestbranding=1"
+                  title="<%= liveNow.title %>"
+                  frameborder="0"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                  referrerpolicy="strict-origin-when-cross-origin"
+                  allowfullscreen>
+                </iframe>
+              </div>
+              <p class="live-player__note">
+                If the player shows “Video unavailable,” open the stream directly on
+                <a href="https://www.youtube.com/watch?v=<%= liveNow.youtubeVideoId %>" target="_blank" rel="noopener">YouTube</a>.
+                The campaign may also be streaming on Facebook or X — check the campaign’s social channels.
+              </p>
+            <% } else { %>
+              <div class="live-player__frame live-player__frame--placeholder">
+                <p>This broadcast is marked live, but no YouTube video has been linked yet. An administrator needs to add the video ID.</p>
+              </div>
+            <% } %>
+          </div>
+        </div>
+      <% } else { %>
+        <div class="empty-state">
+          <h3>No active live stream</h3>
+          <p>When the campaign goes live, the broadcast will appear here. Check the schedule below for upcoming streams.</p>
+        </div>
+      <% } %>
+
+      <% if (upcoming && upcoming.length > 0) { %>
+        <div class="live-section">
+          <h2>Upcoming Streams</h2>
+          <div class="live-list">
+            <% upcoming.forEach(s => {
+                 const d = s.scheduledAt ? new Date(s.scheduledAt) : null;
+                 const when = d
+                   ? d.toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+                   : 'Date TBA';
+            %>
+              <div class="live-item">
+                <div class="live-item__time"><%= when %></div>
+                <div class="live-item__body">
+                  <h3><%= s.title %></h3>
+                  <% if (s.description) { %><p><%= s.description %></p><% } %>
+                </div>
+                <span class="live-item__status">Scheduled</span>
+              </div>
+            <% }); %>
+          </div>
+        </div>
+      <% } %>
+
+      <% if (archived && archived.length > 0) { %>
+        <div class="live-section">
+          <h2>Archived Broadcasts</h2>
+          <div class="live-grid">
+            <% archived.forEach(s => {
+                 const endedLabel = s.endedAt
+                   ? new Date(s.endedAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
+                   : '';
+            %>
+              <% if (s.youtubeVideoId) { %>
+                <a href="https://www.youtube.com/watch?v=<%= s.youtubeVideoId %>"
+                   class="live-card" target="_blank" rel="noopener">
+                  <div class="live-card__thumb">
+                    <img src="https://img.youtube.com/vi/<%= s.youtubeVideoId %>/hqdefault.jpg"
+                         alt="<%= s.title %>" loading="lazy">
+                  </div>
+                  <div class="live-card__body">
+                    <h3><%= s.title %></h3>
+                    <% if (endedLabel) { %><p class="live-card__meta">Ended <%= endedLabel %></p><% } %>
+                    <p class="live-card__link">▶ Watch on YouTube</p>
+                  </div>
+                </a>
+              <% } else { %>
+                <div class="live-card live-card--disabled" aria-disabled="true">
+                  <div class="live-card__thumb">
+                    <div class="live-card__thumb-placeholder">🎬</div>
+                  </div>
+                  <div class="live-card__body">
+                    <h3><%= s.title %></h3>
+                    <% if (endedLabel) { %><p class="live-card__meta">Ended <%= endedLabel %></p><% } %>
+                    <p class="live-card__link live-card__link--muted">Recording pending</p>
+                  </div>
+                </div>
+              <% } %>
+            <% }); %>
+          </div>
+        </div>
+      <% } %>
+    </div>
+  </section>
+</main>
+
+<%- include('../partials/public-footer') %>
+<%- include('../partials/chat-launcher') %>
+<%- include('../partials/chat-interface') %>
+
+<style>
+  .page-hero{background:linear-gradient(135deg,var(--green-800),var(--green-600));color:#fff;padding:5rem 0 4rem;}
+  .page-hero h1{color:#fff;font-size:clamp(2rem,4vw,3rem);margin-bottom:.75rem;}
+  .page-hero__lede{color:rgba(255,255,255,.85);font-size:1.1rem;max-width:680px;margin:0;}
+
+  .live-player-wrap{margin-bottom:3rem;}
+  .live-player{background:#fff;border-radius:var(--radius-lg);padding:1.5rem;border:1px solid rgba(6,61,34,.08);box-shadow:var(--shadow);}
+  .live-player__badge{display:inline-flex;align-items:center;gap:.5rem;padding:.35rem .85rem;background:#dc2626;color:#fff;border-radius:999px;font-weight:700;font-size:.78rem;letter-spacing:.06em;margin-bottom:1rem;}
+  .live-player__badge .dot{width:8px;height:8px;border-radius:50%;background:#fff;animation:livePulse 1.4s infinite;}
+  @keyframes livePulse{0%,100%{opacity:1;}50%{opacity:.3;}}
+  .live-player h2{font-size:1.4rem;margin-bottom:.5rem;}
+  .live-player p{color:var(--ink-500);}
+  .live-player__frame{aspect-ratio:16/9;background:#000;border-radius:var(--radius);overflow:hidden;margin-top:1rem;}
+  .live-player__frame--yt iframe{width:100%;height:100%;display:block;border:0;}
+  .live-player__frame--placeholder{display:grid;place-items:center;color:#fff;font-size:1rem;padding:2rem;text-align:center;}
+  .live-player__note{font-size:.82rem;color:var(--ink-500);margin-top:.75rem;}
+
+  .live-section{margin-top:3rem;}
+  .live-section h2{font-size:1.35rem;margin-bottom:1rem;}
+
+  .live-list{display:flex;flex-direction:column;gap:.75rem;}
+  .live-item{display:grid;grid-template-columns:180px 1fr auto;gap:1rem;align-items:center;padding:1.25rem;background:#fff;border-radius:var(--radius-lg);border:1px solid rgba(6,61,34,.08);}
+  @media(max-width:760px){.live-item{grid-template-columns:1fr;}}
+  .live-item__time{font-weight:600;color:var(--green-800);font-size:.9rem;}
+  .live-item h3{font-size:1rem;margin:0 0 .25rem;}
+  .live-item p{margin:0;font-size:.88rem;color:var(--ink-500);}
+  .live-item__status{padding:.3rem .75rem;background:var(--gold-100);color:#8a6a00;border-radius:999px;font-size:.78rem;font-weight:600;}
+
+  .live-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:1.25rem;}
+  .live-card{background:#fff;border-radius:var(--radius-lg);overflow:hidden;border:1px solid rgba(6,61,34,.08);color:var(--ink-900);display:flex;flex-direction:column;text-decoration:none;transition:transform .25s,box-shadow .25s;}
+  .live-card:hover{transform:translateY(-2px);box-shadow:var(--shadow);color:var(--ink-900);}
+  .live-card--disabled{cursor:default;opacity:.7;}
+  .live-card--disabled:hover{transform:none;box-shadow:none;}
+  .live-card__thumb{aspect-ratio:16/9;background:#eef3ef;display:grid;place-items:center;overflow:hidden;}
+  .live-card__thumb img{width:100%;height:100%;object-fit:cover;}
+  .live-card__thumb-placeholder{font-size:2rem;color:var(--green-500);}
+  .live-card__body{padding:1rem 1.15rem;}
+  .live-card__body h3{font-size:.95rem;margin:0 0 .25rem;}
+  .live-card__meta{font-size:.78rem;color:var(--ink-500);margin:0;}
+  .live-card__link{font-size:.85rem;color:var(--green-700);font-weight:600;margin:.5rem 0 0;}
+  .live-card__link--muted{color:var(--ink-500);}
+</style>

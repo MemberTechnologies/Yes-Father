@@ -1,0 +1,124 @@
+<%- include('../partials/public-header', { title: title }) %>
+<%- include('../partials/public-nav') %>
+
+<main id="main">
+  <section class="page-hero">
+    <div class="container">
+      <span class="eyebrow">Contact</span>
+      <h1>Get in Touch with the Campaign</h1>
+      <p class="page-hero__lede">Reach out for enquiries, media requests, volunteer opportunities or to share feedback with the campaign organisation.</p>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container">
+      <div class="contact-layout">
+        <div class="contact-info">
+          <h2>Ways to reach us</h2>
+          <p class="contact-info__lede">Your message will be received securely by the campaign secretariat. Please allow time for a response.</p>
+          <ul class="contact-list">
+            <li>
+              <span class="contact-list__icon">✉️</span>
+              <div><strong>Contact Form</strong><br>Preferred channel for all enquiries</div>
+            </li>
+            <li>
+              <span class="contact-list__icon">🏛️</span>
+              <div><strong>Campaign Secretariat</strong><br>Contact details are published through the campaign administration</div>
+            </li>
+            <li>
+              <span class="contact-list__icon">🕒</span>
+              <div><strong>Response Window</strong><br>Messages are reviewed by the communications team</div>
+            </li>
+          </ul>
+          <div class="contact-notice">
+            <strong>Please note:</strong> Official campaign information is verified and published through the administration dashboard. Responses containing unverified third-party claims are not provided.
+          </div>
+        </div>
+
+        <div class="contact-form-wrap">
+          <h2>Send a message</h2>
+          <% if (flash.error && flash.error.length) { %>
+            <div class="flash flash--error"><% flash.error.forEach(m => { %><div><%= m %></div><% }); %></div>
+          <% } %>
+          <% if (flash.success && flash.success.length) { %>
+            <div class="flash flash--success"><% flash.success.forEach(m => { %><div><%= m %></div><% }); %></div>
+          <% } %>
+          <% if (flash.info && flash.info.length) { %>
+            <div class="flash flash--info"><% flash.info.forEach(m => { %><div><%= m %></div><% }); %></div>
+          <% } %>
+
+          <form action="/contact" method="POST" novalidate>
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <div class="form-row">
+              <div class="form-group">
+                <label for="fullName" class="form-label">Full name *</label>
+                <input type="text" id="fullName" name="fullName" class="form-input" required maxlength="160">
+              </div>
+              <div class="form-group">
+                <label for="email" class="form-label">Email address *</label>
+                <input type="email" id="email" name="email" class="form-input" required maxlength="190">
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="phone" class="form-label">Phone number</label>
+                <input type="tel" id="phone" name="phone" class="form-input" maxlength="30">
+              </div>
+              <div class="form-group">
+                <label for="category" class="form-label">Category</label>
+                <select id="category" name="category" class="form-select">
+                  <option value="general">General enquiry</option>
+                  <option value="media">Media / Press</option>
+                  <option value="volunteer">Volunteer</option>
+                  <option value="event">Event invitation</option>
+                  <option value="report">Report an issue</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="subject" class="form-label">Subject *</label>
+              <input type="text" id="subject" name="subject" class="form-input" required maxlength="220">
+            </div>
+            <div class="form-group">
+              <label for="message" class="form-label">Message *</label>
+              <textarea id="message" name="message" class="form-textarea" required maxlength="5000"></textarea>
+            </div>
+
+            <% if (turnstileSiteKey) { %>
+              <div class="form-group">
+                <div class="cf-turnstile" data-sitekey="<%= turnstileSiteKey %>" data-theme="light"></div>
+              </div>
+              <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+            <% } %>
+
+            <button type="submit" class="btn btn--primary">Send message</button>
+            <p class="form-help" style="margin-top:1rem;">By submitting this form, you consent to the campaign storing your message for the purpose of responding. Please see the campaign's data practices.</p>
+          </form>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<%- include('../partials/public-footer') %>
+<%- include('../partials/chat-launcher') %>
+<%- include('../partials/chat-interface') %>
+
+<style>
+  .page-hero{background:linear-gradient(135deg,var(--green-800),var(--green-600));color:#fff;padding:5rem 0 4rem;}
+  .page-hero h1{color:#fff;font-size:clamp(2rem,4vw,3rem);margin-bottom:.75rem;}
+  .page-hero__lede{color:rgba(255,255,255,.85);font-size:1.1rem;max-width:680px;margin:0;}
+  .contact-layout{display:grid;grid-template-columns:1fr 1.2fr;gap:3rem;}
+  @media(max-width:900px){.contact-layout{grid-template-columns:1fr;}}
+  .contact-info h2{font-size:1.5rem;margin-bottom:.75rem;}
+  .contact-info__lede{color:var(--ink-500);margin-bottom:1.75rem;}
+  .contact-list{list-style:none;padding:0;margin:0 0 1.75rem;}
+  .contact-list li{display:flex;gap:1rem;align-items:flex-start;padding:1rem 0;border-bottom:1px solid rgba(6,61,34,.08);}
+  .contact-list li:last-child{border-bottom:none;}
+  .contact-list__icon{width:42px;height:42px;flex-shrink:0;display:grid;place-items:center;background:var(--green-100);border-radius:var(--radius);font-size:1.15rem;}
+  .contact-list strong{display:block;color:var(--ink-900);margin-bottom:.15rem;}
+  .contact-list div{font-size:.9rem;color:var(--ink-500);}
+  .contact-notice{background:var(--gold-100);border-left:4px solid var(--gold-500);padding:1rem 1.15rem;border-radius:var(--radius);font-size:.88rem;color:#6b5200;}
+  .contact-form-wrap{background:#fff;padding:2rem;border-radius:var(--radius-lg);box-shadow:var(--shadow);border:1px solid rgba(6,61,34,.08);}
+  .contact-form-wrap h2{font-size:1.4rem;margin-bottom:1.5rem;}
+</style>

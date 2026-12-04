@@ -1,0 +1,43 @@
+<%- include('../partials/admin-header', { title: title, activeModule: activeModule }) %>
+
+<% if (flash.success && flash.success.length) { %>
+  <div class="flash flash--success"><% flash.success.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+<% if (flash.error && flash.error.length) { %>
+  <div class="flash flash--error"><% flash.error.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+
+<%
+  const grouped = {};
+  settings.forEach(s => { (grouped[s.group] = grouped[s.group] || []).push(s); });
+  const groupOrder = ['general', 'contact', 'social', 'security'];
+  const allGroups = Array.from(new Set([...groupOrder, ...Object.keys(grouped)]));
+%>
+
+<form action="/admin/site-config" method="POST">
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <% allGroups.forEach(group => { 
+       if (!grouped[group]) return; %>
+    <section class="card" style="margin-bottom:1.25rem;">
+      <div class="card__head"><h2 style="margin:0;text-transform:capitalize;"><%= group %> settings</h2></div>
+      <% grouped[group].forEach(s => { %>
+        <div class="form-group">
+          <label class="form-label" for="setting-<%= s.key %>"><%= s.key.replace(/_/g,' ') %></label>
+          <% if (s.value && s.value.length > 120) { %>
+            <textarea id="setting-<%= s.key %>" name="settings[<%= s.key %>]" class="form-textarea" rows="4"><%= s.value %></textarea>
+          <% } else { %>
+            <input type="text" id="setting-<%= s.key %>" name="settings[<%= s.key %>]" class="form-input" value="<%= s.value || '' %>">
+          <% } %>
+          <p class="form-help">Key: <code><%= s.key %></code> · Type: <%= s.type %></p>
+        </div>
+      <% }); %>
+    </section>
+  <% }); %>
+  <button type="submit" class="btn btn--primary">Save all settings</button>
+</form>
+
+<style>
+  code{background:var(--green-50);padding:.15rem .4rem;border-radius:4px;font-size:.78rem;border:1px solid rgba(6,61,34,.1);}
+</style>
+
+<%- include('../partials/admin-footer') %>
