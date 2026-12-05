@@ -331,14 +331,21 @@ Both produce the same plain-text result block, so the prompt builder and the *We
 > The `tvly` CLI is a separate tool for agents; the website does **not** need it — only
 > `TAVILY_API_KEY` in `.env` is required.
 
-- **Self-repair:** on boot, `repairAiModelConfig()` rewrites unsupported/empty model names in the
-  database to valid ones (and logs `[AI] Replacing unsupported Gemini model …`).
-- **Startup probe:** `probeAiProviders()` lists the models your `GEMINI_API_KEY` can see, reports
-  whether the configured primary model is among them, and logs any HTTP error from the key check.
-- **Test button:** *Admin → AI Assistant → **Test AI connection*** runs one real request against
-  Gemini and Groq and flashes the exact result/error.
-- Invalid values in `.env` (`GEMINI_PRIMARY_MODEL`, `GEMINI_FALLBACK_MODELS`, `GROQ_MODELS`) are
-  ignored in favour of the safe defaults.
+- **First-choice model:** `gemini-4-hydrogen` — verified against a live key (`generateContent` → HTTP 200,
+  reply `"OK"`), through both the REST endpoint and the `@google/generative-ai` SDK path the app uses.
+- **Model discovery:** `listGeminiModels()` / `listGroqModels()` ask each provider which models the key can
+  actually use (cached 10 min, logged as `[AI] Discovered Gemini models: …`). A retired model name can
+  therefore never take the assistant down: the configured chain runs first, then the discovered models
+  (`gemini-3.8-flash`, `gemini-3.7-flash`, … ranked newest-flash-first, capped at 6 Gemini / 4 Groq attempts).
+- **Self-repair:** on boot `repairAiModelConfig()` replaces an empty or retired `geminiPrimaryModel`
+  (`gemini-1.x`, `gemini-2.0-flash`) with `gemini-4-hydrogen`, and clears retired fallback/Groq lists —
+  logged as `[AI] Gemini primary model "gemini-2.0-flash" is retired — using "gemini-4-hydrogen" first.`
+- **Startup probe:** `probeAiProviders()` lists the models your `GEMINI_API_KEY` can see, reports whether the
+  configured primary model is among them, and logs the best chat model it found.
+- **Test button:** *Admin → AI Assistant → **Test AI connection*** tries the configured model and then the
+  discovered ones and flashes the exact result/error for Gemini and Groq.
+- A `503` from `/api/ai/chat` always means *every* provider failed; the `[AI] … failed:` lines in
+  `stderr.log` name the model and the provider's own reason (e.g. `404 … no longer available`).
 
 ## Live streaming
 

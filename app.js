@@ -58,22 +58,30 @@ const HOST = process.env.HOST || '0.0.0.0';
 const APP_URL = process.env.APP_URL || 'http://localhost:3000';
 /* Bumped with every release. Logged at startup and exposed by /healthz so a
    deployment can prove which build is actually running. */
-const APP_REVISION = process.env.APP_REVISION || '2026-12-04-r9';
+const APP_REVISION = process.env.APP_REVISION || '2026-12-05-r10';
 
 /* ---------------------------------------------------------------------------
-   AI model defaults. Older builds seeded "gemini-4-hydrogen", which is not a
-   real model identifier, so every Gemini call failed (→ "assistant temporarily
-   unavailable"). Invalid values are rejected here and replaced with a supported
-   model.
+   AI model defaults.
+
+   The campaign's first-choice model is "gemini-4-hydrogen", so it is attempted
+   first. Providers retire model names constantly (Google already retired
+   gemini-2.0-flash and gemini-1.5-flash), so a rejected name must never break the
+   assistant: the runtime discovers the models the API key can actually use and
+   falls back through them (see listGeminiModels / listGroqModels).
    ------------------------------------------------------------------------- */
-const BOGUS_MODEL_PATTERN = /hydrogen|gemini-4|ultra/i;
+const PREFERRED_GEMINI_MODEL = 'gemini-4-hydrogen';
+const DEFAULT_GEMINI_MODEL = PREFERRED_GEMINI_MODEL;
+const PREFERRED_GEMINI_FALLBACKS = 'gemini-3.8-flash,gemini-2.5-flash';
+const DEFAULT_GROQ_MODEL = '';
+
+/* Model names the providers have already retired — replaced at boot. */
+const RETIRED_MODEL_PATTERN = /gemini-1\.0|gemini-1\.5|gemini-2\.0-flash|llama-3\.1|llama-3\.3-70b-versatile/i;
+
+/* Kept for callers that just need a non-empty value. */
 function sanitizeModelName(value, fallback) {
   const candidate = (value || '').trim();
-  return (!candidate || BOGUS_MODEL_PATTERN.test(candidate)) ? fallback : candidate;
+  return candidate || fallback;
 }
-const DEFAULT_GEMINI_MODEL = sanitizeModelName(process.env.GEMINI_PRIMARY_MODEL, 'gemini-2.0-flash');
-const DEFAULT_GEMINI_FALLBACK_MODELS = sanitizeModelName(process.env.GEMINI_FALLBACK_MODELS, 'gemini-2.0-flash,gemini-1.5-flash');
-const DEFAULT_GROQ_MODEL = sanitizeModelName(process.env.GROQ_MODELS, 'llama-3.3-70b-versatile');
 const APP_NAME = process.env.APP_NAME || 'Yes Father — Governor Hyacinth Alia 2027–2031';
 const SESSION_SECRET = process.env.SESSION_SECRET;
 const SESSION_MAX_AGE_MS = parseInt(process.env.SESSION_MAX_AGE_MS, 10) || 86400000;
@@ -595,7 +603,7 @@ db.AiConfiguration = sequelize.define(
     welcomeMessage: { type: DataTypes.TEXT, allowNull: true },
     systemInstructions: { type: DataTypes.TEXT('long'), allowNull: true },
     primaryProvider: { type: DataTypes.ENUM('gemini', 'groq'), defaultValue: 'gemini' },
-    geminiPrimaryModel: { type: DataTypes.STRING(120), defaultValue: 'gemini-2.0-flash' },
+    geminiPrimaryModel: { type: DataTypes.STRING(120), defaultValue: 'gemini-4-hydrogen' },
     geminiFallbackModels: { type: DataTypes.STRING(500), allowNull: true },
     groqModels: { type: DataTypes.STRING(500), allowNull: true },
     webSearchEnabled: { type: DataTypes.BOOLEAN, defaultValue: false },
@@ -1029,7 +1037,7 @@ async function seedDefaultAiConfiguration() {
       'When relevant, cite sources and distinguish official campaign positions from external reports. ' +
       'Politely decline abusive, harassing or misinformation requests.',
     primaryProvider: 'gemini',
-    geminiPrimaryModel: process.env.GEMINI_PRIMARY_MODEL || 'gemini-2.0-flash',
+    geminiPrimaryModel: PREFERRED_GEMINI_MODEL,
     geminiFallbackModels: process.env.GEMINI_FALLBACK_MODELS || 'gemini-2.0-flash,gemini-1.5-flash',
     groqModels: process.env.GROQ_MODELS || 'llama-3.3-70b-versatile',
     webSearchEnabled: false,
@@ -1038,25 +1046,27 @@ async function seedDefaultAiConfiguration() {
   console.log('[SEED] Default AI configuration ready.');
 }
 
-/* Rewrites stored model identifiers that cannot work (e.g. "gemini-4-hydrogen")
-   so an existing database starts using a supported model without manual edits. */
+/* Keeps the stored configuration usable: an empty or retired model name is
+   replaced by the campaign's first-choice default, and retired fallback/Groq
+   lists are cleared so the runtime discovery can fill them. */
 async function repairAiModelConfig() {
   try {
     const config = await db.AiConfiguration.findOne();
     if (!config) return;
     let changed = false;
-    if (sanitizeModelName(config.geminiPrimaryModel, '') !== config.geminiPrimaryModel) {
-      console.warn(`[AI] Replacing unsupported Gemini model "${config.geminiPrimaryModel}" with "${DEFAULT_GEMINI_MODEL}".`);
-      config.geminiPrimaryModel = DEFAULT_GEMINI_MODEL;
+
+    const primary = (config.geminiPrimaryModel || '').trim();
+    if (!primary || RETIRED_MODEL_PATTERN.test(primary)) {
+      console.warn(`[AI] Gemini primary model "${primary || 'empty'}" is retired — using "${PREFERRED_GEMINI_MODEL}" first.`);
+      config.geminiPrimaryModel = PREFERRED_GEMINI_MODEL;
       changed = true;
     }
-    if (sanitizeModelName(config.geminiFallbackModels, '') !== config.geminiFallbackModels) {
-      console.warn('[AI] Replacing unsupported Gemini fallback models.');
-      config.geminiFallbackModels = DEFAULT_GEMINI_FALLBACK_MODELS;
+    if (!(config.geminiFallbackModels || '').trim() || RETIRED_MODEL_PATTERN.test(config.geminiFallbackModels)) {
+      config.geminiFallbackModels = PREFERRED_GEMINI_FALLBACKS;
       changed = true;
     }
-    if (!config.groqModels || BOGUS_MODEL_PATTERN.test(config.groqModels)) {
-      config.groqModels = DEFAULT_GROQ_MODEL;
+    if (RETIRED_MODEL_PATTERN.test(config.groqModels || '')) {
+      config.groqModels = '';
       changed = true;
     }
     if (changed) { await config.save(); console.log('[AI] AI configuration repaired.'); }
@@ -1067,6 +1077,79 @@ async function repairAiModelConfig() {
 
 /* Non-blocking startup check: confirms the Gemini key works and that the
    configured model is actually offered to it. */
+/* ---------------------------------------------------------------------------
+   Model discovery: providers retire model names without warning, so ask the API
+   which models the key may actually use and fall back through them. Cached 10 min.
+   ------------------------------------------------------------------------- */
+const MODEL_CACHE_TTL_MS = 10 * 60 * 1000;
+const geminiModelCache = { at: 0, models: [] };
+const groqModelCache = { at: 0, models: [] };
+
+/* Drops non-chat models (TTS, image, audio, embeddings) and ranks the rest so a
+   current fast chat model comes first. */
+function rankGeminiModels(names) {
+  const usable = names.filter((n) => !/tts|image|audio|embedding|imagen|veo|learnlm|vision-last/i.test(n));
+  const score = (n) => {
+    let s = 0;
+    if (/flash/i.test(n)) s += 6;
+    if (/gemini-3\./i.test(n)) s += 5;
+    if (/gemini-2\.5/i.test(n)) s += 3;
+    if (/lite/i.test(n)) s -= 1;
+    if (/preview|exp/i.test(n)) s -= 2;
+    if (/pro/i.test(n)) s -= 1;
+    return s;
+  };
+  return usable.sort((a, b) => score(b) - score(a) || a.localeCompare(b));
+}
+
+async function listGeminiModels(apiKey) {
+  if (geminiModelCache.models.length && Date.now() - geminiModelCache.at < MODEL_CACHE_TTL_MS) {
+    return geminiModelCache.models;
+  }
+  try {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}&pageSize=100`;
+    const resp = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    if (!resp.ok) return [];
+    const data = await resp.json();
+    const names = (data.models || [])
+      .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
+      .map((m) => String(m.name || '').replace(/^models\//, ''))
+      .filter(Boolean);
+    const ranked = rankGeminiModels(names);
+    geminiModelCache.at = Date.now();
+    geminiModelCache.models = ranked;
+    console.log('[AI] Discovered Gemini models:', ranked.slice(0, 6).join(', ') || '(none)');
+    return ranked;
+  } catch (err) {
+    console.warn('[AI] Could not list Gemini models:', err.message);
+    return [];
+  }
+}
+
+async function listGroqModels(apiKey) {
+  if (groqModelCache.models.length && Date.now() - groqModelCache.at < MODEL_CACHE_TTL_MS) {
+    return groqModelCache.models;
+  }
+  try {
+    const resp = await fetch('https://api.groq.com/openai/v1/models', {
+      headers: { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!resp.ok) return [];
+    const data = await resp.json();
+    const names = (data.data || [])
+      .map((m) => String(m.id || ''))
+      .filter((id) => id && !/whisper|tts|guard|embed|orpheus|playai|rerank/i.test(id));
+    groqModelCache.at = Date.now();
+    groqModelCache.models = names;
+    console.log('[AI] Discovered Groq models:', names.slice(0, 6).join(', ') || '(none)');
+    return names;
+  } catch (err) {
+    console.warn('[AI] Could not list Groq models:', err.message);
+    return [];
+  }
+}
+
 async function probeAiProviders() {
   const key = process.env.GEMINI_API_KEY;
   if (!key) {
@@ -1084,7 +1167,7 @@ async function probeAiProviders() {
         const primary = (config && config.geminiPrimaryModel) || DEFAULT_GEMINI_MODEL;
         console.log(`[AI] Gemini reachable — ${names.length} models visible; configured primary "${primary}" ${names.includes(primary) ? 'is available' : 'is NOT in the list'}.`);
         if (!names.includes(primary)) {
-          const suggestion = names.find((n) => /flash/i.test(n)) || names[0];
+          const suggestion = rankGeminiModels(names)[0];
           if (suggestion) console.warn(`[AI] Suggested Gemini model: ${suggestion}`);
         }
       }
@@ -2486,8 +2569,10 @@ app.post('/api/ai/chat', aiLimiter, async (req, res, next) => {
       if (provider === 'gemini') {
         const apiKey = process.env.GEMINI_API_KEY;
         if (!apiKey) continue;
-        const models = [config.geminiPrimaryModel || DEFAULT_GEMINI_MODEL, ...(config.geminiFallbackModels || '').split(',').map((s) => s.trim()).filter(Boolean)];
-        for (const modelId of [...new Set(models)]) {
+        const configured = [config.geminiPrimaryModel || DEFAULT_GEMINI_MODEL, ...(config.geminiFallbackModels || '').split(',').map((s) => s.trim()).filter(Boolean)].filter(Boolean);
+        const discovered = await listGeminiModels(apiKey);
+        const models = [...new Set([...configured, ...discovered])].slice(0, 6);
+        for (const modelId of models) {
           try { reply = await callGemini(apiKey, modelId, systemPrompt, safeHistory, augmentedUserMessage); if (reply.text) break; }
           catch (err) { lastError = err; console.warn(`[AI] Gemini ${modelId} failed:`, err.message); }
         }
@@ -2495,7 +2580,9 @@ app.post('/api/ai/chat', aiLimiter, async (req, res, next) => {
       if (!reply && provider === 'groq') {
         const apiKey = process.env.GROQ_API_KEY;
         if (!apiKey) continue;
-        const models = (config.groqModels || process.env.GROQ_MODELS || '').split(',').map((s) => s.trim()).filter(Boolean);
+        const configured = (config.groqModels || process.env.GROQ_MODELS || '').split(',').map((s) => s.trim()).filter(Boolean);
+        const discovered = await listGroqModels(apiKey);
+        const models = [...new Set([...configured, ...discovered])].slice(0, 4);
         for (const modelId of models) {
           try { reply = await callGroq(apiKey, modelId, systemPrompt, safeHistory, augmentedUserMessage); if (reply.text) break; }
           catch (err) { lastError = err; console.warn(`[AI] Groq ${modelId} failed:`, err.message); }
@@ -3342,11 +3429,17 @@ app.post('/admin/ai-config/test', requireAdmin, requirePermission('ai.edit'), as
       lines.push('Gemini: no GEMINI_API_KEY configured');
     } else {
       const primary = sanitizeModelName(config && config.geminiPrimaryModel, DEFAULT_GEMINI_MODEL);
-      try {
-        const out = await callGemini(geminiKey, primary, 'You are a health check.', [], 'Reply with the single word OK.');
-        lines.push(`Gemini ${primary}: OK ("${String(out.text).trim().slice(0, 40)}")`);
-      } catch (err) {
-        lines.push(`Gemini ${primary}: FAILED — ${err.message.slice(0, 180)}`);
+      const discovered = await listGeminiModels(geminiKey);
+      const candidates = [...new Set([primary, ...discovered])].slice(0, 3);
+      if (candidates.length === 0) lines.push('Gemini: no usable model found');
+      for (const modelId of candidates) {
+        try {
+          const out = await callGemini(geminiKey, modelId, 'You are a health check.', [], 'Reply with the single word OK.');
+          lines.push(`Gemini ${modelId}: OK ("${String(out.text).trim().slice(0, 20)}")`);
+          break;
+        } catch (err) {
+          lines.push(`Gemini ${modelId}: FAILED — ${err.message.slice(0, 120)}`);
+        }
       }
     }
 
@@ -3390,7 +3483,7 @@ app.post('/admin/ai-config', requireAdmin, requirePermission('ai.edit'), (req, r
     config.welcomeMessage = sanitizePlainText(req.body.welcomeMessage, 2000);
     config.systemInstructions = sanitizePlainText(req.body.systemInstructions, 10000);
     config.primaryProvider = req.body.primaryProvider === 'groq' ? 'groq' : 'gemini';
-    config.geminiPrimaryModel = sanitizePlainText(req.body.geminiPrimaryModel, 120) || 'gemini-2.0-flash';
+    config.geminiPrimaryModel = sanitizePlainText(req.body.geminiPrimaryModel, 120) || PREFERRED_GEMINI_MODEL;
     config.geminiFallbackModels = sanitizePlainText(req.body.geminiFallbackModels, 500);
     config.groqModels = sanitizePlainText(req.body.groqModels, 500);
     config.webSearchEnabled = String(req.body.webSearchEnabled) === 'true' || req.body.webSearchEnabled === true;

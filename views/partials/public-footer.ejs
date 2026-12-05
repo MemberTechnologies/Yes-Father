@@ -375,13 +375,11 @@
     .hero__meta{margin:.4rem 0 0;padding:.32rem 0 0;gap:.3rem;}
     .hero__meta-item strong{font-size:.78rem;}
     .hero__meta-item span{font-size:.54rem;}
-    .hero-slider__stage{aspect-ratio:16/10;max-height:34svh;}
     .hero-slide__caption{padding:.45rem .55rem;}
     .hero-slide__caption strong{font-size:.82rem;}
     .hero-slide__caption span{font-size:.7rem;}
   }
   @media(max-width:820px) and (max-height:640px){
-    .hero-slider__stage{max-height:28svh;}
     .hero__brand{font-size:clamp(1.4rem,7vw,1.9rem);}
     .hero__lede{font-size:.74rem;}
     .hero__meta-item span{font-size:.5rem;}
@@ -518,14 +516,12 @@
     .hero__actions{margin:0;padding:0;}
     .hero__meta{margin:0;padding:0;border-top:1px solid rgba(255,255,255,.18);}
     .hero__media{margin:0;padding:0;}
-    /* give the media the space freed up by removing the gaps */
-    .hero-slider__stage{aspect-ratio:16/10;max-height:40svh;}
-    /* keep the whole slide (image or video) visible instead of cropping it */
-    .hero-slide__media{object-fit:contain;object-position:center;background:#04231a;}
+    /* hero_media: reverted to the previous sizing */
+    .hero-slider__stage{aspect-ratio:16/9;max-height:29svh;}
     .hero-slide__caption{padding:.3rem .4rem;}
   }
   @media(max-width:820px) and (max-height:640px){
-    .hero-slider__stage{max-height:34svh;}
+    .hero-slider__stage{max-height:23svh;}
   }
 
 </style>
