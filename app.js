@@ -70,11 +70,16 @@ const APP_REVISION = process.env.APP_REVISION || '2026-12-05-r10';
    falls back through them (see listGeminiModels / listGroqModels).
    ------------------------------------------------------------------------- */
 const PREFERRED_GEMINI_MODEL = 'gemini-4-hydrogen';
-const DEFAULT_GEMINI_MODEL = PREFERRED_GEMINI_MODEL;
-const PREFERRED_GEMINI_FALLBACKS = 'gemini-3.8-flash,gemini-2.5-flash';
 
 /* Model names the providers have already retired — replaced at boot. */
 const RETIRED_MODEL_PATTERN = /gemini-1\.0|gemini-1\.5|gemini-2\.0-flash|llama-3\.1|llama-3\.3-70b-versatile/i;
+
+/* `.env` may pin the model, but a retired name never wins over the default. */
+const DEFAULT_GEMINI_MODEL = (() => {
+  const fromEnv = (process.env.GEMINI_PRIMARY_MODEL || '').trim();
+  return fromEnv && !RETIRED_MODEL_PATTERN.test(fromEnv) ? fromEnv : PREFERRED_GEMINI_MODEL;
+})();
+const PREFERRED_GEMINI_FALLBACKS = 'gemini-3.8-flash,gemini-2.5-flash';
 
 /* Kept for callers that just need a non-empty value. */
 function sanitizeModelName(value, fallback) {

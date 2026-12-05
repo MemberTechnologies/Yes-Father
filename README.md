@@ -333,6 +333,8 @@ Both produce the same plain-text result block, so the prompt builder and the *We
 
 - **First-choice model:** `gemini-4-hydrogen` — verified against a live key (`generateContent` → HTTP 200,
   reply `"OK"`), through both the REST endpoint and the `@google/generative-ai` SDK path the app uses.
+  The model is stored in the database and edited in **Admin → AI Assistant**; `GEMINI_PRIMARY_MODEL` in
+  `.env` is honoured as an override unless it names a retired model.
 - **Model discovery:** `listGeminiModels()` / `listGroqModels()` ask each provider which models the key can
   actually use (cached 10 min, logged as `[AI] Discovered Gemini models: …`). A retired model name can
   therefore never take the assistant down: the configured chain runs first, then the discovered models
