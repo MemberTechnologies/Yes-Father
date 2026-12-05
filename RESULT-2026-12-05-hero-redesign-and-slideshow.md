@@ -115,3 +115,18 @@ Notes:
 Verified: slide caption centred, all four colours present as solid bands (no `radial-gradient(120% 90% …)`
 left), no portrait fallback (empty state instead), mobile fit rules present, CTA actions centred,
 Website Config keeps the slideshow and no longer shows the portrait card, page-hero/auth artwork intact.
+
+## 8. Page-hero lede, favicon delivery and mobile hero spacing
+
+| Request | Implementation |
+|---|---|
+| `.page-hero__lede` centred on **all** pages | Root cause: each page template declares its own `.page-hero__lede{…;margin:0}` in a `<style>` block that is emitted **after** the shared footer stylesheet, so it won. The rule in **about, account, contact, live, manifesto, media and scorecard** was changed to `margin:0 auto;text-align:center;`, and a global `.page-hero__lede{text-align:center;margin-inline:auto}` remains as a fallback |
+| **Favicon** must be `public/favicon.png` and must display | `public/favicon.png` is committed (192×192). All three `<head>`s (public header, admin header, standalone admin login) now declare **only** the PNG (`icon`, `shortcut icon`, `apple-touch-icon`) — the competing `alternate icon` SVG link was removed. Browsers request `/favicon.ico` **directly**, which used to 404: a new route serves the PNG for both `/favicon.ico` and `/favicon.png` with `Content-Type: image/png` and a 7-day cache. If the PNG is ever missing from a deployment, it is regenerated from `favicon.svg` at boot |
+| Mobile hero: **remove every gap** between lede, title-sub, actions, meta and media | `@media(max-width:820px)`: `.hero__inner{gap:0}`, `.hero__title{margin:0}`, `.hero__title-sub{margin:0}`, `.hero__lede{margin:0;padding:0}`, `.hero__actions{margin:0;padding:0}`, `.hero__meta{margin:0;padding:0}` (only a 1 px divider border), `.hero__media{margin:0;padding:0}` |
+| **Increase** the media height | stage is now `aspect-ratio:16/10; max-height:40svh` (was `16/9` / `29svh`), and `34svh` on screens shorter than 640 px |
+| Media must always **fit** the container so everything is visible | `.hero-slide__media{object-fit:contain;object-position:center;background:#04231a}` on mobile — images *and* videos are shown in full (no cropping), with the dark stage background behind any letterbox |
+
+Verified: the centred rule is present in all seven page templates, the favicon link exists in the public
+header, admin header **and** admin login (and no `alternate icon` remains), the `/favicon.ico` route is
+registered and the file on disk is a valid PNG, the mobile zero-gap + `40svh` + `object-fit:contain`
+rules render, and the slideshow/caption centring still passes.

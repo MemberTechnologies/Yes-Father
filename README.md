@@ -235,6 +235,10 @@ through while all text stays readable. The curved “ribbons” on the hero are 
 **Favicon & header brand:** `public/favicon.png` (192×192) is the favicon *and* the header/sidebar/
 auth-card logo. `favicon.svg` remains as an alternate icon.
 
+> Favicon hardening: the PNG is declared as `icon`, `shortcut icon` and `apple-touch-icon` in every
+> `<head>`, a `/favicon.ico` route serves the same PNG (browsers request it directly, which used to
+> 404), and the file is regenerated from the SVG at boot if it is ever missing.
+
 **Hero portrait:** upload it in **Admin → Website Config → Hero portrait** (stored under
 `public/uploads/content/`, setting key `hero_portrait`). It is shown on the home hero immediately;
 without it the “portrait pending” artwork is used.

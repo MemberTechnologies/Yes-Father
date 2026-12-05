@@ -100,6 +100,16 @@ const HERO_UPLOAD_DIR = path.join(UPLOAD_ROOT, 'hero');
    every public page logged a 404 and rendered a broken image. Generate an SVG
    placeholder on boot instead: no binary asset is needed in git and the file is
    served by the app's static middleware. */
+/* The favicon PNG must exist for browsers to show it: regenerate it from the SVG
+   at boot if it was removed from the deployment. */
+const FAVICON_PNG = path.join(__dirname, 'public', 'favicon.png');
+const FAVICON_SVG = path.join(__dirname, 'public', 'favicon.svg');
+if (!fs.existsSync(FAVICON_PNG) && fs.existsSync(FAVICON_SVG)) {
+  sharp(FAVICON_SVG).resize(192, 192).png().toFile(FAVICON_PNG)
+    .then(() => console.log('[INIT] Regenerated public/favicon.png from the SVG.'))
+    .catch((err) => console.warn('[INIT] Could not regenerate favicon.png:', err.message));
+}
+
 const DEFAULT_ASSISTANT_ICON_SRC = '/uploads/assistant/default-avatar.svg';
 const DEFAULT_ASSISTANT_ICON_FILE = path.join(ASSISTANT_UPLOAD_DIR, 'default-avatar.svg');
 if (!fs.existsSync(DEFAULT_ASSISTANT_ICON_FILE)) {
@@ -1192,6 +1202,15 @@ app.use(compression({ threshold: 1024, level: 6 }));
 /* Long-lived caching for static assets. Images/fonts are immutable in practice
    and cut repeat-visit transfer to zero; HTML is never served from /public. */
 const STATIC_ASSET_RE = /\.(?:woff2?|ttf|otf|eot|jpe?g|png|webp|avif|gif|svg|ico)$/i;
+/* Browsers request /favicon.ico directly even when <link rel="icon"> is set, so
+   answer it with the PNG icon. */
+app.get(['/favicon.ico', '/favicon.png'], (req, res) => {
+  const iconPath = path.join(__dirname, 'public', 'favicon.png');
+  res.type('image/png');
+  res.setHeader('Cache-Control', 'public, max-age=604800');
+  return res.sendFile(iconPath, (err) => { if (err) res.status(404).end(); });
+});
+
 app.use(
   express.static(path.join(__dirname, 'public'), {
     maxAge: NODE_ENV === 'production' ? '30d' : 0,
