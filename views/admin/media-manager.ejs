@@ -50,7 +50,7 @@
     <div class="form-group">
       <label class="form-label">File</label>
       <input type="file" name="mediaFile" class="form-input" accept="image/*,video/*,audio/*,application/pdf">
-      <p class="form-help">Max <%= process.env.UPLOAD_MAX_SIZE_MB || 25 %> MB. Images are auto-thumbnailed.</p>
+      <p class="form-help">Max <%= process.env.UPLOAD_MAX_SIZE_MB || 100 %> MB. Images are auto-thumbnailed.</p>
     </div>
     <div class="form-row">
       <div class="form-group" style="display:flex;align-items:flex-end;">

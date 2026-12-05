@@ -133,14 +133,11 @@
   .admin-shell.is-collapsed .admin-sidebar__brand-link{justify-content:center;}
   .admin-shell.is-collapsed .admin-sidebar__user{justify-content:center;flex-direction:column;gap:.5rem;}
   .admin-shell.is-collapsed .admin-sidebar__badge{position:absolute;top:6px;right:10px;min-width:16px;height:16px;font-size:.6rem;padding:0 .3rem;}
-  @media(max-width:900px){
-    .admin-shell.is-collapsed .admin-sidebar__brand-text,
-    .admin-shell.is-collapsed .admin-sidebar__group-label,
-    .admin-shell.is-collapsed .admin-sidebar__label,
-    .admin-shell.is-collapsed .admin-sidebar__user-meta{display:flex !important;}
-    .admin-shell.is-collapsed .admin-sidebar__link{justify-content:flex-start;padding:.55rem .75rem;}
-    .admin-shell.is-collapsed .admin-sidebar__brand-link{justify-content:flex-start;}
-    .admin-shell.is-collapsed .admin-sidebar__user{flex-direction:row;justify-content:space-between;}
-    .admin-shell.is-collapsed .admin-sidebar__badge{position:static;}
-  }
+  /* The rail keeps working on mobile too: only the icons show until the aside is expanded. */
+  .admin-shell.is-collapsed .admin-sidebar__brand{padding:.85rem .4rem;}
+  .admin-shell.is-collapsed .admin-sidebar__nav{padding:.6rem .35rem;}
+  .admin-shell.is-collapsed .admin-sidebar__link{padding:.65rem .4rem;}
+  .admin-shell.is-collapsed .admin-sidebar__link.is-active{box-shadow:0 6px 16px rgba(0,0,0,.35);}
+  .admin-shell.is-collapsed .admin-sidebar__icon{font-size:1.05rem;opacity:1;}
+  .admin-shell.is-collapsed .admin-sidebar__user{padding:.7rem .4rem;}
 </style>

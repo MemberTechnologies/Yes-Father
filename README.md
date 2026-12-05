@@ -205,10 +205,11 @@ never leave you locked out. Change that password after signing in.
 
 - `public/uploads/backgrounds/side-background.jpg` — background of the auth card's side panel
   (login / register).
-- `public/uploads/backgrounds/hero-background.jpg` — background of the home hero and of every
-  page-hero band (About, Manifesto, Contact, …).
-- Upload those two JPGs there (the folder exists in the repo via `.gitkeep`); until they are present
-  the styled green gradient underneath is used, so nothing breaks.
+- `public/uploads/backgrounds/hero-background.jpg` — optional background of the **home** hero only.
+  Page heroes (About, Manifesto, Contact, Media, Scorecard, Live, Account) are now painted in CSS with
+  the four flag colours, so they need no image at all.
+- Upload the JPGs there (the folder exists in the repo via `.gitkeep`); until they are present the styled
+  gradient underneath is used, so nothing breaks.
 - Layout, typography and colour polish live in one stylesheet at the end of
   `views/partials/public-footer.ejs`, which is loaded last on every public page and therefore wins
   the cascade over page-specific rules.
@@ -243,12 +244,42 @@ immediately. Saving with `findOrCreate` also re-creates any key that was deleted
 - **Existing items** get an inline *Image* / *Cover* uploader in the admin list; the manifesto edit
   form also has a *Remove current image* checkbox.
 - Files land in **`public/uploads/content/`** (git-ignored), images only, size-limited by
-  `UPLOAD_MAX_SIZE_MB`, and the previous file is deleted when it is replaced.
+  `UPLOAD_MAX_SIZE_MB` (**100 MB by default**), and the previous file is deleted when it is replaced.
+- Every multipart form shows a **real upload progress bar**: the admin footer sends the form with
+  `XMLHttpRequest`, fills the bar from `xhr.upload` progress (`0→100 %`), switches to
+  *Upload complete ✓* when the body has been sent, then opens the returned page. Files larger than the
+  limit are rejected in the browser with the file name, its size and the limit.
+- The limit is declared once in `app.js` (`UPLOAD_MAX_SIZE_MB`, default **100**) and mirrored to the
+  browser through `<meta name="upload-max-bytes">`, so the client-side check can never drift from multer.
+  > Cloudflare's **free** plan caps request bodies at 100 MB, so with the default limit a very large video
+  > can be refused by the edge with a 413 before Node sees it. Raise `UPLOAD_MAX_SIZE_MB` only if your
+  > proxy/plan allows it, or keep videos under ~95 MB.
 - Public rendering: home news cards, home event cards, manifesto sector headers, and a cover strip of
   scorecard editions above the interactive book.
 - Multipart uploads validate CSRF after the file is parsed (`csrfAfterUpload`) and the endpoints are
   registered in `MULTIPART_UPLOAD_ROUTES`, so the earlier “403 invalid csrf token” class of bug cannot
   return.
+
+## Admin layout, collapsible asides and mobile ordering
+
+**Administration aside** (`views/partials/admin-sidebar.ejs` + `admin-header.ejs`)
+
+- Dark panel (`#04231a → #062b1d`) pinned to the **left on every screen size**, mobile included.
+- **Collapsible:** the topbar button (and `Esc` on phones) toggles the icon rail; the choice is remembered
+  in `localStorage` (`yf.sidebar.collapsed`). On phones the 58 px rail is the default so the content stays
+  usable.
+- Expanded on a phone it takes **at most 70 % of the viewport** (`min(70vw, 260px)`) — it never fills the
+  screen width. Desktop keeps the 260 px column / 74 px rail.
+- The old off-canvas drawer with its overlay was removed: the aside is always on screen, just narrower.
+
+**About page aside** (`.about-toc`)
+
+- Same treatment: dark panel on the left of the article grid with a *Sections ▾* toggle that collapses the
+  list (`localStorage` key `yf.aboutToc.collapsed`).
+- On mobile it is capped at `70vw`, so it never spans the whole screen.
+
+**Contact page:** below 900 px the layout becomes one column with the **form first**
+(`.contact-form-wrap{order:-1}`), followed by the contact details.
 
 ## Theme, hero artwork and brand assets
 
@@ -257,17 +288,22 @@ immediately. Saving with `findOrCreate` also re-creates any key that was deleted
 `--blue-500` / `--blue-400` / `--blue-100`; the legacy `--gold-*` names now resolve to the red values so
 older rules keep working.
 
-**Backgrounds** (upload these three JPGs to `public/uploads/backgrounds/`):
+**Backgrounds** (upload these JPGs to `public/uploads/backgrounds/`):
 
 | File | Used by |
 |---|---|
-| `desktop-hero-background.jpg` | `.hero` and `.page-hero` above 820 px |
-| `mobile-hero-background.jpg` | `.hero` and `.page-hero` below 820 px |
+| `desktop-hero-background.jpg` | the home `.hero` above 820 px (only while `.hero` has no flag background) |
+| `mobile-hero-background.jpg` | the home `.hero` below 820 px |
 | `side-background.jpg` | `.auth-card__side` (login / register) |
 
 Each layer is a `linear-gradient(...translucent green/blue/red...)` over the photo, so the artwork shows
-through while all text stays readable. The curved “ribbons” on the hero are pure CSS
-(`.hero::before` / `.hero::after`), so there is no extra image to load.
+through while all text stays readable.
+
+**Page heroes** no longer use a photo: `.page-hero` is painted with the same flag artwork as the home
+hero — `#218A0A` base, halftone dots, and two curved ribbons (`::before` / `::after`) carrying
+green → red → white → blue. Every colour stop is duplicated (e.g. `22% 44%`) so the four colours meet on a
+**hard edge** and never diffuse into each other. The copy sits in a blurred translucent panel
+(`.page-hero > .container`) with a red left border, so white text stays readable over the white band.
 
 **Favicon & header brand:** `public/favicon.png` (192×192) is the favicon *and* the header/sidebar/
 auth-card logo. `favicon.svg` remains as an alternate icon.
@@ -298,7 +334,7 @@ so it stays readable. Page heroes and the auth-card side reuse the same artwork.
 | Fallback | no slides → the single *Hero portrait* setting → branded “YF” placeholder |
 
 Mobile is laid out separately: the hero fills `100svh − navbar`, every block is size-clamped and the
-media stage is capped (`34svh`, `28svh` on short screens), so nothing in the hero is truncated.
+media stage is capped (`29svh`, `23svh` on short screens), so nothing in the hero is truncated.
 
 **Refinements:** all hero copy is **centred** (including the slide caption), the artwork uses the
 **four exact flag colours** — `#218A0A`, `#FFFFFF`, `#2F94F7`, `#ED1111` — as **solid bands with no

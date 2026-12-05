@@ -137,11 +137,15 @@
 <%- include('../partials/chat-interface') %>
 
 <style>
-  .page-hero{background:linear-gradient(135deg,var(--green-800),var(--green-600));color:#fff;padding:5rem 0 4rem;}
+  .page-hero{color:#fff;padding:5rem 0 4rem;}
   .page-hero h1{color:#fff;font-size:clamp(2rem,4vw,3rem);margin-bottom:.75rem;}
   .page-hero__lede{color:rgba(255,255,255,.85);font-size:1.1rem;max-width:680px;margin:0 auto;text-align:center;}
   .contact-layout{display:grid;grid-template-columns:1fr 1.2fr;gap:3rem;}
-  @media(max-width:900px){.contact-layout{grid-template-columns:1fr;}}
+  /* mobile: the form comes first, the contact details follow */
+  @media(max-width:900px){
+    .contact-layout{grid-template-columns:1fr;gap:2rem;}
+    .contact-form-wrap{order:-1;}
+  }
   .contact-info h2{font-size:1.5rem;margin-bottom:.75rem;}
   .contact-info__lede{color:var(--ink-500);margin-bottom:1.75rem;}
   .contact-list{list-style:none;padding:0;margin:0 0 1.75rem;}

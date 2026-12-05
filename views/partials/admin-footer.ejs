@@ -5,68 +5,64 @@
     </footer>
   </div>
 </div>
-<div class="sidebar-overlay" id="sidebarOverlay" hidden></div>
 
 <style>
   .admin-footer{padding:.85rem 1.5rem;border-top:1px solid rgba(6,61,34,.08);background:#fff;display:flex;justify-content:space-between;flex-wrap:wrap;gap:.5rem;font-size:.78rem;color:var(--ink-500);}
   .admin-footer p{margin:0;}
-  .sidebar-overlay{position:fixed;inset:0;background:rgba(6,61,34,.4);z-index:150;display:none;}
-  .sidebar-overlay.is-open{display:block;}
+
+  /* Upload progress — shown for every multipart form (media, images, avatars…). */
+  .yf-upload{position:fixed;left:50%;bottom:1.25rem;transform:translate(-50%,150%);z-index:2000;width:min(92vw,420px);
+    opacity:0;pointer-events:none;transition:transform .3s ease,opacity .3s ease;}
+  .yf-upload.is-open{transform:translate(-50%,0);opacity:1;}
+  .yf-upload__card{background:#fff;border:1px solid rgba(6,61,34,.12);border-radius:var(--radius-lg);box-shadow:var(--shadow-lg);padding:.9rem 1rem;}
+  .yf-upload__title{margin:0;font-family:var(--font-display);font-weight:700;font-size:.95rem;color:var(--ink-900);}
+  .yf-upload__file{margin:.15rem 0 .55rem;font-size:.78rem;color:var(--ink-500);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .yf-upload__track{height:10px;border-radius:999px;background:var(--ink-100);overflow:hidden;}
+  .yf-upload__bar{height:100%;width:0;border-radius:999px;background:linear-gradient(90deg,var(--green-600),var(--green-500));transition:width .18s ease;}
+  .yf-upload__meta{margin:.4rem 0 0;font-size:.76rem;color:var(--ink-500);display:flex;justify-content:flex-end;}
+  .yf-upload__pct{font-weight:700;color:var(--green-700);font-variant-numeric:tabular-nums;}
+  .yf-upload.is-done .yf-upload__bar{background:linear-gradient(90deg,var(--green-700),var(--green-500));}
+  .yf-upload.is-done .yf-upload__pct{color:var(--green-800);}
+  .yf-upload.is-error .yf-upload__bar{background:linear-gradient(90deg,var(--danger),#e57373);}
+  .yf-upload.is-error .yf-upload__pct{color:var(--danger);}
 </style>
 
 <script>
 (function(){
   const shell = document.getElementById('adminShell');
-  const sidebar = document.getElementById('adminSidebar');
   const toggle = document.getElementById('sidebarToggle');
-  const overlay = document.getElementById('sidebarOverlay');
+  const mobileQuery = window.matchMedia('(max-width: 900px)');
+  const COLLAPSE_KEY = 'yf.sidebar.collapsed';
 
-  function isMobile() { return window.matchMedia('(max-width: 900px)').matches; }
-
-  // Persist collapse state on desktop
-  const stored = localStorage.getItem('yf.sidebar.collapsed');
-  if (stored === '1' && !isMobile()) {
-    shell.classList.add('is-collapsed');
-    toggle.setAttribute('aria-expanded', 'false');
-  }
-  if (stored === '1' && isMobile()) {
-    // do not restore collapsed on mobile
-    localStorage.removeItem('yf.sidebar.collapsed');
-  }
-
-  toggle.addEventListener('click', () => {
-    if (isMobile()) {
-      const open = sidebar.classList.toggle('is-open');
-      overlay.classList.toggle('is-open', open);
-      overlay.hidden = !open;
-      toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-    } else {
-      const collapsed = shell.classList.toggle('is-collapsed');
-      localStorage.setItem('yf.sidebar.collapsed', collapsed ? '1' : '0');
+  /* The aside never disappears: it collapses to a rail and expands again from
+     the topbar toggle (on phones the rail is the default so content stays usable). */
+  function applyCollapsed(collapsed) {
+    if (!shell) return;
+    shell.classList.toggle('is-collapsed', collapsed);
+    if (toggle) {
       toggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+      toggle.setAttribute('aria-label', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
+      toggle.title = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
     }
-  });
+  }
 
-  overlay.addEventListener('click', () => {
-    sidebar.classList.remove('is-open');
-    overlay.classList.remove('is-open');
-    overlay.hidden = true;
-    toggle.setAttribute('aria-expanded', 'false');
-  });
+  const storedCollapsed = localStorage.getItem(COLLAPSE_KEY);
+  applyCollapsed(storedCollapsed === null ? mobileQuery.matches : storedCollapsed === '1');
 
-  // Close sidebar on mobile when clicking a link
-  if (sidebar) {
-    sidebar.querySelectorAll('a').forEach(a => {
-      a.addEventListener('click', () => {
-        if (isMobile()) {
-          sidebar.classList.remove('is-open');
-          overlay.classList.remove('is-open');
-          overlay.hidden = true;
-          toggle.setAttribute('aria-expanded', 'false');
-        }
-      });
+  if (toggle) {
+    toggle.addEventListener('click', () => {
+      const collapsed = !shell.classList.contains('is-collapsed');
+      applyCollapsed(collapsed);
+      localStorage.setItem(COLLAPSE_KEY, collapsed ? '1' : '0');
     });
   }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && mobileQuery.matches && shell && !shell.classList.contains('is-collapsed')) {
+      applyCollapsed(true);
+      localStorage.setItem(COLLAPSE_KEY, '1');
+    }
+  });
 
   // Badge fetching
   function getCsrf() {
@@ -179,6 +175,122 @@
   // Init on load
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', window.YFEditor.initAll);
   else window.YFEditor.initAll();
+})();
+
+/* ── Upload progress ────────────────────────────────────────────────────────
+   Every multipart form (media, hero slides, images, avatars, scorecard pages…)
+   is sent with XMLHttpRequest so the browser can report real bytes uploaded:
+   a progress bar fills 0→100%, turns into "Upload complete ✓" when the body is
+   sent, and only then is the returned page opened. */
+(function(){
+  const meta = document.querySelector('meta[name="upload-max-bytes"]');
+  const MAX_BYTES = Number(meta && meta.content) || 104857600;
+  const MAX_MB = Math.round(MAX_BYTES / 1048576);
+  let ui = null;
+
+  function ensureUi() {
+    if (ui) return ui;
+    const wrap = document.createElement('div');
+    wrap.className = 'yf-upload';
+    wrap.setAttribute('role', 'status');
+    wrap.setAttribute('aria-live', 'polite');
+    wrap.innerHTML =
+      '<div class="yf-upload__card">' +
+        '<p class="yf-upload__title">Uploading…</p>' +
+        '<p class="yf-upload__file"></p>' +
+        '<div class="yf-upload__track"><div class="yf-upload__bar"></div></div>' +
+        '<p class="yf-upload__meta"><span class="yf-upload__pct">0%</span></p>' +
+      '</div>';
+    document.body.appendChild(wrap);
+    ui = {
+      wrap,
+      title: wrap.querySelector('.yf-upload__title'),
+      file: wrap.querySelector('.yf-upload__file'),
+      bar: wrap.querySelector('.yf-upload__bar'),
+      pct: wrap.querySelector('.yf-upload__pct'),
+    };
+    return ui;
+  }
+
+  function show(state, pct, title) {
+    const el = ensureUi();
+    el.wrap.classList.add('is-open');
+    el.wrap.classList.toggle('is-done', state === 'done');
+    el.wrap.classList.toggle('is-error', state === 'error');
+    const value = Math.max(0, Math.min(100, pct));
+    el.bar.style.width = value + '%';
+    el.pct.textContent = Math.round(value) + '%';
+    if (title) el.title.textContent = title;
+    return el;
+  }
+
+  function hideLater(delay) {
+    setTimeout(() => { if (ui) ui.wrap.classList.remove('is-open'); }, delay);
+  }
+
+  /* Bubble phase (no `true`): form-level listeners such as the rich-text editor
+     sync run first, so FormData always contains the latest editor HTML. */
+  document.addEventListener('submit', function (event) {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement)) return;
+    if (event.defaultPrevented) return;
+    if (!form.matches('form[enctype*="multipart/form-data"]')) return;
+
+    const files = Array.from(form.querySelectorAll('input[type="file"]'))
+      .flatMap((input) => Array.from(input.files || []));
+    if (files.length === 0) return;
+
+    const oversized = files.find((f) => f.size > MAX_BYTES);
+    if (oversized) {
+      event.preventDefault();
+      const el = show('error', 0, 'File too large');
+      el.file.textContent = oversized.name + ' is ' + (oversized.size / 1048576).toFixed(1) +
+        ' MB — the limit is ' + MAX_MB + ' MB.';
+      hideLater(7000);
+      return;
+    }
+
+    event.preventDefault();
+    const submitBtn = form.querySelector('[type="submit"]');
+    if (submitBtn) submitBtn.disabled = true;
+
+    const totalBytes = files.reduce((n, f) => n + f.size, 0);
+    const label = files.length === 1 ? files[0].name : files.length + ' files';
+    const el = show('uploading', 0, 'Uploading…');
+    el.file.textContent = label + ' · ' + (totalBytes / 1048576).toFixed(totalBytes > 10485760 ? 0 : 1) + ' MB';
+
+    const body = new FormData(form);
+    // preserve which submit button was pressed (e.g. "save" vs "delete")
+    if (event.submitter && event.submitter.name) body.append(event.submitter.name, event.submitter.value);
+
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', form.action || window.location.href, true);
+    xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+
+    xhr.upload.addEventListener('progress', (e) => {
+      if (!e.lengthComputable) return;
+      show('uploading', (e.loaded / e.total) * 100, 'Uploading…');
+    });
+    xhr.upload.addEventListener('load', () => show('uploading', 100, 'Upload complete — saving…'));
+
+    xhr.addEventListener('load', () => {
+      if (xhr.status >= 200 && xhr.status < 400) {
+        show('done', 100, 'Upload complete ✓');
+        setTimeout(() => { window.location.href = xhr.responseURL || window.location.href; }, 800);
+      } else {
+        show('error', 100, 'Upload failed (' + xhr.status + ')');
+        if (submitBtn) submitBtn.disabled = false;
+        hideLater(7000);
+      }
+    });
+    xhr.addEventListener('error', () => {
+      show('error', 100, 'Upload failed — check your connection');
+      if (submitBtn) submitBtn.disabled = false;
+      hideLater(7000);
+    });
+
+    xhr.send(body);
+  });
 })();
 </script>
 </body>

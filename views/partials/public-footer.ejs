@@ -22,8 +22,8 @@
   .form-help{margin-top:.25rem;}
   .form-row{gap:.8rem;}
 
-  /* page titles sit flush under the header, with the hero image behind them */
-  .page-hero{padding:.85rem 0 1rem;background-image:linear-gradient(135deg,rgba(6,61,34,.9),rgba(10,107,61,.8)),url('/uploads/backgrounds/hero-background.jpg');background-size:cover;background-position:center;background-repeat:no-repeat;}
+  /* page titles sit flush under the header, over the shared flag artwork */
+  .page-hero{padding:2.1rem 0 2rem;}
   .page-hero .eyebrow{margin-bottom:.4rem;}
   .page-hero h1{font-size:clamp(1.45rem,3.4vw,2.05rem);margin:0 0 .3rem;text-align:center;}
   .page-hero__lede{font-size:.98rem;margin:0 auto;max-width:780px;text-align:center;}
@@ -192,17 +192,7 @@
   .hero__portrait-badge{margin:.35rem 0 0;font-size:.72rem;}
   @media(max-width:820px){.hero__portrait-placeholder img{max-height:260px;}}
 
-  /* --- page hero: same artwork, flush under the header ------------------- */
-  .page-hero{
-    margin:0;padding:.5rem 0 .7rem;
-    background-image:
-      linear-gradient(118deg,rgba(6,61,34,.92) 0%,rgba(6,61,34,.8) 58%,rgba(3,169,252,.24) 100%),
-      url('/uploads/backgrounds/desktop-hero-background.jpg');
-    background-size:cover,cover;background-position:center,center;background-repeat:no-repeat;
-  }
-  @media(max-width:820px){
-    .page-hero{background-image:linear-gradient(158deg,rgba(6,61,34,.94),rgba(6,61,34,.82)),url('/uploads/backgrounds/mobile-hero-background.jpg');}
-  }
+  /* --- page hero: flush under the header, flag artwork comes from the v4 block --- */
   .page-hero .eyebrow{margin:0 0 .25rem;}
   .page-hero h1{margin:0 0 .15rem;}
   .page-hero__lede{margin:0 auto;}
@@ -385,25 +375,42 @@
     .hero__meta-item span{font-size:.5rem;}
   }
 
-  /* --- page heroes use the same artwork (CSS-only, no markup needed) --- */
+  /* --- page heroes: the home hero's flag artwork, in SHARP bands ---
+     Same geometry as .hero-art__ribbon--top/--bottom, but every colour stop is
+     duplicated (e.g. "22% 44%") so the four flag colours meet on a hard edge
+     instead of blending into one another. */
   .page-hero{
     position:relative;overflow:hidden;isolation:isolate;
-    background:linear-gradient(135deg,#06342a,#0a6b3d 58%,#0b5f8a 100%);
+    background-color:#218A0A;
+    background-image:radial-gradient(rgba(255,255,255,.18) 1.6px,transparent 1.7px);
+    background-size:26px 26px;
+    color:#fff;
   }
   .page-hero::before{
-    content:'';position:absolute;left:-15%;right:-15%;top:-72%;height:150%;border-radius:50%;transform:rotate(-4deg);opacity:.6;
-    background:linear-gradient(90deg,#0a6b3d,#16a34a 28%,#ba0606 60%,#03a9fc 100%);
+    content:'';position:absolute;left:-15%;right:-15%;top:-30%;height:54%;border-radius:50%;
+    transform:rotate(-5deg);z-index:0;
+    background:linear-gradient(180deg,#218A0A 0 22%,#ED1111 22% 44%,#FFFFFF 44% 58%,#2F94F7 58% 100%);
   }
   .page-hero::after{
-    content:'';position:absolute;left:-10%;right:-10%;bottom:-62%;height:124%;border-radius:50%;transform:rotate(3deg);opacity:.5;
-    background:linear-gradient(90deg,#03a9fc,#0a6b3d 50%,#ba0606);
+    content:'';position:absolute;left:-15%;right:-15%;bottom:-34%;height:52%;border-radius:50%;
+    transform:rotate(4deg);z-index:0;
+    background:linear-gradient(0deg,#2F94F7 0 30%,#FFFFFF 30% 48%,#ED1111 48% 74%,#218A0A 74% 100%);
   }
-  .page-hero > .container{position:relative;z-index:2;}
-  .page-hero h1{text-shadow:0 6px 18px rgba(0,0,0,.5);}
-  .page-hero__lede{
-    background:rgba(4,32,24,.5);border:1px solid rgba(255,255,255,.18);border-radius:12px;
-    padding:.45rem .8rem;-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);color:#fff;
+  .page-hero > .container{
+    position:relative;z-index:2;max-width:860px;
+    padding:.85rem 1rem;border-radius:14px;
+    border:1px solid rgba(255,255,255,.2);border-left:4px solid #ED1111;
+    background:linear-gradient(180deg,rgba(4,32,24,.58),rgba(4,32,24,.4));
+    -webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px);
+    box-shadow:0 16px 34px rgba(0,0,0,.28);
   }
+  .page-hero h1{text-shadow:0 4px 14px rgba(0,0,0,.55);}
+  @media(max-width:820px){
+    .page-hero{padding:1.6rem 0 1.5rem;}
+    .page-hero > .container{padding:.7rem .8rem;border-radius:12px;}
+  }
+  /* the container is already the glass panel — no second box around the lede */
+  .page-hero__lede{padding:0;color:rgba(255,255,255,.95);}
 
   /* --- auth card side: same artwork --- */
   .auth-card__side{

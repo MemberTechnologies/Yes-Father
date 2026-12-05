@@ -14,9 +14,12 @@
     <div class="container">
       <% if (sections && sections.length > 0) { %>
         <div class="about-layout">
-          <aside class="about-toc" aria-label="On this page">
-            <h2>Sections</h2>
-            <ul>
+          <aside class="about-toc" id="aboutToc" aria-label="On this page">
+            <button type="button" class="about-toc__toggle" id="aboutTocToggle" aria-controls="aboutTocList" aria-expanded="true">
+              <span>Sections</span>
+              <span class="about-toc__chevron" aria-hidden="true">▾</span>
+            </button>
+            <ul id="aboutTocList">
               <% sections.forEach(s => { %>
                 <li><a href="#section-<%= s.sectionKey %>"><%= s.title || s.sectionKey %></a></li>
               <% }); %>
@@ -46,17 +49,38 @@
 <%- include('../partials/chat-interface') %>
 
 <style>
-  .page-hero{background:linear-gradient(135deg,var(--green-800),var(--green-600));color:#fff;padding:5rem 0 4rem;}
+  .page-hero{color:#fff;padding:5rem 0 4rem;}
   .page-hero h1{color:#fff;font-size:clamp(2rem,4vw,3rem);margin-bottom:.75rem;}
   .page-hero__lede{color:rgba(255,255,255,.85);font-size:1.1rem;max-width:640px;margin:0 auto;text-align:center;}
   .about-layout{display:grid;grid-template-columns:260px 1fr;gap:3rem;align-items:start;}
-  @media(max-width:900px){.about-layout{grid-template-columns:1fr;gap:2rem;}}
-  .about-toc{position:sticky;top:100px;padding:1.25rem;background:var(--green-50);border-radius:var(--radius-lg);border:1px solid rgba(6,61,34,.08);}
-  .about-toc h2{font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;color:var(--ink-500);margin-bottom:.75rem;}
-  .about-toc ul{list-style:none;padding:0;margin:0;}
-  .about-toc li{margin-bottom:.35rem;}
-  .about-toc a{display:block;font-size:.9rem;color:var(--ink-700);padding:.4rem .6rem;border-radius:var(--radius-sm);}
-  .about-toc a:hover{background:var(--green-100);color:var(--green-800);}
+  /* The aside is dark, sits at the left and collapses to its heading. */
+  .about-toc{
+    position:sticky;top:100px;max-width:100%;
+    padding:1rem 1.1rem;border-radius:var(--radius-lg);
+    background:linear-gradient(180deg,#04231a,#063d22 58%,#04201a);
+    border:1px solid rgba(255,255,255,.12);
+    box-shadow:0 16px 34px rgba(4,35,26,.28);
+    color:#fff;
+  }
+  .about-toc__toggle{
+    display:flex;width:100%;align-items:center;justify-content:space-between;gap:.6rem;
+    background:none;border:0;padding:.1rem 0;margin:0;cursor:pointer;
+    color:#fff;font-family:var(--font-display);font-weight:800;font-size:.78rem;
+    text-transform:uppercase;letter-spacing:.09em;
+  }
+  .about-toc__toggle:focus-visible{outline:2px solid var(--blue-400);outline-offset:3px;border-radius:6px;}
+  .about-toc__chevron{font-size:.9rem;transition:transform .2s ease;}
+  .about-toc.is-collapsed .about-toc__chevron{transform:rotate(-90deg);}
+  .about-toc.is-collapsed ul{display:none;}
+  .about-toc ul{list-style:none;padding:0;margin:.7rem 0 0;}
+  .about-toc li{margin-bottom:.3rem;}
+  .about-toc a{display:block;font-size:.88rem;color:rgba(255,255,255,.82);padding:.4rem .6rem;border-radius:var(--radius-sm);}
+  .about-toc a:hover,.about-toc a:focus-visible{background:rgba(255,255,255,.12);color:#fff;}
+  @media(max-width:900px){
+    .about-layout{grid-template-columns:1fr;gap:1.75rem;}
+    /* never the full screen width: 70% while expanded, a slim bar when collapsed */
+    .about-toc{position:static;width:100%;max-width:70vw;}
+  }
   .about-block{padding:2rem 0;border-bottom:1px solid rgba(6,61,34,.08);}
   .about-block:last-child{border-bottom:none;}
   .about-block h2{font-size:clamp(1.35rem,2.5vw,1.75rem);margin-bottom:1rem;}
@@ -70,3 +94,32 @@
   .about-block__body th,.about-block__body td{border:1px solid rgba(6,61,34,.12);padding:.6rem .8rem;text-align:left;}
   .about-block__body th{background:var(--green-50);}
 </style>
+
+<script>
+(function(){
+  const toc = document.getElementById('aboutToc');
+  const btn = document.getElementById('aboutTocToggle');
+  if (!toc || !btn) return;
+  const KEY = 'yf.aboutToc.collapsed';
+  const mobile = window.matchMedia('(max-width: 900px)');
+
+  function apply(collapsed) {
+    toc.classList.toggle('is-collapsed', collapsed);
+    btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+  }
+
+  const stored = localStorage.getItem(KEY);
+  apply(stored === null ? mobile.matches : stored === '1');
+
+  btn.addEventListener('click', () => {
+    const collapsed = !toc.classList.contains('is-collapsed');
+    apply(collapsed);
+    localStorage.setItem(KEY, collapsed ? '1' : '0');
+  });
+
+  // On mobile, following a section link collapses the list again.
+  toc.querySelectorAll('a').forEach((a) => a.addEventListener('click', () => {
+    if (mobile.matches) { apply(true); localStorage.setItem(KEY, '1'); }
+  }));
+})();
+</script>

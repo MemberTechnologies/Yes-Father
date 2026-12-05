@@ -58,7 +58,7 @@ const HOST = process.env.HOST || '0.0.0.0';
 const APP_URL = process.env.APP_URL || 'http://localhost:3000';
 /* Bumped with every release. Logged at startup and exposed by /healthz so a
    deployment can prove which build is actually running. */
-const APP_REVISION = process.env.APP_REVISION || '2026-12-05-r10';
+const APP_REVISION = process.env.APP_REVISION || '2026-12-05-r11';
 
 /* ---------------------------------------------------------------------------
    AI model defaults.
@@ -207,7 +207,9 @@ process.on('exit', (code) => {
   console.warn(`[SHUTDOWN] Process exiting with code ${code}.`);
 });
 
-const UPLOAD_MAX_SIZE_BYTES = (parseInt(process.env.UPLOAD_MAX_SIZE_MB, 10) || 25) * 1024 * 1024;
+/* Campaign uploads: 100 MB per file by default (override with UPLOAD_MAX_SIZE_MB). */
+const UPLOAD_MAX_SIZE_MB = parseInt(process.env.UPLOAD_MAX_SIZE_MB, 10) || 100;
+const UPLOAD_MAX_SIZE_BYTES = UPLOAD_MAX_SIZE_MB * 1024 * 1024;
 const ALLOWED_MIMES = new Set(
   [
     process.env.UPLOAD_ALLOWED_IMAGE_TYPES,
