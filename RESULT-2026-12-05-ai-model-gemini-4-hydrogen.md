@@ -32,7 +32,8 @@ correctly answered `503`. Nothing was wrong with the key, the prompt, or Tavily.
 **`gemini-4-hydrogen` is now the first choice everywhere**
 
 - `PREFERRED_GEMINI_MODEL = 'gemini-4-hydrogen'` → `DEFAULT_GEMINI_MODEL`, model attribute default,
-  seeder default and the `/admin/ai-config` save fallback all use it.
+  seeder default and the `/admin/ai-config` save fallback all use it. `GEMINI_PRIMARY_MODEL` in `.env` is
+  still honoured as an override, except when it names a retired model (then the default wins).
 - `repairAiModelConfig()` treats `gemini-1.x` / `gemini-2.0-flash` as retired and rewrites the stored
   primary to `gemini-4-hydrogen` at boot, so the existing production row is fixed on the next restart.
 
@@ -44,7 +45,8 @@ correctly answered `503`. Nothing was wrong with the key, the prompt, or Tavily.
 - The chat route builds its chain as *configured models first, then discovered models*
   (≤ 6 Gemini attempts, ≤ 4 Groq attempts), so the first choice is always tried and a 404 now costs one
   fast round-trip instead of a 503.
-- The admin **Test AI connection** button uses the same chain and reports per-model results.
+- The admin **Test AI connection** button uses the same chain for both providers and reports per-model
+  results (`Groq … : OK|FAILED`), so it never tests an empty model name.
 - The startup probe's suggestion is now the top-ranked chat model instead of the first name containing
   "flash" (it previously suggested `gemini-2.5-flash-preview-tts`, a text-to-speech model).
 - Groq's discovery filter also drops `orpheus` / `playai` voice models.
