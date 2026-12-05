@@ -14,6 +14,69 @@
   const allGroups = Array.from(new Set([...groupOrder, ...Object.keys(grouped)]));
 %>
 
+<%
+  const slides = (typeof heroSlides !== 'undefined' && heroSlides) ? heroSlides : [];
+%>
+<section class="card" style="margin-bottom:1rem;">
+  <div class="card__head"><h2 style="margin:0;">Hero slideshow (<%= slides.length %>)</h2></div>
+  <p class="form-help" style="margin:0 0 .6rem;">
+    Images or short videos. With more than one slide they rotate automatically every 3 seconds; videos
+    play muted and loop. Caption and description are shown on the slide.
+  </p>
+
+  <form action="/admin/site-config/hero" method="POST" enctype="multipart/form-data" style="display:grid;gap:.5rem;margin-bottom:.9rem;">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="file" name="heroMedia" accept="image/*,video/*" class="form-input" required>
+    <div class="form-row">
+      <div class="form-group" style="margin:0;">
+        <label class="form-label">Caption</label>
+        <input type="text" name="caption" class="form-input" maxlength="160" placeholder="e.g. Governor Hyacinth Iormem Alia">
+      </div>
+      <div class="form-group" style="margin:0;">
+        <label class="form-label">Sort order</label>
+        <input type="number" name="sortOrder" class="form-input" value="0" min="0" max="999">
+      </div>
+    </div>
+    <div class="form-group" style="margin:0;">
+      <label class="form-label">Description</label>
+      <input type="text" name="description" class="form-input" maxlength="500" placeholder="Short line shown under the caption">
+    </div>
+    <button type="submit" class="btn btn--primary btn--sm">Add slide</button>
+  </form>
+
+  <% if (slides.length) { %>
+    <div style="display:grid;gap:.5rem;">
+      <% slides.forEach(s => { %>
+        <div style="display:flex;gap:.6rem;align-items:flex-start;padding:.5rem;border:1px solid rgba(6,61,34,.1);border-radius:10px;">
+          <div style="width:86px;flex:0 0 86px;">
+            <% if (s.mediaType === 'video') { %>
+              <video src="<%= s.mediaPath %>" muted loop playsinline preload="metadata" style="width:100%;height:64px;object-fit:cover;border-radius:6px;background:#000;"></video>
+            <% } else { %>
+              <img src="<%= s.mediaPath %>" alt="" style="width:100%;height:64px;object-fit:cover;border-radius:6px;">
+            <% } %>
+          </div>
+          <form action="/admin/site-config/hero/<%= s.id %>" method="POST" style="flex:1;min-width:0;display:grid;gap:.35rem;">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <input type="text" name="caption" class="form-input" maxlength="160" value="<%= s.caption || '' %>" placeholder="Caption">
+            <input type="text" name="description" class="form-input" maxlength="500" value="<%= s.description || '' %>" placeholder="Description">
+            <div style="display:flex;gap:.35rem;align-items:center;flex-wrap:wrap;">
+              <input type="number" name="sortOrder" class="form-input" value="<%= s.sortOrder %>" min="0" max="999" style="max-width:90px;">
+              <label class="form-check"><input type="checkbox" name="isActive" value="true" <%= s.isActive ? 'checked' : '' %>> Active</label>
+              <button type="submit" class="btn btn--xs btn--outline">Save</button>
+            </div>
+          </form>
+          <form action="/admin/site-config/hero/<%= s.id %>/delete" method="POST">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <button type="submit" class="btn btn--xs btn--danger">Delete</button>
+          </form>
+        </div>
+      <% }); %>
+    </div>
+  <% } else { %>
+    <p class="form-help" style="margin:0;">No slides yet — the hero falls back to the portrait uploaded below (or a placeholder).</p>
+  <% } %>
+</section>
+
 <section class="card" style="margin-bottom:1rem;">
   <div class="card__head"><h2 style="margin:0;">Hero portrait</h2></div>
   <p class="form-help" style="margin:0 0 .5rem;">Shown on the home page hero. JPG, PNG or WebP.</p>

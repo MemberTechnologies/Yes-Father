@@ -89,8 +89,10 @@ const AVATAR_UPLOAD_DIR = path.join(UPLOAD_ROOT, 'avatars');
 const ASSISTANT_UPLOAD_DIR = path.join(UPLOAD_ROOT, 'assistant');
 /* Attachments for news posts, manifesto sectors, scorecard covers and events. */
 const CONTENT_UPLOAD_DIR = path.join(UPLOAD_ROOT, 'content');
+/* Hero slideshow media (images and silent videos). */
+const HERO_UPLOAD_DIR = path.join(UPLOAD_ROOT, 'hero');
 
-[UPLOAD_ROOT, MEDIA_UPLOAD_DIR, SCORECARD_UPLOAD_DIR, AVATAR_UPLOAD_DIR, ASSISTANT_UPLOAD_DIR, CONTENT_UPLOAD_DIR].forEach((d) => {
+[UPLOAD_ROOT, MEDIA_UPLOAD_DIR, SCORECARD_UPLOAD_DIR, AVATAR_UPLOAD_DIR, ASSISTANT_UPLOAD_DIR, CONTENT_UPLOAD_DIR, HERO_UPLOAD_DIR].forEach((d) => {
   if (!fs.existsSync(d)) fs.mkdirSync(d, { recursive: true });
 });
 
@@ -461,6 +463,21 @@ db.LiveStream = sequelize.define(
     isPublic: { type: DataTypes.BOOLEAN, defaultValue: true },
   },
   { tableName: 'live_streams' }
+);
+
+/* Slideshow items for the home hero: images or silent videos with a caption. */
+db.HeroSlide = sequelize.define(
+  'HeroSlide',
+  {
+    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+    mediaType: { type: DataTypes.ENUM('image', 'video'), defaultValue: 'image' },
+    mediaPath: { type: DataTypes.STRING(500), allowNull: false },
+    caption: { type: DataTypes.STRING(160), allowNull: true },
+    description: { type: DataTypes.STRING(500), allowNull: true },
+    sortOrder: { type: DataTypes.INTEGER, defaultValue: 0 },
+    isActive: { type: DataTypes.BOOLEAN, defaultValue: true },
+  },
+  { tableName: 'hero_slides' }
 );
 
 db.ContactMessage = sequelize.define(
@@ -1268,6 +1285,7 @@ const MULTIPART_UPLOAD_ROUTES = [
   /^\/admin\/events$/,
   /^\/admin\/events\/\d+\/image$/,
   /^\/admin\/site-config\/portrait$/,
+  /^\/admin\/site-config\/hero$/,
 ];
 
 app.use((req, res, next) => {
@@ -1703,6 +1721,7 @@ const storage = multer.diskStorage({
     if (req.uploadTarget === 'avatar') dest = AVATAR_UPLOAD_DIR;
     if (req.uploadTarget === 'assistant') dest = ASSISTANT_UPLOAD_DIR;
     if (req.uploadTarget === 'content') dest = CONTENT_UPLOAD_DIR;
+    if (req.uploadTarget === 'hero') dest = HERO_UPLOAD_DIR;
     cb(null, dest);
   },
   filename: (req, file, cb) => {
@@ -1759,18 +1778,53 @@ function removeContentImage(publicPath) {
 }
 
 /* ---------------------------------------------------------------------------
+   Hero slideshow uploads: images or short videos (autoplay muted on the site).
+   ------------------------------------------------------------------------- */
+const heroMediaUpload = multer({
+  storage,
+  limits: { fileSize: UPLOAD_MAX_SIZE_BYTES },
+  fileFilter: (req, file, cb) => {
+    const mime = String(file.mimetype || '');
+    const ok = mime.startsWith('image/') || mime.startsWith('video/');
+    if (!ok) return cb(new Error('Only images or videos can be uploaded here.'));
+    if (ALLOWED_MIMES.size && !ALLOWED_MIMES.has(mime)) return cb(new Error('File type not allowed.'));
+    return cb(null, true);
+  },
+}).single('heroMedia');
+
+function heroMediaMiddleware(req, res, next) {
+  req.uploadTarget = 'hero';
+  return heroMediaUpload(req, res, (err) => (err ? next(err) : next()));
+}
+
+function heroMediaPath(req) {
+  return req.file && req.file.filename ? `/uploads/hero/${req.file.filename}` : null;
+}
+
+function heroMediaType(req) {
+  return req.file && String(req.file.mimetype || '').startsWith('video/') ? 'video' : 'image';
+}
+
+function removeHeroMedia(publicPath) {
+  if (!publicPath || !String(publicPath).startsWith('/uploads/hero/')) return;
+  const abs = path.join(HERO_UPLOAD_DIR, path.basename(publicPath));
+  try { if (fs.existsSync(abs)) fs.unlinkSync(abs); } catch (_) { /* best effort */ }
+}
+
+/* ---------------------------------------------------------------------------
    8. PUBLIC ROUTES (unchanged from Batch 1 — see full app.js above)
    ------------------------------------------------------------------------- */
 /* All public routes from Batch 1 are reproduced verbatim in the delivered file. */
 
 app.get('/', async (req, res, next) => {
   try {
-    const [latestNews, upcomingEvents, featuredPublications] = await Promise.all([
+    const [latestNews, upcomingEvents, featuredPublications, heroSlides] = await Promise.all([
       db.NewsPost.findAll({ where: { isPublished: true }, order: [['publishedAt', 'DESC']], limit: 4 }),
       db.CampaignEvent.findAll({ where: { isPublished: true, startsAt: { [Op.gte]: new Date() } }, order: [['startsAt', 'ASC']], limit: 4 }),
       db.ScorecardPublication.findAll({ where: { isPublished: true }, order: [['sortOrder', 'ASC']], limit: 3 }),
+      db.HeroSlide.findAll({ where: { isActive: true }, order: [['sortOrder', 'ASC'], ['id', 'ASC']], limit: 12 }),
     ]);
-    res.render('public/home', { title: `${APP_NAME} — Home`, latestNews, upcomingEvents, featuredPublications });
+    res.render('public/home', { title: `${APP_NAME} — Home`, latestNews, upcomingEvents, featuredPublications, heroSlides });
   } catch (err) { next(err); }
 });
 /* -------- Liveness / readiness probe --------
@@ -3304,8 +3358,11 @@ app.post('/admin/scorecard/publication/:id/image', requireAdmin, requirePermissi
 /* Site config */
 app.get('/admin/site-config', requireAdmin, requirePermission('site_config.view'), async (req, res, next) => {
   try {
-    const settings = await db.SiteSetting.findAll({ order: [['group', 'ASC'], ['key', 'ASC']] });
-    res.render('admin/site-config', { title: `Website Configuration — ${APP_NAME}`, layout: false, settings, activeModule: 'site_config' });
+    const [settings, heroSlides] = await Promise.all([
+      db.SiteSetting.findAll({ order: [['group', 'ASC'], ['key', 'ASC']] }),
+      db.HeroSlide.findAll({ order: [['sortOrder', 'ASC'], ['id', 'ASC']] }),
+    ]);
+    res.render('admin/site-config', { title: `Website Configuration — ${APP_NAME}`, layout: false, settings, heroSlides, activeModule: 'site_config' });
   } catch (err) { next(err); }
 });
 
@@ -3339,6 +3396,47 @@ app.post('/admin/site-config', requireAdmin, requirePermission('site_config.edit
 
     console.log('[SETTINGS] Website settings saved', { adminId: req.admin.id, changed });
     req.flash('success', 'Website settings saved — the public site now shows the new values.');
+    res.redirect('/admin/site-config');
+  } catch (err) { next(err); }
+});
+
+/* -------- Website Configuration: hero slideshow -------- */
+app.post('/admin/site-config/hero', requireAdmin, requirePermission('site_config.edit'), heroMediaMiddleware, csrfAfterUpload, async (req, res, next) => {
+  try {
+    const mediaPath = heroMediaPath(req);
+    if (!mediaPath) { req.flash('error', 'Choose an image or video first.'); return res.redirect('/admin/site-config'); }
+    await db.HeroSlide.create({
+      mediaType: heroMediaType(req),
+      mediaPath,
+      caption: sanitizePlainText(req.body.caption, 160) || null,
+      description: sanitizePlainText(req.body.description, 500) || null,
+      sortOrder: parseInt(req.body.sortOrder, 10) || 0,
+      isActive: true,
+    });
+    req.flash('success', 'Hero slide added — the public hero slideshow now includes it.');
+    res.redirect('/admin/site-config');
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/site-config/hero/:id', requireAdmin, requirePermission('site_config.edit'), async (req, res, next) => {
+  try {
+    const slide = await db.HeroSlide.findByPk(req.params.id);
+    if (!slide) { req.flash('error', 'Slide not found.'); return res.redirect('/admin/site-config'); }
+    slide.caption = sanitizePlainText(req.body.caption, 160) || null;
+    slide.description = sanitizePlainText(req.body.description, 500) || null;
+    slide.sortOrder = parseInt(req.body.sortOrder, 10) || 0;
+    slide.isActive = String(req.body.isActive) === 'true' || req.body.isActive === true;
+    await slide.save();
+    req.flash('success', 'Hero slide updated.');
+    res.redirect('/admin/site-config');
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/site-config/hero/:id/delete', requireAdmin, requirePermission('site_config.edit'), async (req, res, next) => {
+  try {
+    const slide = await db.HeroSlide.findByPk(req.params.id);
+    if (slide) { removeHeroMedia(slide.mediaPath); await slide.destroy(); }
+    req.flash('success', 'Hero slide removed.');
     res.redirect('/admin/site-config');
   } catch (err) { next(err); }
 });

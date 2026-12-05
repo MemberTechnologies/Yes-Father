@@ -5,14 +5,18 @@
 
   <!-- HERO -->
   <section class="hero">
-    <div class="hero__bg" aria-hidden="true">
-      <div class="hero__orb hero__orb--1"></div>
-      <div class="hero__orb hero__orb--2"></div>
-      <div class="hero__grid"></div>
+    <div class="hero-art" aria-hidden="true">
+      <span class="hero-art__ribbon hero-art__ribbon--top"></span>
+      <span class="hero-art__ribbon hero-art__ribbon--bottom"></span>
+      <span class="hero-art__wave"></span>
+      <span class="hero-art__dots"></span>
+      <span class="hero-art__beam"></span>
+      <span class="hero-art__crowd"></span>
     </div>
+
     <div class="container hero__inner">
       <div class="hero__content">
-        <span class="eyebrow" style="background:rgba(240,180,41,.2);color:var(--gold-400)">2027 — 2031</span>
+        <span class="hero__eyebrow">2027 — 2031</span>
         <h1 class="hero__title">
           <span class="hero__brand">Yes Father</span>
           <span class="hero__title-sub"><%= (typeof site !== 'undefined' && site && site.site_tagline) ? site.site_tagline : 'Consolidating the Divine Mandate. Building a Greater Benue.' %></span>
@@ -28,34 +32,104 @@
           <div class="hero__meta-item"><strong>Benue State</strong><span>Federal Republic of Nigeria</span></div>
         </div>
       </div>
-      <div class="hero__portrait">
-        <div class="hero__portrait-frame">
-          <div class="hero__portrait-placeholder" aria-label="Portrait of Governor Hyacinth Iormem Alia">
-            <% if (typeof site !== 'undefined' && site && site.hero_portrait) { %>
-              <img src="<%= site.hero_portrait %>" alt="Governor Hyacinth Iormem Alia" fetchpriority="high" decoding="async">
-            <% } else { %>
-              <svg viewBox="0 0 200 240" width="100%" height="100%" aria-hidden="true">
-                <defs>
-                  <linearGradient id="portraitGrad" x1="0" y1="0" x2="1" y2="1">
-                    <stop offset="0%" stop-color="#0e8a4f"/>
-                    <stop offset="100%" stop-color="#063d22"/>
-                  </linearGradient>
-                </defs>
-                <rect width="200" height="240" fill="url(#portraitGrad)"/>
-                <circle cx="100" cy="95" r="42" fill="rgba(255,255,255,.16)"/>
-                <path d="M40 240c0-33 27-60 60-60s60 27 60 60" fill="rgba(255,255,255,.16)"/>
-                <text x="100" y="222" text-anchor="middle" fill="rgba(255,255,255,.7)" font-family="Inter" font-size="11" letter-spacing="2">PORTRAIT PENDING UPLOAD</text>
-              </svg>
+
+      <div class="hero__media">
+        <%
+          const heroItems = (typeof heroSlides !== 'undefined' && Array.isArray(heroSlides) && heroSlides.length)
+            ? heroSlides
+            : ((typeof site !== 'undefined' && site && site.hero_portrait)
+                ? [{ mediaType: 'image', mediaPath: site.hero_portrait, caption: 'Governor Hyacinth Iormem Alia', description: 'Official campaign portrait' }]
+                : []);
+        %>
+        <% if (heroItems.length) { %>
+          <div class="hero-slider" data-hero-slider data-interval="3000" role="region" aria-label="Campaign hero media">
+            <div class="hero-slider__stage">
+              <% heroItems.forEach((item, i) => { %>
+                <figure class="hero-slide<%= i === 0 ? ' is-active' : '' %>" data-hero-slide aria-hidden="<%= i === 0 ? 'false' : 'true' %>">
+                  <% if (item.mediaType === 'video') { %>
+                    <video class="hero-slide__media" src="<%= item.mediaPath %>" muted loop playsinline preload="<%= i === 0 ? 'auto' : 'none' %>" autoplay></video>
+                  <% } else { %>
+                    <img class="hero-slide__media" src="<%= item.mediaPath %>" alt="<%= item.caption || 'Campaign media' %>" fetchpriority="high" decoding="async">
+                  <% } %>
+                  <% if (item.caption || item.description) { %>
+                    <figcaption class="hero-slide__caption">
+                      <% if (item.caption) { %><strong><%= item.caption %></strong><% } %>
+                      <% if (item.description) { %><span><%= item.description %></span><% } %>
+                    </figcaption>
+                  <% } %>
+                </figure>
+              <% }); %>
+            </div>
+            <% if (heroItems.length > 1) { %>
+              <div class="hero-slider__dots">
+                <% heroItems.forEach((item, i) => { %>
+                  <button type="button" class="hero-slider__dot<%= i === 0 ? ' is-active' : '' %>" data-hero-dot="<%= i %>" aria-label="Show slide <%= i + 1 %>"></button>
+                <% }); %>
+              </div>
             <% } %>
           </div>
-          <div class="hero__portrait-badge">
-            <span class="hero__portrait-badge-dot"></span>
-            Official Campaign
+        <% } else { %>
+          <div class="hero-slider hero-slider--empty">
+            <div class="hero-slider__stage">
+              <figure class="hero-slide is-active">
+                <div class="hero-slide__placeholder" aria-hidden="true"><span>YF</span></div>
+                <figcaption class="hero-slide__caption">
+                  <strong>Official Campaign</strong>
+                  <span>Add portraits or a campaign video in Website Configuration.</span>
+                </figcaption>
+              </figure>
+            </div>
           </div>
-        </div>
+        <% } %>
       </div>
     </div>
   </section>
+
+  <script>
+    (function () {
+      var slider = document.querySelector('[data-hero-slider]');
+      if (!slider) return;
+      var slides = Array.prototype.slice.call(slider.querySelectorAll('[data-hero-slide]'));
+      var dots = Array.prototype.slice.call(slider.querySelectorAll('[data-hero-dot]'));
+      if (slides.length < 2) {
+        var only = slides[0] && slides[0].querySelector('video');
+        if (only) { only.muted = true; var p = only.play(); if (p && p.catch) p.catch(function () {}); }
+        return;
+      }
+      var index = 0;
+      var timer = null;
+      var delay = Math.max(1500, parseInt(slider.getAttribute('data-interval'), 10) || 3000);
+
+      function show(next) {
+        index = (next + slides.length) % slides.length;
+        slides.forEach(function (slide, i) {
+          var active = i === index;
+          slide.classList.toggle('is-active', active);
+          slide.setAttribute('aria-hidden', active ? 'false' : 'true');
+          var video = slide.querySelector('video');
+          if (video) {
+            if (active) { try { video.currentTime = 0; } catch (e) {} var pr = video.play(); if (pr && pr.catch) pr.catch(function () {}); }
+            else { video.pause(); }
+          }
+        });
+        dots.forEach(function (dot, i) { dot.classList.toggle('is-active', i === index); });
+      }
+      function stop() { if (timer) { clearInterval(timer); timer = null; } }
+      function start() { stop(); timer = setInterval(function () { show(index + 1); }, delay); }
+
+      dots.forEach(function (dot) {
+        dot.addEventListener('click', function () { show(parseInt(dot.getAttribute('data-hero-dot'), 10) || 0); start(); });
+      });
+      slider.addEventListener('mouseenter', stop);
+      slider.addEventListener('mouseleave', start);
+      slider.addEventListener('focusin', stop);
+      slider.addEventListener('focusout', start);
+
+      if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) { show(0); return; }
+      show(0);
+      start();
+    })();
+  </script>
 
   <!-- SCORECARD TEASER -->
   <section class="section scorecard-teaser">

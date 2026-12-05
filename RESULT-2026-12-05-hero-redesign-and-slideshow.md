@@ -1,0 +1,102 @@
+# RESULT — 5 December 2026 (twelfth issue)
+
+## Prompt
+
+> "Redesign the hero section like the reference banner; texts must be clearly readable (cards where necessary); design desktop and mobile separately; similar backgrounds for `auth-card_side`; same background for all page heroes; eyebrow text more vibrant/bold. On mobile everything in the hero (including the portrait) must fit the screen height without truncation. The hero portrait needs Caption and Description fields, must be a slideshow that autoplays every 3 s, and must support videos that autoplay without sound."
+
+## 1. Hero redesign — banner artwork + glass text card
+
+The hero now reproduces the language of the reference image **entirely in CSS** (no new image
+requests):
+
+| Layer | Element | Effect |
+|---|---|---|
+| Sweeping ribbons | `.hero-art__ribbon--top` / `--bottom` | rotated ellipses with a green → red `#ba0606` → blue `#03a9fc` gradient and a thin secondary band |
+| Halftone dots | `.hero-art__dots` | masked radial-gradient dot field, top-left (like the banner) |
+| Light beams | `.hero-art__beam` | conic gradient, rotated, top-right |
+| Blue glow wave | `.hero-art__wave` | radial ellipse bottom-centre |
+| Crowd band | `.hero-art__crowd` | repeating head/shoulder silhouettes along the bottom edge |
+
+**Readability:** all copy lives inside `.hero__content` — a translucent (`.66 → .44` alpha) blurred
+“glass” card with a red left border, so text is legible over the artwork on any screen.
+
+**Typography kept from earlier briefs** (very bold `YES FATHER`, tagline, one-line buttons, one-line
+meta) but retuned for the new layout.
+
+## 2. Desktop vs mobile are designed separately
+
+* **Desktop (> 820 px):** two columns — text card (1.05fr) + portrait/slideshow stage (0.95fr, 4:5);
+  hero padding `.9rem 0 1.1rem`.
+* **Mobile (≤ 820 px):** single column; the hero becomes `min-height: calc(100svh - 54px)` and is
+  flex-centred, so the **brand, tagline, lede, buttons, meta row and the slideshow all fit inside the
+  viewport height with nothing cut off**. Sizes are clamped (brand `1.6–2.3rem`, lede `.79rem`, buttons
+  `.7rem`, meta `.54rem`) and the stage is capped at `34svh` (`28svh` on very short screens).
+* No `line-clamp`/overflow hiding is used anywhere in the hero — content is simply sized to fit.
+
+## 3. Page heroes and the auth-card side
+
+* `.page-hero` uses the same gradient + two rotated ribbon pseudo-elements (`::before` with the
+  green→red→blue sweep, `::after` with the reverse sweep), a text-shadowed title and a translucent
+  lede card — so every inner page (About, Manifesto, Scorecard, Media, Live, Contact…) matches the home
+  hero.
+* `.auth-card__side` gets the same artwork: green→blue base, `::before` ribbon, `::after` crowd band,
+  content centred above them.
+* **Eyebrow**: now solid red `#ba0606`, white `800`-weight uppercase with `0.12em` tracking, rounded
+  pill and a red glow — vibrant and unmistakable (applies to every `.eyebrow`, including page heroes).
+
+## 4. Hero slideshow with captions, descriptions and video
+
+* New model **`db.HeroSlide`** (`hero_slides`): `mediaType` (`image|video`), `mediaPath`, `caption`,
+  `description`, `sortOrder`, `isActive`.
+* Uploads go to **`public/uploads/hero/`** via a dedicated multer instance that accepts images **and**
+  videos (`heroMedia` field), size-limited by `UPLOAD_MAX_SIZE_MB`, CSRF validated after parsing
+  (`csrfAfterUpload`) and registered in `MULTIPART_UPLOAD_ROUTES`.
+* **Admin → Website Config → Hero slideshow** card: add a slide (file + Caption + Description + sort
+  order), edit caption/description/order/active on existing slides, delete a slide (file removed from
+  disk too). The legacy single **Hero portrait** uploader is still there and acts as a fallback.
+* **Public home hero** renders `<figure>` slides; **caption + description** are shown in a gradient
+  caption bar at the bottom of each slide.
+* **Slideshow behaviour:** `data-interval="3000"` → advances every **3 s**; dots let you jump to a
+  slide; pauses on hover/focus; respects `prefers-reduced-motion`. Videos are `muted`, `loop`,
+  `playsinline`, `autoplay` and are (re)started only while their slide is active.
+* If there are no slides it falls back to `site.hero_portrait`, and if that is empty it shows the
+  branded “YF” placeholder card.
+
+## 5. Verification performed
+
+| Check | Result |
+|---|---|
+| `node --check app.js`, NUL scan | OK / 0 |
+| Hero renders the slideshow with **caption + description** | PASS |
+| Video slide carries `muted`, `loop`, `playsinline`, `autoplay` | PASS |
+| Autoplay interval **3000 ms** + dot navigation | PASS |
+| Falls back to the uploaded portrait when there are no slides | PASS |
+| Placeholder card when nothing is configured | PASS |
+| Artwork layers (ribbons, dots, beam, crowd) + glass text card + blur | PASS |
+| Mobile fit rules (`min-height:calc(100svh - 54px)`, stage capped at `34svh`/`28svh`) | PASS |
+| Page heroes reuse the artwork (`::before` ribbon) | PASS |
+| Auth-card side reuses the artwork (`::before` ribbon, `::after` crowd) | PASS |
+| Website Config manages the slideshow (add / edit / delete, caption + description) | PASS |
+| Allow-list accepts `/admin/site-config/hero` | PASS |
+| App boots (`hero_slides` created by sync on first run) | PASS |
+
+## 6. Deploy
+
+```bash
+cd ~/yes-father
+git pull origin main
+# Restart the app in cPanel → Setup Node.js App
+```
+
+1. `public/uploads/hero/` is created at boot (`.gitkeep` is committed) — it must be writable.
+2. The `hero_slides` table is created automatically by the schema bootstrap on the first restart.
+3. **Admin → Website Config → Hero slideshow**: add each portrait (Caption + Description) and/or a
+   short **MP4/WebM** video. Order them with *Sort order* (lower first); untick *Active* to hide one.
+4. Hard-refresh the browser — the new hero, page-hero artwork and auth background appear immediately.
+
+Notes:
+
+* Browsers only autoplay **muted** video — the player is muted/looped by design, so the requirement is
+  met; there is no sound by design.
+* Keep hero videos short and under `UPLOAD_MAX_SIZE_MB` (default 25 MB) for fast mobile loading.
+* The legacy single **Hero portrait** card still works as the fallback when no slides exist.

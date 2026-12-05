@@ -239,6 +239,26 @@ auth-card logo. `favicon.svg` remains as an alternate icon.
 `public/uploads/content/`, setting key `hero_portrait`). It is shown on the home hero immediately;
 without it the “portrait pending” artwork is used.
 
+### Hero slideshow (ported from the campaign banner design)
+
+The home hero is a **rally-banner composition built in CSS**: sweeping green → red → blue ribbons,
+halftone dots, light beams and a crowd-silhouette band, with the copy inside a blurred translucent card
+so it stays readable. Page heroes and the auth-card side reuse the same artwork.
+
+**Admin → Website Config → Hero slideshow** manages the portrait stage:
+
+| Feature | Detail |
+|---|---|
+| Media | images (JPG/PNG/WebP) **or** short videos (MP4/WebM) |
+| Caption + description | both editable per slide and shown in a caption bar on the slide |
+| Autoplay | rotates every **3 s** when there is more than one slide; dots to jump; pauses on hover/focus |
+| Video | `muted` + `loop` + `playsinline` + autoplay (browser-safe: no sound) |
+| Ordering / visibility | `sortOrder` + *Active* checkbox per slide |
+| Fallback | no slides → the single *Hero portrait* setting → branded “YF” placeholder |
+
+Mobile is laid out separately: the hero fills `100svh − navbar`, every block is size-clamped and the
+media stage is capped (`34svh`, `28svh` on short screens), so nothing in the hero is truncated.
+
 **Compact layout:** header → hero/page-hero now has no gap, hero content elements have no vertical
 spacing, the hero buttons and meta items are forced onto a single line at every width, the auth card
 side is centred and condensed, and the global section/card/form rhythm was tightened.
@@ -294,6 +314,9 @@ Per-task write-ups live in the project root as `RESULT-YYYY-MM-DD-<topic>.md`:
 - `RESULT-2026-12-05-theme-hero-ai-and-portrait.md` — green/#ba0606/#03a9fc palette, hero artwork +
   ribbons + one-line actions, favicon/brand image, hero-portrait upload, and the AI assistant fix
   (invalid `gemini-4-hydrogen` model, self-repair, startup probe, connection tester).
+- `RESULT-2026-12-05-hero-redesign-and-slideshow.md` — banner-style hero (ribbons, dots, beams, crowd),
+  separate desktop/mobile layouts, shared page-hero/auth artwork, vibrant eyebrow, and the 3-second
+  caption/description slideshow with silent autoplay video.
 
 ## License
 
