@@ -59,6 +59,21 @@ const APP_URL = process.env.APP_URL || 'http://localhost:3000';
 /* Bumped with every release. Logged at startup and exposed by /healthz so a
    deployment can prove which build is actually running. */
 const APP_REVISION = process.env.APP_REVISION || '2026-12-04-r9';
+
+/* ---------------------------------------------------------------------------
+   AI model defaults. Older builds seeded "gemini-4-hydrogen", which is not a
+   real model identifier, so every Gemini call failed (→ "assistant temporarily
+   unavailable"). Invalid values are rejected here and replaced with a supported
+   model.
+   ------------------------------------------------------------------------- */
+const BOGUS_MODEL_PATTERN = /hydrogen|gemini-4|ultra/i;
+function sanitizeModelName(value, fallback) {
+  const candidate = (value || '').trim();
+  return (!candidate || BOGUS_MODEL_PATTERN.test(candidate)) ? fallback : candidate;
+}
+const DEFAULT_GEMINI_MODEL = sanitizeModelName(process.env.GEMINI_PRIMARY_MODEL, 'gemini-2.0-flash');
+const DEFAULT_GEMINI_FALLBACK_MODELS = sanitizeModelName(process.env.GEMINI_FALLBACK_MODELS, 'gemini-2.0-flash,gemini-1.5-flash');
+const DEFAULT_GROQ_MODEL = sanitizeModelName(process.env.GROQ_MODELS, 'llama-3.3-70b-versatile');
 const APP_NAME = process.env.APP_NAME || 'Yes Father — Governor Hyacinth Alia 2027–2031';
 const SESSION_SECRET = process.env.SESSION_SECRET;
 const SESSION_MAX_AGE_MS = parseInt(process.env.SESSION_MAX_AGE_MS, 10) || 86400000;
@@ -553,7 +568,7 @@ db.AiConfiguration = sequelize.define(
     welcomeMessage: { type: DataTypes.TEXT, allowNull: true },
     systemInstructions: { type: DataTypes.TEXT('long'), allowNull: true },
     primaryProvider: { type: DataTypes.ENUM('gemini', 'groq'), defaultValue: 'gemini' },
-    geminiPrimaryModel: { type: DataTypes.STRING(120), defaultValue: 'gemini-4-hydrogen' },
+    geminiPrimaryModel: { type: DataTypes.STRING(120), defaultValue: 'gemini-2.0-flash' },
     geminiFallbackModels: { type: DataTypes.STRING(500), allowNull: true },
     groqModels: { type: DataTypes.STRING(500), allowNull: true },
     webSearchEnabled: { type: DataTypes.BOOLEAN, defaultValue: false },
@@ -692,6 +707,7 @@ async function runSeeders(firstRun) {
   await seedSuperAdmin();
   await seedDefaultSettings();
   await seedDefaultAiConfiguration();
+  await repairAiModelConfig();
   await seedDefaultEmailTemplates();
   await seedDefaultMediaCategories();
 }
@@ -928,6 +944,8 @@ const DEFAULT_SITE_SETTINGS = {
   contact_email: 'campaign@yes-father.com',
   contact_phone: '',
   campaign_office_address: '',
+  /* Path of the hero portrait uploaded in Website Configuration. */
+  hero_portrait: '',
   facebook_url: '',
   twitter_url: '',
   instagram_url: '',
@@ -946,6 +964,7 @@ const SITE_SETTING_GROUPS = {
   contact_email: 'contact',
   contact_phone: 'contact',
   campaign_office_address: 'contact',
+  hero_portrait: 'appearance',
   facebook_url: 'social',
   twitter_url: 'social',
   instagram_url: 'social',
@@ -983,13 +1002,70 @@ async function seedDefaultAiConfiguration() {
       'When relevant, cite sources and distinguish official campaign positions from external reports. ' +
       'Politely decline abusive, harassing or misinformation requests.',
     primaryProvider: 'gemini',
-    geminiPrimaryModel: process.env.GEMINI_PRIMARY_MODEL || 'gemini-4-hydrogen',
+    geminiPrimaryModel: process.env.GEMINI_PRIMARY_MODEL || 'gemini-2.0-flash',
     geminiFallbackModels: process.env.GEMINI_FALLBACK_MODELS || 'gemini-2.0-flash,gemini-1.5-flash',
     groqModels: process.env.GROQ_MODELS || 'llama-3.3-70b-versatile',
     webSearchEnabled: false,
     isEnabled: true,
   });
   console.log('[SEED] Default AI configuration ready.');
+}
+
+/* Rewrites stored model identifiers that cannot work (e.g. "gemini-4-hydrogen")
+   so an existing database starts using a supported model without manual edits. */
+async function repairAiModelConfig() {
+  try {
+    const config = await db.AiConfiguration.findOne();
+    if (!config) return;
+    let changed = false;
+    if (sanitizeModelName(config.geminiPrimaryModel, '') !== config.geminiPrimaryModel) {
+      console.warn(`[AI] Replacing unsupported Gemini model "${config.geminiPrimaryModel}" with "${DEFAULT_GEMINI_MODEL}".`);
+      config.geminiPrimaryModel = DEFAULT_GEMINI_MODEL;
+      changed = true;
+    }
+    if (sanitizeModelName(config.geminiFallbackModels, '') !== config.geminiFallbackModels) {
+      console.warn('[AI] Replacing unsupported Gemini fallback models.');
+      config.geminiFallbackModels = DEFAULT_GEMINI_FALLBACK_MODELS;
+      changed = true;
+    }
+    if (!config.groqModels || BOGUS_MODEL_PATTERN.test(config.groqModels)) {
+      config.groqModels = DEFAULT_GROQ_MODEL;
+      changed = true;
+    }
+    if (changed) { await config.save(); console.log('[AI] AI configuration repaired.'); }
+  } catch (err) {
+    console.warn('[AI] Could not repair the AI configuration:', err.message);
+  }
+}
+
+/* Non-blocking startup check: confirms the Gemini key works and that the
+   configured model is actually offered to it. */
+async function probeAiProviders() {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) {
+    console.warn('[AI] GEMINI_API_KEY is not set — the Gemini provider is unavailable.');
+  } else {
+    try {
+      const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}&pageSize=50`, { signal: AbortSignal.timeout(8000) });
+      if (!resp.ok) {
+        const body = await resp.text();
+        console.warn(`[AI] Gemini key check failed (HTTP ${resp.status}): ${body.slice(0, 200)}`);
+      } else {
+        const data = await resp.json();
+        const names = (data.models || []).map((m) => String(m.name || '').replace(/^models\//, '')).filter(Boolean);
+        const config = await db.AiConfiguration.findOne().catch(() => null);
+        const primary = (config && config.geminiPrimaryModel) || DEFAULT_GEMINI_MODEL;
+        console.log(`[AI] Gemini reachable — ${names.length} models visible; configured primary "${primary}" ${names.includes(primary) ? 'is available' : 'is NOT in the list'}.`);
+        if (!names.includes(primary)) {
+          const suggestion = names.find((n) => /flash/i.test(n)) || names[0];
+          if (suggestion) console.warn(`[AI] Suggested Gemini model: ${suggestion}`);
+        }
+      }
+    } catch (err) {
+      console.warn('[AI] Gemini key check could not complete:', err.message);
+    }
+  }
+  if (!process.env.GROQ_API_KEY) console.warn('[AI] GROQ_API_KEY is not set — the Groq fallback is unavailable.');
 }
 
 async function seedDefaultEmailTemplates() {
@@ -1191,6 +1267,7 @@ const MULTIPART_UPLOAD_ROUTES = [
   /^\/admin\/scorecard\/publication\/\d+\/image$/,
   /^\/admin\/events$/,
   /^\/admin\/events\/\d+\/image$/,
+  /^\/admin\/site-config\/portrait$/,
 ];
 
 app.use((req, res, next) => {
@@ -2265,7 +2342,7 @@ app.post('/api/ai/chat', aiLimiter, async (req, res, next) => {
       if (provider === 'gemini') {
         const apiKey = process.env.GEMINI_API_KEY;
         if (!apiKey) continue;
-        const models = [config.geminiPrimaryModel || 'gemini-4-hydrogen', ...(config.geminiFallbackModels || '').split(',').map((s) => s.trim()).filter(Boolean)];
+        const models = [config.geminiPrimaryModel || DEFAULT_GEMINI_MODEL, ...(config.geminiFallbackModels || '').split(',').map((s) => s.trim()).filter(Boolean)];
         for (const modelId of [...new Set(models)]) {
           try { reply = await callGemini(apiKey, modelId, systemPrompt, safeHistory, augmentedUserMessage); if (reply.text) break; }
           catch (err) { lastError = err; console.warn(`[AI] Gemini ${modelId} failed:`, err.message); }
@@ -3110,6 +3187,45 @@ app.post('/admin/news/:id/toggle-publish', requireAdmin, requirePermission('news
   } catch (err) { next(err); }
 });
 
+/* -------- AI provider connection test (admin) -------- */
+app.post('/admin/ai-config/test', requireAdmin, requirePermission('ai.edit'), async (req, res, next) => {
+  try {
+    const config = await db.AiConfiguration.findOne();
+    const lines = [];
+
+    const geminiKey = process.env.GEMINI_API_KEY;
+    if (!geminiKey) {
+      lines.push('Gemini: no GEMINI_API_KEY configured');
+    } else {
+      const primary = sanitizeModelName(config && config.geminiPrimaryModel, DEFAULT_GEMINI_MODEL);
+      try {
+        const out = await callGemini(geminiKey, primary, 'You are a health check.', [], 'Reply with the single word OK.');
+        lines.push(`Gemini ${primary}: OK ("${String(out.text).trim().slice(0, 40)}")`);
+      } catch (err) {
+        lines.push(`Gemini ${primary}: FAILED — ${err.message.slice(0, 180)}`);
+      }
+    }
+
+    const groqKey = process.env.GROQ_API_KEY;
+    if (!groqKey) {
+      lines.push('Groq: no GROQ_API_KEY configured');
+    } else {
+      const model = sanitizeModelName(((config && config.groqModels) || '').split(',')[0], DEFAULT_GROQ_MODEL);
+      try {
+        const out = await callGroq(groqKey, model, 'You are a health check.', [], 'Reply with the single word OK.');
+        lines.push(`Groq ${model}: OK ("${String(out.text).trim().slice(0, 40)}")`);
+      } catch (err) {
+        lines.push(`Groq ${model}: FAILED — ${err.message.slice(0, 180)}`);
+      }
+    }
+
+    const ok = lines.some((line) => line.includes(': OK'));
+    console.log('[AI] Provider test', { ok, lines });
+    req.flash(ok ? 'success' : 'error', `AI provider test — ${lines.join(' | ')}`);
+    res.redirect('/admin/ai-config');
+  } catch (err) { next(err); }
+});
+
 /* AI config */
 app.get('/admin/ai-config', requireAdmin, requirePermission('ai.view'), async (req, res, next) => {
   try {
@@ -3130,7 +3246,7 @@ app.post('/admin/ai-config', requireAdmin, requirePermission('ai.edit'), (req, r
     config.welcomeMessage = sanitizePlainText(req.body.welcomeMessage, 2000);
     config.systemInstructions = sanitizePlainText(req.body.systemInstructions, 10000);
     config.primaryProvider = req.body.primaryProvider === 'groq' ? 'groq' : 'gemini';
-    config.geminiPrimaryModel = sanitizePlainText(req.body.geminiPrimaryModel, 120) || 'gemini-4-hydrogen';
+    config.geminiPrimaryModel = sanitizePlainText(req.body.geminiPrimaryModel, 120) || 'gemini-2.0-flash';
     config.geminiFallbackModels = sanitizePlainText(req.body.geminiFallbackModels, 500);
     config.groqModels = sanitizePlainText(req.body.groqModels, 500);
     config.webSearchEnabled = String(req.body.webSearchEnabled) === 'true' || req.body.webSearchEnabled === true;
@@ -3223,6 +3339,26 @@ app.post('/admin/site-config', requireAdmin, requirePermission('site_config.edit
 
     console.log('[SETTINGS] Website settings saved', { adminId: req.admin.id, changed });
     req.flash('success', 'Website settings saved — the public site now shows the new values.');
+    res.redirect('/admin/site-config');
+  } catch (err) { next(err); }
+});
+
+/* -------- Website Configuration: hero portrait upload -------- */
+app.post('/admin/site-config/portrait', requireAdmin, requirePermission('site_config.edit'), contentImageMiddleware, csrfAfterUpload, async (req, res, next) => {
+  try {
+    const image = contentImagePath(req);
+    if (!image) { req.flash('error', 'Choose an image file first.'); return res.redirect('/admin/site-config'); }
+    const [setting] = await db.SiteSetting.findOrCreate({
+      where: { key: 'hero_portrait' },
+      defaults: { key: 'hero_portrait', value: '', group: 'appearance' },
+    });
+    removeContentImage(setting.value);
+    setting.value = image;
+    await setting.save();
+    invalidateSiteSettings();
+    await db.ActivityLog.create({ actorType: 'admin', actorId: req.admin.id, action: 'site_config.hero_portrait', module: 'site_config', ipHash: hashIp(req.ip) }).catch(() => {});
+    console.log('[SETTINGS] Hero portrait updated', { adminId: req.admin.id, image });
+    req.flash('success', 'Hero portrait updated — it is live on the home page.');
     res.redirect('/admin/site-config');
   } catch (err) { next(err); }
 });
@@ -3560,6 +3696,9 @@ async function start() {
       console.warn('[WARN] Turnstile is not configured — spam protection is effectively disabled.');
     }
     if (!process.env.GEMINI_API_KEY && !process.env.GROQ_API_KEY) console.warn('[WARN] No AI provider API keys configured. Yes Fada will be unavailable.');
+
+    /* AI provider status is logged even when the database cannot be reached. */
+    probeAiProviders().catch(() => {});
 
     await initializeDatabase();
     sessionStore.sync().then(() => console.log('[SESSION] Session store synchronised.')).catch((err) => console.error('[SESSION] Store sync error:', err.message));

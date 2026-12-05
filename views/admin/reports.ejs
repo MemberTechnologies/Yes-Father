@@ -107,7 +107,7 @@
 
   area(series.map(r => r.ai), 'rgba(240,180,41,.15)');
   area(series.map(r => r.messages), 'rgba(20,168,94,.12)');
-  line(series.map(r => r.ai), '#f0b429');
+  line(series.map(r => r.ai), '#ba0606');
   line(series.map(r => r.messages), '#14a85e');
 
   // X labels
@@ -122,7 +122,7 @@
   // Legend
   ctx.fillStyle = '#14a85e'; ctx.fillRect(padding.left, 4, 10, 3);
   ctx.fillStyle = '#0f1a14'; ctx.font = '11px Inter, sans-serif'; ctx.fillText('Messages', padding.left + 16, 9);
-  ctx.fillStyle = '#f0b429'; ctx.fillRect(padding.left + 90, 4, 10, 3);
+  ctx.fillStyle = '#ba0606'; ctx.fillRect(padding.left + 90, 4, 10, 3);
   ctx.fillStyle = '#0f1a14'; ctx.fillText('AI', padding.left + 106, 9);
 })();
 </script>

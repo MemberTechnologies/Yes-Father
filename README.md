@@ -213,6 +213,51 @@ immediately. Saving with `findOrCreate` also re-creates any key that was deleted
   registered in `MULTIPART_UPLOAD_ROUTES`, so the earlier “403 invalid csrf token” class of bug cannot
   return.
 
+## Theme, hero artwork and brand assets
+
+**Palette:** green (`--green-*`), **red `#ba0606`** (replaces the old gold/yellow everywhere), **blue
+`#03a9fc`** for balance, and white. The CSS tokens are `--red-500` / `--red-400` / `--red-100` and
+`--blue-500` / `--blue-400` / `--blue-100`; the legacy `--gold-*` names now resolve to the red values so
+older rules keep working.
+
+**Backgrounds** (upload these three JPGs to `public/uploads/backgrounds/`):
+
+| File | Used by |
+|---|---|
+| `desktop-hero-background.jpg` | `.hero` and `.page-hero` above 820 px |
+| `mobile-hero-background.jpg` | `.hero` and `.page-hero` below 820 px |
+| `side-background.jpg` | `.auth-card__side` (login / register) |
+
+Each layer is a `linear-gradient(...translucent green/blue/red...)` over the photo, so the artwork shows
+through while all text stays readable. The curved “ribbons” on the hero are pure CSS
+(`.hero::before` / `.hero::after`), so there is no extra image to load.
+
+**Favicon & header brand:** `public/favicon.png` (192×192) is the favicon *and* the header/sidebar/
+auth-card logo. `favicon.svg` remains as an alternate icon.
+
+**Hero portrait:** upload it in **Admin → Website Config → Hero portrait** (stored under
+`public/uploads/content/`, setting key `hero_portrait`). It is shown on the home hero immediately;
+without it the “portrait pending” artwork is used.
+
+**Compact layout:** header → hero/page-hero now has no gap, hero content elements have no vertical
+spacing, the hero buttons and meta items are forced onto a single line at every width, the auth card
+side is centred and condensed, and the global section/card/form rhythm was tightened.
+
+## AI assistant troubleshooting
+
+The default model identifier is now **`gemini-2.0-flash`**. Earlier builds seeded
+`gemini-4-hydrogen`, which is not a real Gemini model — every request failed and the UI showed
+*“The assistant is temporarily unavailable”*.
+
+- **Self-repair:** on boot, `repairAiModelConfig()` rewrites unsupported/empty model names in the
+  database to valid ones (and logs `[AI] Replacing unsupported Gemini model …`).
+- **Startup probe:** `probeAiProviders()` lists the models your `GEMINI_API_KEY` can see, reports
+  whether the configured primary model is among them, and logs any HTTP error from the key check.
+- **Test button:** *Admin → AI Assistant → **Test AI connection*** runs one real request against
+  Gemini and Groq and flashes the exact result/error.
+- Invalid values in `.env` (`GEMINI_PRIMARY_MODEL`, `GEMINI_FALLBACK_MODELS`, `GROQ_MODELS`) are
+  ignored in favour of the safe defaults.
+
 ## Live streaming
 
 Create a stream at `/admin/live` and paste either the 11-character YouTube video ID or a full
@@ -246,6 +291,9 @@ Per-task write-ups live in the project root as `RESULT-YYYY-MM-DD-<topic>.md`:
   view locals, `renderErrorSafely()`, and the `APP_REVISION` build marker on `/healthz`.
 - `RESULT-2026-12-04-site-settings-and-content-media.md` — Website Config values now render on the
   public site, and news/manifesto/scorecard/events accept and display image attachments.
+- `RESULT-2026-12-05-theme-hero-ai-and-portrait.md` — green/#ba0606/#03a9fc palette, hero artwork +
+  ribbons + one-line actions, favicon/brand image, hero-portrait upload, and the AI assistant fix
+  (invalid `gemini-4-hydrogen` model, self-repair, startup probe, connection tester).
 
 ## License
 

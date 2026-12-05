@@ -104,6 +104,12 @@
 
     <button type="submit" class="btn btn--primary">Save AI configuration</button>
   </form>
+
+<form action="/admin/ai-config/test" method="POST" style="margin-top:.6rem;display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;">
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <button type="submit" class="btn btn--outline btn--sm">Test AI connection</button>
+  <span class="form-help" style="margin:0;">Runs one request against Gemini and Groq and reports the exact error.</span>
+</form>
 </section>
 
 <style>

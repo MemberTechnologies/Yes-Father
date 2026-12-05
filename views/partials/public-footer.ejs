@@ -110,6 +110,160 @@
     .site-nav__title-main{font-size:1.2rem;}
     .site-nav__title-sub{font-size:.52rem;}
   }
+
+  /* =======================================================================
+     THEME v2 — Green · #ba0606 · #03a9fc · White (compact + artistic hero)
+     ======================================================================= */
+
+  /* accent colours: the old gold/yellow is red, blue balances the palette */
+  .eyebrow{background:rgba(3,169,252,.14);color:#026fa5;}
+  .section--dark .eyebrow{background:rgba(3,169,252,.22);color:#9adcfe;}
+  .hero__lede strong,.hero__meta-item strong,.hero__portrait-badge{color:var(--blue-400);}
+  a:focus-visible,.btn:focus-visible{outline-color:var(--blue-500);}
+
+  /* --- hero: desktop/mobile artwork behind a translucent overlay --------- */
+  .hero{
+    position:relative;overflow:hidden;isolation:isolate;margin:0;
+    padding:1.1rem 0 1.3rem;
+    background-color:var(--green-900);
+    background-image:
+      linear-gradient(118deg,rgba(6,61,34,.9) 0%,rgba(6,61,34,.74) 46%,rgba(3,169,252,.26) 100%),
+      url('/uploads/backgrounds/desktop-hero-background.jpg');
+    background-size:cover,cover;background-position:center,center;background-repeat:no-repeat;
+  }
+  @media(max-width:820px){
+    .hero{
+      padding:.85rem 0 1rem;
+      background-image:
+        linear-gradient(158deg,rgba(6,61,34,.92) 0%,rgba(6,61,34,.8) 56%,rgba(186,6,6,.3) 100%),
+        url('/uploads/backgrounds/mobile-hero-background.jpg');
+    }
+  }
+  .hero__bg{opacity:.28;}                 /* keep orbs/grid subtle over the photo */
+
+  /* --- artistic curved ribbons ------------------------------------------- */
+  .hero::before,.hero::after{
+    content:'';position:absolute;z-index:0;pointer-events:none;border-radius:50%;
+  }
+  .hero::before{
+    width:130vw;height:30rem;left:-16vw;top:-17rem;opacity:.9;
+    border-top:3px solid rgba(255,255,255,.22);
+    border-bottom:2px solid rgba(3,169,252,.42);
+    background:radial-gradient(ellipse at 32% 118%,rgba(3,169,252,.3),transparent 62%);
+    transform:rotate(-6deg);
+  }
+  .hero::after{
+    width:95vw;height:24rem;right:-20vw;bottom:-13rem;opacity:.85;
+    border-top:2px solid rgba(186,6,6,.5);
+    border-bottom:2px solid rgba(255,255,255,.18);
+    background:radial-gradient(ellipse at 68% -18%,rgba(186,6,6,.32),transparent 60%);
+    transform:rotate(5deg);
+  }
+  .hero__inner{position:relative;z-index:1;display:grid;grid-template-columns:1.12fr .88fr;gap:1.1rem;align-items:center;}
+  @media(max-width:820px){.hero__inner{grid-template-columns:1fr;gap:.7rem;}}
+  .hero__content{position:relative;z-index:1;max-width:none;}
+
+  /* --- hero typography: no gaps between elements ------------------------- */
+  .hero__title{margin:0;line-height:1;}
+  .hero__brand{
+    display:block;margin:0;line-height:.9;
+    font-family:var(--font-display);font-weight:900;text-transform:uppercase;
+    font-size:clamp(2rem,6.2vw,3.5rem);letter-spacing:.02em;color:#fff;
+    text-shadow:0 10px 26px rgba(0,0,0,.5),0 2px 0 rgba(186,6,6,.35);
+  }
+  .hero__title-sub{display:block;margin:.18rem 0 0;font-size:clamp(.92rem,1.9vw,1.15rem);font-weight:700;color:rgba(255,255,255,.94);}
+  .hero__lede{margin:.3rem 0 .45rem;padding:0;font-size:.93rem;line-height:1.45;max-width:66ch;color:rgba(255,255,255,.9);text-align:justify;text-justify:inter-word;}
+  /* buttons stay on ONE line at every screen size */
+  .hero__actions{margin:0;padding:0;display:flex;flex-wrap:nowrap;gap:.35rem;align-items:stretch;}
+  .hero__actions .btn{flex:1 1 0;min-width:0;padding:.5rem .3rem;font-size:.78rem;line-height:1.05;white-space:nowrap;text-align:center;justify-content:center;}
+  /* meta items on ONE line on desktop, no spacing between them */
+  .hero__meta{margin:.5rem 0 0;padding:.4rem 0 0;display:flex;flex-wrap:nowrap;gap:.5rem;border-top:1px solid rgba(255,255,255,.18);}
+  .hero__meta-item{flex:1 1 0;min-width:0;}
+  .hero__meta-item strong{display:block;font-size:.92rem;line-height:1.15;}
+  .hero__meta-item span{display:block;font-size:.64rem;line-height:1.25;text-transform:uppercase;letter-spacing:.03em;color:rgba(255,255,255,.72);}
+  @media(max-width:520px){
+    .hero__actions .btn{font-size:.68rem;padding:.45rem .2rem;}
+    .hero__meta-item strong{font-size:.82rem;}
+    .hero__meta-item span{font-size:.58rem;}
+  }
+  .hero__portrait{position:relative;z-index:1;margin:0;}
+  .hero__portrait-frame{margin:0;border-radius:16px;overflow:hidden;border:1px solid rgba(255,255,255,.22);box-shadow:0 18px 40px rgba(0,0,0,.35);}
+  .hero__portrait-placeholder img{display:block;width:100%;height:auto;max-height:340px;object-fit:cover;object-position:top center;}
+  .hero__portrait-badge{margin:.35rem 0 0;font-size:.72rem;}
+  @media(max-width:820px){.hero__portrait-placeholder img{max-height:260px;}}
+
+  /* --- page hero: same artwork, flush under the header ------------------- */
+  .page-hero{
+    margin:0;padding:.5rem 0 .7rem;
+    background-image:
+      linear-gradient(118deg,rgba(6,61,34,.92) 0%,rgba(6,61,34,.8) 58%,rgba(3,169,252,.24) 100%),
+      url('/uploads/backgrounds/desktop-hero-background.jpg');
+    background-size:cover,cover;background-position:center,center;background-repeat:no-repeat;
+  }
+  @media(max-width:820px){
+    .page-hero{background-image:linear-gradient(158deg,rgba(6,61,34,.94),rgba(6,61,34,.82)),url('/uploads/backgrounds/mobile-hero-background.jpg');}
+  }
+  .page-hero .eyebrow{margin:0 0 .25rem;}
+  .page-hero h1{margin:0 0 .15rem;}
+  .page-hero__lede{margin:0 auto;}
+  main{padding-top:0;}
+  main > section:first-child,main > .container:first-child{padding-top:0;}
+
+
+  /* --- auth card: centred content, no gaps, side background image -------- */
+  .auth-wrap{padding:1rem .75rem;min-height:auto;}
+  .auth-card__side{
+    padding:1.2rem;text-align:center;align-items:center;justify-content:center;
+    background-image:linear-gradient(150deg,rgba(6,61,34,.9),rgba(3,169,252,.35)),url('/uploads/backgrounds/side-background.jpg');
+    background-size:cover;background-position:center;background-repeat:no-repeat;
+  }
+  .auth-card__brand{margin:0 0 .3rem;font-size:1rem;}
+  .auth-card__side h2{margin:0 0 .25rem;font-size:1.15rem;}
+  .auth-card__side p{margin:0 0 .45rem;font-size:.85rem;line-height:1.4;}
+  .auth-benefits{margin:0;padding:0;list-style:none;font-size:.82rem;line-height:1.45;}
+  .auth-benefits li{margin:0;}
+  .auth-card__body{padding:1.2rem;}
+  .auth-card__body h1{margin:0 0 .5rem;font-size:1.2rem;}
+  .auth-card__row{margin:0 0 .5rem;font-size:.85rem;}
+  .auth-alt{margin:.5rem 0 0;}
+
+  /* --- compact rhythm everywhere ----------------------------------------- */
+  .section,.section--alt{padding:1.4rem 0;}
+  .section__head{margin:0 auto .8rem;}
+  .section__title{margin:0 0 .25rem;}
+  .section__subtitle{margin:0;}
+  .card{padding:1rem;}
+  .form-group{margin-bottom:.55rem;}
+  .form-row{gap:.55rem;}
+  .grid,.card-grid,.news-grid,.event-grid,.media-grid,.live-grid,.scorecard-grid,.gallery-grid,.edition-strip{gap:.7rem;}
+  main > .section:first-of-type{padding-top:.9rem;}
+  .card-media{margin:0 0 .5rem;}
+  .card-media img{height:150px;}
+  .news-card,.event-card{padding:.85rem;}
+  .btn{padding:.55rem 1rem;font-size:.86rem;justify-content:center;text-align:center;}
+  .btn--sm{padding:.4rem .8rem;font-size:.78rem;}
+
+  /* --- header brand ------------------------------------------------------ */
+  .site-nav__logo-img{width:34px;height:34px;border-radius:9px;object-fit:cover;display:block;}
+  .site-nav__inner{padding:.45rem 0;}
+
+  /* --- centred headings, justified copy ---------------------------------- */
+  .page-hero,.auth-card__body,.empty-state,.section__head{text-align:center;}
+  .card p,.news-card p,.event-card p,.media-card p,.prose p,.sector__body p{text-align:justify;text-justify:inter-word;}
+
+  /* --- footer stays minimal ---------------------------------------------- */
+  .site-footer{padding:.9rem 0;}
+
+  /* --- speed: skip off-screen rendering work ----------------------------- */
+  .section--alt,.cta-section,.site-footer{content-visibility:auto;contain-intrinsic-size:600px;}
+
+  /* --- small screens ----------------------------------------------------- */
+  @media(max-width:640px){
+    .section,.section--alt{padding:1.1rem 0;}
+    .hero__brand{font-size:clamp(1.9rem,9vw,2.6rem);}
+    .auth-card__side{padding:1rem;}
+    .auth-card__body{padding:1rem;}
+  }
 </style>
 <script>
 (function(){

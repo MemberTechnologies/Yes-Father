@@ -2,16 +2,7 @@
   <div class="site-nav__inner container">
     <a href="/" class="site-nav__brand" aria-label="<%= APP_NAME %> — Home">
       <span class="site-nav__logo" aria-hidden="true">
-        <svg viewBox="0 0 40 40" width="40" height="40" role="img">
-          <defs>
-            <linearGradient id="navGrad" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stop-color="#0a6b3d"/>
-              <stop offset="100%" stop-color="#14a85e"/>
-            </linearGradient>
-          </defs>
-          <circle cx="20" cy="20" r="19" fill="url(#navGrad)"/>
-          <path d="M11 26V15l9-5 9 5v11h-5v-7h-8v7z" fill="#f0b429"/>
-        </svg>
+        <img src="/favicon.png" alt="" width="34" height="34" class="site-nav__logo-img" data-brand-logo decoding="async">
       </span>
       <span class="site-nav__title">
         <span class="site-nav__title-main">Yes Father</span>
@@ -97,6 +88,11 @@
 
   /* Widen "YES FATHER" character-by-character so the wordmark is exactly as wide
      as the "Gov. H.I. Alia 2027–2031" line beneath it (no word-gap stretching). */
+  /* hide the brand image if it cannot be loaded (keeps the header tidy) */
+  document.querySelectorAll('img[data-brand-logo]').forEach((img) => {
+    img.addEventListener('error', () => { img.style.display = 'none'; });
+  });
+
   const title=document.querySelector('.site-nav__title');
   const main=title&&title.querySelector('.site-nav__title-main');
   const sub=title&&title.querySelector('.site-nav__title-sub');
