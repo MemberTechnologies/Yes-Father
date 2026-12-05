@@ -113,6 +113,43 @@ git pull origin main
 On cPanel without a terminal: **File Manager → application root → rename/delete the listed file →
 Git Version Control → Update from Remote.**
 
+### "Your local changes … would be overwritten by merge"
+
+This error means a **tracked file was edited on the server** (or left modified by an earlier aborted
+merge), so the pull refuses to overwrite it. It is never a problem in the repository itself.
+
+**Terminal (cPanel → Terminal):**
+
+```bash
+cd ~/yes-father
+# keep the server version as a backup, then let the merge write the file
+mv views/partials/public-header.ejs views/partials/public-header.ejs.server.bak
+git pull origin main
+# (nothing you wanted to keep? delete the .bak instead of re-applying it)
+```
+
+Or run the bundled helper, which backs up **every** locally changed tracked file first:
+
+```bash
+bash scripts/safe-pull.sh
+```
+
+**cPanel without a terminal:** File Manager → application root → open the folder named in the error →
+rename the file to `*.server.bak` → Git Version Control → **Update from Remote**.
+
+**Want to throw away every local change instead** (server edits are not needed):
+
+```bash
+git fetch origin main
+git reset --hard origin/main
+git clean -fd -e node_modules -e .env -e stderr.log -e public/uploads
+```
+
+> **Why it happens / how to avoid it:** never edit tracked files directly on the host. Site content
+> belongs in the database (Website Config, news, manifesto…), secrets in `.env`, and everything else in
+> the repository. `.gitattributes` now forces LF line endings on checkout so a Windows checkout can no
+> longer create phantom "local changes" on the Linux host.
+
 ### Admin sign-in troubleshooting
 
 Every failed administrator sign-in is now explained in `stderr.log`
@@ -342,6 +379,10 @@ Per-task write-ups live in the project root as `RESULT-YYYY-MM-DD-<topic>.md`:
 - `RESULT-2026-12-05-hero-redesign-and-slideshow.md` — banner-style hero (ribbons, dots, beams, crowd),
   separate desktop/mobile layouts, shared page-hero/auth artwork, vibrant eyebrow, and the 3-second
   caption/description slideshow with silent autoplay video.
+- `RESULT-2026-12-05-tavily-agent-setup.md` — Tavily CLI preflight/install, authentication blocker, and
+  the live-web-search integration (Tavily primary, SearXNG fallback).
+- `RESULT-2026-12-05-git-pull-local-changes-conflict.md` — why a cPanel pull aborts on a modified
+  tracked file, the four ways to unblock it, and the `.gitattributes` + `safe-pull.sh` guard.
 
 ## License
 

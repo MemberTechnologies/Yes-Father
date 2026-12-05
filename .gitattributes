@@ -1,0 +1,26 @@
+# ===========================================================================
+#  Line endings & binary files
+#
+#  Deployments (cPanel/LiteSpeed) pull into a Linux work tree. Without this file
+#  a Windows checkout can leave CRLF endings in the repo, and the Linux host then
+#  reports "local changes" for files nobody edited — which blocks "Update from
+#  Remote". Forcing LF on checkout makes every deployment clean.
+# ===========================================================================
+
+* text=auto eol=lf
+
+# Binary assets must never be line-ending converted
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.avif binary
+*.ico binary
+*.svg text
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.mp4 binary
+*.webm binary
+*.pdf binary
