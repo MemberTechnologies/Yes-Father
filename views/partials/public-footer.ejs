@@ -271,10 +271,7 @@
   .hero{
     position:relative;overflow:hidden;isolation:isolate;margin:0;color:#fff;
     padding:.9rem 0 1.1rem;
-    background:
-      radial-gradient(120% 90% at 82% 6%,rgba(3,169,252,.38),transparent 60%),
-      radial-gradient(90% 80% at 6% 102%,rgba(186,6,6,.3),transparent 62%),
-      linear-gradient(135deg,#06342a,#0a6b3d 55%,#0b5f8a 100%);
+    background:#218A0A;
   }
   .hero-art{position:absolute;inset:0;z-index:0;pointer-events:none;overflow:hidden;}
   .hero-art__ribbon{position:absolute;left:-15%;width:130%;border-radius:50%;}
@@ -429,6 +426,82 @@
     background-repeat:repeat-x;
   }
   .auth-card__side > *{position:relative;z-index:2;}
+
+  /* =======================================================================
+     HERO v4 — pure flag colours: #218A0A · #FFFFFF · #2F94F7 · #ED1111
+     Solid bands only (no colour blending), centred content, tight mobile.
+     ======================================================================= */
+  .hero{background:#218A0A;}
+  .hero-art__ribbon--top{
+    top:-30%;left:-15%;width:130%;height:54%;border-radius:50%;transform:rotate(-5deg);opacity:1;
+    background:linear-gradient(180deg,#218A0A 0 22%,#ED1111 22% 44%,#FFFFFF 44% 58%,#2F94F7 58% 100%);
+  }
+  .hero-art__ribbon--top::after{
+    content:'';position:absolute;left:0;right:0;bottom:-9px;height:10px;border-radius:50%;
+    background:#FFFFFF;opacity:.92;
+  }
+  .hero-art__ribbon--bottom{
+    bottom:-34%;left:-15%;width:130%;height:52%;border-radius:50%;transform:rotate(4deg);opacity:1;
+    background:linear-gradient(0deg,#2F94F7 0 30%,#FFFFFF 30% 48%,#ED1111 48% 74%,#218A0A 74% 100%);
+  }
+  .hero-art__wave{
+    inset:auto 0 -6% 0;height:34%;
+    background:radial-gradient(ellipse at 50% 100%,#FFFFFF 0 46%,transparent 46%);
+    opacity:.18;
+  }
+  .hero-art__dots{background-image:radial-gradient(#FFFFFF 1.7px,transparent 1.8px);opacity:.5;}
+  .hero-art__beam{
+    background:conic-gradient(from 200deg at 70% 8%,rgba(255,255,255,.6),transparent 15%,rgba(255,255,255,.35) 24%,transparent 38%);
+    opacity:.45;
+  }
+  .hero-art__crowd{
+    height:22%;opacity:.55;
+    background-image:
+      radial-gradient(circle at 50% 100%,#2F94F7 0 46%,transparent 47%),
+      radial-gradient(circle at 50% 92%,#2F94F7 0 38%,transparent 39%);
+  }
+
+  /* everything centred horizontally */
+  .hero__inner{justify-items:center;text-align:center;}
+  .hero__content{margin-inline:auto;text-align:center;border-left:1px solid rgba(255,255,255,.22);border-top:4px solid #ED1111;}
+  .hero__eyebrow{margin-inline:auto;}
+  .hero__lede{text-align:center;}
+  .hero__actions{justify-content:center;}
+  .hero__meta{justify-content:center;}
+  .hero__meta-item{text-align:center;}
+  .hero__media{display:flex;justify-content:center;width:100%;}
+  .hero-slider{width:100%;max-width:420px;}
+  .hero-slide__caption{align-items:center;text-align:center;}
+
+  /* CTA actions centred */
+  .cta-card__actions{display:flex;flex-wrap:wrap;gap:.6rem;justify-content:center;}
+
+  /* mobile: minimal hero height so content + slide both fit the viewport */
+  @media(max-width:820px){
+    .hero{min-height:calc(100svh - 52px);padding:.3rem 0 .45rem;display:flex;align-items:center;}
+    .hero__inner{gap:.35rem;}
+    .hero__content{padding:.45rem .5rem;border-radius:10px;max-width:none;}
+    .hero__eyebrow{font-size:.55rem;padding:.16rem .45rem;letter-spacing:.1em;}
+    .hero__title{margin:.2rem 0 .05rem;}
+    .hero__brand{font-size:clamp(1.25rem,6.4vw,1.75rem);}
+    .hero__title-sub{font-size:.72rem;margin:.1rem 0 0;}
+    .hero__lede{font-size:.7rem;line-height:1.26;margin:.15rem 0 .28rem;}
+    .hero__actions{gap:.25rem;}
+    .hero__actions .btn{font-size:.64rem;padding:.36rem .16rem;}
+    .hero__meta{margin:.28rem 0 0;padding:.22rem 0 0;gap:.2rem;}
+    .hero__meta-item strong{font-size:.68rem;}
+    .hero__meta-item span{font-size:.46rem;}
+    .hero-slider{max-width:none;}
+    .hero-slider__stage{aspect-ratio:16/9;max-height:29svh;}
+    .hero-slide__caption{padding:.35rem .45rem;}
+    .hero-slide__caption strong{font-size:.76rem;}
+    .hero-slide__caption span{font-size:.66rem;}
+  }
+  @media(max-width:820px) and (max-height:640px){
+    .hero-slider__stage{max-height:23svh;}
+    .hero__lede{font-size:.66rem;}
+    .hero__meta-item span{font-size:.42rem;}
+  }
 
 </style>
 <script>

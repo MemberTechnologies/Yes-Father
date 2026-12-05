@@ -100,3 +100,18 @@ Notes:
   met; there is no sound by design.
 * Keep hero videos short and under `UPLOAD_MAX_SIZE_MB` (default 25 MB) for fast mobile loading.
 * The legacy single **Hero portrait** card still works as the fallback when no slides exist.
+
+## 7. Follow-up refinements (same release)
+
+| Request | Implementation |
+|---|---|
+| Slide caption centred | `.hero-slide__caption{align-items:center;text-align:center}` |
+| White added + **exact** flag colours `#218A0A`, `#FFFFFF`, `#2F94F7`, `#ED1111`, pure (no diffusion), fair share | the ribbons are now **solid hard-stop bands** — top: green `0–22%`, red `22–44%`, white `44–58%`, blue `58–100%`; bottom (upwards): blue `0–30%`, white `30–48%`, red `48–74%`, green `74–100%`. Base hero = pure `#218A0A`; dots/beams = pure white; crowd silhouettes = pure `#2F94F7`. The old multi-colour **radial gradients were deleted**, so no colour blends into another |
+| Hero contents centred horizontally | `.hero__inner{justify-items:center;text-align:center}`, `.hero__content{margin-inline:auto;text-align:center}`, actions and meta `justify-content:center`, media stage centred |
+| Remove the hero portrait | the hero is now driven **only** by the slideshow; the `hero_portrait` fallback was removed from the template and the *Hero portrait* upload card was removed from Website Config (the setting and route remain unused for backward compatibility) |
+| Mobile: remove spaces, shrink `hero_content` | hero `min-height:calc(100svh - 52px)` with `.3rem` padding, brand `clamp(1.25rem,6.4vw,1.75rem)`, tagline `.72rem`, lede `.7rem`, buttons `.64rem`, meta `.68rem/.46rem`, slide stage `29svh` (`23svh` on short screens) — content + slide fit the viewport with nothing cut |
+| `cta-card__actions` centred | `display:flex;flex-wrap:wrap;justify-content:center` |
+
+Verified: slide caption centred, all four colours present as solid bands (no `radial-gradient(120% 90% …)`
+left), no portrait fallback (empty state instead), mobile fit rules present, CTA actions centred,
+Website Config keeps the slideshow and no longer shows the portrait card, page-hero/auth artwork intact.

@@ -35,11 +35,8 @@
 
       <div class="hero__media">
         <%
-          const heroItems = (typeof heroSlides !== 'undefined' && Array.isArray(heroSlides) && heroSlides.length)
-            ? heroSlides
-            : ((typeof site !== 'undefined' && site && site.hero_portrait)
-                ? [{ mediaType: 'image', mediaPath: site.hero_portrait, caption: 'Governor Hyacinth Iormem Alia', description: 'Official campaign portrait' }]
-                : []);
+          /* The hero is driven only by the slideshow (single portrait retired). */
+          const heroItems = (typeof heroSlides !== 'undefined' && Array.isArray(heroSlides)) ? heroSlides : [];
         %>
         <% if (heroItems.length) { %>
           <div class="hero-slider" data-hero-slider data-interval="3000" role="region" aria-label="Campaign hero media">

@@ -77,19 +77,6 @@
   <% } %>
 </section>
 
-<section class="card" style="margin-bottom:1rem;">
-  <div class="card__head"><h2 style="margin:0;">Hero portrait</h2></div>
-  <p class="form-help" style="margin:0 0 .5rem;">Shown on the home page hero. JPG, PNG or WebP.</p>
-  <% if (typeof site !== 'undefined' && site && site.hero_portrait) { %>
-    <img src="<%= site.hero_portrait %>" alt="Current hero portrait" style="width:170px;border-radius:10px;margin-bottom:.6rem;display:block;">
-  <% } %>
-  <form action="/admin/site-config/portrait" method="POST" enctype="multipart/form-data" style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;">
-    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-    <input type="file" name="imageFile" accept="image/*" class="form-input" style="max-width:300px;">
-    <button type="submit" class="btn btn--primary btn--sm">Upload portrait</button>
-  </form>
-</section>
-
 <form action="/admin/site-config" method="POST">
   <input type="hidden" name="_csrf" value="<%= csrfToken %>">
   <% allGroups.forEach(group => { 

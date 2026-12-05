@@ -259,6 +259,12 @@ so it stays readable. Page heroes and the auth-card side reuse the same artwork.
 Mobile is laid out separately: the hero fills `100svh − navbar`, every block is size-clamped and the
 media stage is capped (`34svh`, `28svh` on short screens), so nothing in the hero is truncated.
 
+**Refinements:** all hero copy is **centred** (including the slide caption), the artwork uses the
+**four exact flag colours** — `#218A0A`, `#FFFFFF`, `#2F94F7`, `#ED1111` — as **solid bands with no
+blending**, each with a fair share of the ribbon (top 22/22/14/42 %, bottom 30/18/26/26 %), and the
+single *Hero portrait* was retired: the hero is driven only by the slideshow (no slides → branded
+placeholder). `cta-card__actions` are centred too.
+
 **Compact layout:** header → hero/page-hero now has no gap, hero content elements have no vertical
 spacing, the hero buttons and meta items are forced onto a single line at every width, the auth card
 side is centred and condensed, and the global section/card/form rhythm was tightened.
