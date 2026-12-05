@@ -2289,7 +2289,7 @@ async function retrieveSiteContext(query) {
    settings.yml enables the `json` format (see deploy/searxng/).
    ------------------------------------------------------------------------- */
 
-async function externalWebSearch(query, options = {}) {
+async function searchWithSearxng(query, options = {}) {
   const endpoint = process.env.WEB_SEARCH_ENDPOINT;
   if (!endpoint) return null;
 
@@ -2351,6 +2351,77 @@ async function externalWebSearch(query, options = {}) {
     }
     return null;
   }
+}
+
+/* ---------------------------------------------------------------------------
+   Web search for the assistant.
+   Tavily is the primary provider (TAVILY_API_KEY placeholder); the SearXNG
+   endpoint in WEB_SEARCH_ENDPOINT remains the fallback. Both return the same
+   plain-text block, so the prompt builder is provider-agnostic.
+   ------------------------------------------------------------------------- */
+async function searchWithTavily(query, options = {}) {
+  const apiKey = (process.env.TAVILY_API_KEY || '').trim();
+  if (!apiKey) return null;
+
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+
+    const resp = await fetch('https://api.tavily.com/search', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        query,
+        topic: options.topic || 'general',
+        search_depth: options.searchDepth || 'basic',
+        max_results: Math.min(Math.max(parseInt(options.maxResults, 10) || 5, 1), 10),
+        include_answer: false,
+        include_raw_content: false,
+      }),
+      signal: controller.signal,
+    });
+    clearTimeout(timeout);
+
+    if (!resp.ok) {
+      const body = await resp.text();
+      console.warn(`[TAVILY] HTTP ${resp.status} for "${query.slice(0, 80)}": ${body.slice(0, 200)}`);
+      return null;
+    }
+
+    const data = await resp.json();
+    const results = Array.isArray(data.results) ? data.results : [];
+    if (results.length === 0) {
+      console.warn('[TAVILY] No results for:', query.slice(0, 80));
+      return null;
+    }
+
+    const lines = results.slice(0, 5).map((r, i) => {
+      const title = sanitizePlainText(r.title || '(untitled)', 200);
+      const snippet = sanitizePlainText(r.content || '', 400);
+      const urlStr = r.url ? ` <${r.url}>` : '';
+      return `[${i + 1}] ${title}${urlStr}\n${snippet}`;
+    });
+
+    console.log('[TAVILY] Search ok', { query: query.slice(0, 80), results: results.length });
+    return (`Tavily results for "${query}":\n\n` + lines.join('\n\n')).slice(0, 6000);
+  } catch (err) {
+    console.warn('[TAVILY] Request failed:', err.name === 'AbortError' ? 'timeout' : err.message);
+    return null;
+  }
+}
+
+/* Primary provider first, then the configured fallback. */
+async function externalWebSearch(query, options = {}) {
+  if ((process.env.TAVILY_API_KEY || '').trim()) {
+    const tavily = await searchWithTavily(query, options);
+    if (tavily) return tavily;
+    console.warn('[SEARCH] Tavily returned nothing — falling back to SearXNG.');
+  }
+  return searchWithSearxng(query, options);
 }
 
 function buildSystemPrompt(config) {

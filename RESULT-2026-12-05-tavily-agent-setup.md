@@ -94,3 +94,48 @@ the CLI will redeem it without a browser round-trip.
 ## Note on repository changes
 
 No application code was modified for this task; this document is the only new file.
+
+## Follow-up (same session) — Tavily wired into the assistant's web search
+
+You chose: *“I'll set `TAVILY_API_KEY` in my shell/.env myself, then continue with
+`tvly login --api-key`; connect Tavily to the site's AI Assistant web search.”*
+
+### What was implemented
+
+`app.js` — `externalWebSearch()` was split into a provider chain:
+
+| Function | Role |
+|---|---|
+| `searchWithTavily(query, options)` | **Primary.** `POST https://api.tavily.com/search` with `Authorization: Bearer ${TAVILY_API_KEY}`, `max_results` clamped to 1–10 (default 5), `search_depth: basic`, 10 s timeout, logs `[TAVILY] Search ok` / `[TAVILY] HTTP <status>` / `[TAVILY] Request failed` |
+| `searchWithSearxng(query, options)` | **Fallback.** The previous implementation, unchanged (`WEB_SEARCH_ENDPOINT` / `WEB_SEARCH_API_KEY`) |
+| `externalWebSearch(query, options)` | Tries Tavily when `TAVILY_API_KEY` exists, otherwise — or when Tavily returns nothing — falls back to SearXNG and logs `[SEARCH] Tavily returned nothing — falling back to SearXNG.` |
+
+Both return the identical `"… results for "<query>":` + numbered `title <url>/snippet` block (capped
+at 6 000 chars), so the prompt builder, the *Web search* toggle in **Admin → AI Assistant** and all
+downstream behaviour are unchanged.
+
+`.env.example` now documents the new variable:
+
+```dotenv
+TAVILY_API_KEY=
+WEB_SEARCH_ENDPOINT=http://127.0.0.1:8080/search
+WEB_SEARCH_API_KEY=<your-search-api-key>
+```
+
+### Verification performed
+
+| Check | Result |
+|---|---|
+| `node --check app.js` | OK |
+| Wiring present (`searchWithTavily`, `searchWithSearxng`, dispatcher, `TAVILY_API_KEY`) | PASS |
+| Live endpoint probe with a deliberately invalid key (`POST https://api.tavily.com/search`, `Authorization: Bearer …`) | **HTTP 401 `{"detail":{"error":"Unauthorized: missing or invalid API key."}}`** — proves the URL, the verb and the bearer-auth header are exactly right; only a real key is missing |
+| Behaviour without a key | identical to before: Tavily is skipped, SearXNG used as before |
+
+### What you need to do
+
+1. Add to the server `.env`: `TAVILY_API_KEY=tvly-…` (the app calls the REST API directly — the
+   `tvly` CLI is **not** required at runtime).
+2. Restart the app → startup logs will show `[TAVILY]` entries when a search runs.
+3. **Admin → AI Assistant**: tick **Web search** and save, then ask *Yes Fada* something current —
+   `stderr.log` will show either `[TAVILY] Search ok` or the fallback line with the reason.
+4. Optional (CLI/agent use only): `tvly login --api-key` in your own terminal, then `tvly init`.

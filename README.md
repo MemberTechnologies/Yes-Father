@@ -279,6 +279,21 @@ The default model identifier is now **`gemini-2.0-flash`**. Earlier builds seede
 `gemini-4-hydrogen`, which is not a real Gemini model — every request failed and the UI showed
 *“The assistant is temporarily unavailable”*.
 
+### Live web search providers
+
+`externalWebSearch()` is provider-agnostic and tries, in order:
+
+1. **Tavily** — used automatically when `TAVILY_API_KEY` is set (`POST https://api.tavily.com/search`,
+   `Authorization: Bearer …`, 5 results, 10 s timeout, logged as `[TAVILY] …`).
+2. **SearXNG** — the existing `WEB_SEARCH_ENDPOINT` / `WEB_SEARCH_API_KEY` instance, used when Tavily is
+   not configured or returns nothing (`[SEARCH] Tavily returned nothing — falling back to SearXNG.`).
+
+Both produce the same plain-text result block, so the prompt builder and the *Web search* toggle in
+**Admin → AI Assistant** behave identically with either provider (or both).
+
+> The `tvly` CLI is a separate tool for agents; the website does **not** need it — only
+> `TAVILY_API_KEY` in `.env` is required.
+
 - **Self-repair:** on boot, `repairAiModelConfig()` rewrites unsupported/empty model names in the
   database to valid ones (and logs `[AI] Replacing unsupported Gemini model …`).
 - **Startup probe:** `probeAiProviders()` lists the models your `GEMINI_API_KEY` can see, reports
