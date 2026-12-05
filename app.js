@@ -72,7 +72,6 @@ const APP_REVISION = process.env.APP_REVISION || '2026-12-05-r10';
 const PREFERRED_GEMINI_MODEL = 'gemini-4-hydrogen';
 const DEFAULT_GEMINI_MODEL = PREFERRED_GEMINI_MODEL;
 const PREFERRED_GEMINI_FALLBACKS = 'gemini-3.8-flash,gemini-2.5-flash';
-const DEFAULT_GROQ_MODEL = '';
 
 /* Model names the providers have already retired — replaced at boot. */
 const RETIRED_MODEL_PATTERN = /gemini-1\.0|gemini-1\.5|gemini-2\.0-flash|llama-3\.1|llama-3\.3-70b-versatile/i;
@@ -3447,12 +3446,18 @@ app.post('/admin/ai-config/test', requireAdmin, requirePermission('ai.edit'), as
     if (!groqKey) {
       lines.push('Groq: no GROQ_API_KEY configured');
     } else {
-      const model = sanitizeModelName(((config && config.groqModels) || '').split(',')[0], DEFAULT_GROQ_MODEL);
-      try {
-        const out = await callGroq(groqKey, model, 'You are a health check.', [], 'Reply with the single word OK.');
-        lines.push(`Groq ${model}: OK ("${String(out.text).trim().slice(0, 40)}")`);
-      } catch (err) {
-        lines.push(`Groq ${model}: FAILED — ${err.message.slice(0, 180)}`);
+      const configuredGroq = ((config && config.groqModels) || '').split(',').map((s) => s.trim()).filter(Boolean);
+      const discoveredGroq = await listGroqModels(groqKey);
+      const candidates = [...new Set([...configuredGroq, ...discoveredGroq])].slice(0, 3);
+      if (candidates.length === 0) lines.push('Groq: no usable model found');
+      for (const model of candidates) {
+        try {
+          const out = await callGroq(groqKey, model, 'You are a health check.', [], 'Reply with the single word OK.');
+          lines.push(`Groq ${model}: OK ("${String(out.text).trim().slice(0, 20)}")`);
+          break;
+        } catch (err) {
+          lines.push(`Groq ${model}: FAILED — ${err.message.slice(0, 120)}`);
+        }
       }
     }
 
