@@ -1,7 +1,7 @@
 {
   "name": "yes-father-campaign",
   "version": "1.0.0",
-  "description": "Yes Father — Governor Hyacinth Alia 2027–2031 Re-Election Campaign Website",
+  "description": "Yes, Father — Governor Hyacinth Alia 2027–2031 Re-Election Campaign Website",
   "main": "app.js",
   "scripts": {
     "start": "node app.js",

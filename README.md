@@ -1,6 +1,6 @@
-# Yes Father — Governor Hyacinth Alia 2027–2031
+# Yes, Father — Governor Hyacinth Alia 2027–2031
 
-Campaign website and content-management platform for the **Yes Father** re-election campaign.
+Campaign website and content-management platform for the **Yes, Father** re-election campaign.
 It is a single Express application (`app.js`) with server-rendered EJS views and a MySQL database accessed through Sequelize.
 
 ## Features
@@ -336,7 +336,7 @@ immediately. Saving with `findOrCreate` also re-creates any key that was deleted
 - It closes on **any click outside** the panel (plus `Esc`, tabbing focus away, following a link, or
   resizing back to the desktop layout).
 - The wordmark's second line (`Gov. H.I. Alia 2027–2031`) is **bold and red (`--red-500`)** and is forced to
-  **exactly the same width** as `Yes Father`: the two lines share an `inline-grid` column and `fitBrand()`
+  **exactly the same width** as `Yes, Father`: the two lines share an `inline-grid` column and `fitBrand()`
   measures both without tracking, then letter-spaces whichever line is narrower. Re-run on
   `fonts.ready`, `load` and `resize`, so the widths stay equal after webfonts swap in.
 
@@ -567,15 +567,43 @@ The six “Vision for 2027–2031” cards on the home page are **not hard-coded
 
 ## Home hero layout
 
+- **Lede line breaks.** The hero copy is rendered as six deliberate lines:
+  `Official campaign home` / `for the re-election of` / **`His Excellency,`** / **`Reverend Father Dr`** /
+  `Hyacinth Iormem Alia,` / `Executive Governor of Benue State.` The two middle lines live in
+  `<span class="hero__lede-accent">` and get their own style — 900 weight, uppercase, letter-spaced and
+  **flag blue `#57C8FD`** with a soft glow — so the title stands out from the white body text.
 - `.hero__lede` → `.hero__actions` → `.hero__meta` are stacked with **~0.2 rem** between them on screens
   ≤ 820 px. (The home page used to re-apply 2 rem / 2.5 rem desktop margins *after* the shared stylesheet,
   which is why the gaps survived on mobile; those rules now use tight values and the mobile block wins.)
+- **Mobile action buttons** are one step larger and heavier: `.hero__actions .btn` → `font-size:.74rem`,
+  `padding:.44rem .3rem`, `font-weight:800` (was `.64rem` / 600-weight).
 - Only **two** meta items remain: **2023–2027** (Governance Record) and **2027–2031** (Second Term Vision).
   They sit on a single row that can never wrap — `.hero__meta{flex-wrap:nowrap}` and
   `white-space:nowrap` on both the label and the caption — so each date stays on one horizontal line at any
   screen width. The “Benue State / Federal Republic of Nigeria” item was removed.
 - The home credit is **centred** below the copy (`margin:.75rem auto 0`, `align-items:center`,
   `text-align:center`) on every screen size; page heroes keep the pinned, bottom-centred variant.
+
+### Hero media frame
+
+- The stage is **taller than before** (`--hero-ratio:3/4` instead of the old `4/5`; desktop cap raised from
+  420 px to **440 px**; mobile `4/3` with `max-height:34svh` instead of the old `16/9` / 29svh).
+- `home.ejs` measures each slide: a very tall picture grows the frame a little further (`--hero-ratio` is
+  clamped between `2/3` and `3/4`), landscape pictures keep the base shape, and `object-fit:cover` still
+  fills the frame exactly as before.
+- The slider’s `max-width` is set inline to `min(layout cap, natural image width)`, so the container is
+  **never wider than the image** it displays, while the width stays constant between slides. The layout cap
+  is re-measured (debounced) on resize and the values are recomputed on `load` / `loadedmetadata` /
+  slide change.
+
+## Brand wordmark
+
+The campaign is written **“Yes, Father”** everywhere: `APP_NAME` (`.env` / `.env.example`), the public and
+admin wordmarks, page titles, e-mail subjects and bodies, `package.json`, the favicon’s aria-label and the
+stored `site_title` / template rows — `rebrandLegacyWordmark()` converts any legacy row on boot, replacing
+only the brand token so admin-written copy is preserved. The header subtitle
+(`Gov. H.I. Alia 2027–2031`) is **flag red `#ED1111` at 900 weight** with a touch of letter-spacing, so it
+reads as a solid red line under the white wordmark.
 
 ## Hero credit line
 

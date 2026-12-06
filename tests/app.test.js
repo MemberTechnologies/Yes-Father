@@ -119,6 +119,49 @@ test('home hero: two meta items on one line, no Benue item, tight mobile spacing
   assert.match(html, /\.hero__content > \.hero-credit--inline\{[^}]*align-items:center[^}]*text-align:center/, 'credit is not centred');
 });
 
+test('home hero lede is broken into the requested lines with a distinct accent block', async () => {
+  const { html } = await new Session().get('/');
+  const start = html.indexOf('class="hero__lede"');
+  assert.ok(start > -1, 'hero lede missing');
+  const lede = html.slice(start, html.indexOf('</p>', start));
+  ['Official campaign home', 'for the re-election of', 'His Excellency,', 'Reverend Father Dr',
+    'Hyacinth Iormem Alia,', 'Executive Governor of Benue State.']
+    .forEach((line) => assert.ok(lede.includes(line), `missing lede line: ${line}`));
+  assert.equal((lede.match(/<br>/g) || []).length, 5, 'expected exactly five line breaks');
+  assert.match(lede, /<span class="hero__lede-accent">His Excellency,<br>Reverend Father Dr<\/span>/, 'the two accent lines are not grouped');
+  assert.match(html, /\.hero__lede-accent\{[^}]*font-weight:900[^}]*color:var\(--blue-400/, 'the accent block has no unique style');
+});
+
+test('the wordmark reads "Yes, Father" everywhere and the header subtitle is red and heavy', async () => {
+  const session = new Session();
+  for (const page of ['/', '/about', '/manifesto', '/login', '/register']) {
+    const { html } = await session.get(page);
+    assert.ok(!html.includes('Yes Father'), `${page} still shows the old wordmark`);
+    assert.ok(html.includes('Yes, Father'), `${page} is missing the new wordmark`);
+  }
+  const { html } = await session.get('/');
+  assert.match(html, /\.site-nav__title-sub\{[^}]*color:#ED1111/, 'the header subtitle is not red');
+  assert.match(html, /\.site-nav__title-sub\{[^}]*font-weight:900/, 'the header subtitle is not heavy');
+  assert.ok(html.includes('Gov. H.I. Alia 2027–2031'), 'the header subtitle text is missing');
+});
+
+test('the hero media frame is taller, ratio-aware and never wider than the image', async () => {
+  const { html } = await new Session().get('/');
+  assert.match(html, /\.hero-slider\{--hero-ratio:3\/4/, 'the base frame ratio was not raised');
+  assert.match(html, /\.hero-slider__stage\{position:relative;aspect-ratio:var\(--hero-ratio,3\/4\)/, 'stage does not use the ratio variable');
+  assert.match(html, /\.hero-slider\{width:100%;max-width:440px;\}/, 'the desktop width cap was not increased');
+  assert.match(html, /@media\(max-width:820px\)\{[\s\S]{0,900}?\.hero-slider\{--hero-ratio:4\/3/, 'no taller mobile ratio');
+  assert.match(html, /--hero-ratio,4\/3\);max-height:34svh/, 'the mobile frame height was not increased');
+  assert.match(html, /var MIN_RATIO = 2 \/ 3/, 'no clamp for very tall media');
+  assert.match(html, /stage\.style\.setProperty\('--hero-ratio'/, 'the stage ratio is never updated');
+  assert.match(html, /slider\.style\.maxWidth = Math\.round\(Math\.min\(layoutCap, w\)\)/, 'the container is not capped at the image width');
+});
+
+test('mobile hero action buttons are larger and bolder', async () => {
+  const { html } = await new Session().get('/');
+  assert.match(html, /@media\(max-width:820px\)\{[\s\S]{0,900}?\.hero__actions \.btn\{font-size:\.74rem;padding:\.44rem \.3rem;font-weight:800/, 'mobile action sizing not applied');
+});
+
 test('the home pillars are the seeded manifesto sectors, with images and detail links', async () => {
   const rows = await query('SELECT slug FROM manifesto_sectors WHERE is_published = 1 ORDER BY sort_order ASC, id ASC');
   const slugs = rows.map((row) => row.slug);

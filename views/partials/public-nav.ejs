@@ -5,7 +5,7 @@
         <img src="/favicon.png" alt="" width="34" height="34" class="site-nav__logo-img" data-brand-logo decoding="async">
       </span>
       <span class="site-nav__title">
-        <span class="site-nav__title-main">Yes Father</span>
+        <span class="site-nav__title-main">Yes, Father</span>
         <span class="site-nav__title-sub">Gov. H.I. Alia 2027–2031</span>
       </span>
     </a>
@@ -48,7 +48,7 @@
      rendered text width of the two lines as well. */
   .site-nav__title{display:inline-grid;line-height:1.1;gap:.06rem;}
   .site-nav__title-main{font-family:var(--font-display);font-weight:800;font-size:1.15rem;letter-spacing:-.02em;white-space:nowrap;}
-  .site-nav__title-sub{font-family:var(--font-display);font-size:.72rem;color:var(--red-500);font-weight:800;white-space:nowrap;}
+  .site-nav__title-sub{font-family:var(--font-display);font-size:.72rem;color:#ED1111;font-weight:900;letter-spacing:.01em;white-space:nowrap;}
   .site-nav__menu{display:flex;align-items:center;gap:1.5rem;}
   .site-nav__menu ul{display:flex;align-items:center;gap:.25rem;list-style:none;margin:0;padding:0;}
   .site-nav__menu a{display:inline-block;padding:.6rem .85rem;font-size:.92rem;font-weight:500;color:var(--ink-700);border-radius:var(--radius-sm);transition:color .2s,background .2s;}
@@ -120,7 +120,7 @@
   const sub=title&&title.querySelector('.site-nav__title-sub');
   /* Force the two wordmark lines to exactly the same rendered width: measure
      both without tracking, then letter-space whichever line is narrower.
-     ("GOV. H.I. ALIA 2027–2031" is bold + red and as wide as "YES FATHER".) */
+     ("GOV. H.I. ALIA 2027–2031" is bold + red and as wide as "YES, FATHER".) */
   const measure=(el)=>{
     const prevDisplay=el.style.display,prevWidth=el.style.width,
           prevWhite=el.style.whiteSpace,prevSpacing=el.style.letterSpacing;

@@ -18,10 +18,10 @@
       <div class="hero__content">
         <span class="hero__eyebrow">2027 — 2031</span>
         <h1 class="hero__title">
-          <span class="hero__brand">Yes Father</span>
+          <span class="hero__brand">Yes, Father</span>
           <span class="hero__title-sub"><%= (typeof site !== 'undefined' && site && site.site_tagline) ? site.site_tagline : 'Consolidating the Divine Mandate. Building a Greater Benue.' %></span>
         </h1>
-        <p class="hero__lede">Official campaign home for the re-election of His Excellency <strong>Reverend Father Hyacinth Iormem Alia</strong>, Executive Governor of Benue State.</p>
+        <p class="hero__lede">Official campaign home<br>for the re-election of<br><span class="hero__lede-accent">His Excellency,<br>Reverend Father Dr</span><br>Hyacinth Iormem Alia,<br>Executive Governor of Benue State.</p>
         <div class="hero__actions">
           <a href="/scorecard" class="btn btn--gold">View the Scorecard</a>
           <a href="/manifesto" class="btn btn--ghost">Read the Manifesto</a>
@@ -88,12 +88,49 @@
       if (!slider) return;
       var slides = Array.prototype.slice.call(slider.querySelectorAll('[data-hero-slide]'));
       var dots = Array.prototype.slice.call(slider.querySelectorAll('[data-hero-dot]'));
+      var stage = slider.querySelector('.hero-slider__stage');
+
+      /* Media frame: the width is capped at the picture's own width (so the container
+         is never wider than the image) and the height grows slightly when the picture
+         is taller — clamped between 2/3 and the 3/4 base — while object-fit:cover keeps
+         the image filling the frame. */
+      var MIN_RATIO = 2 / 3;
+      var BASE_RATIO = 3 / 4;
+      var layoutCap = 0;
+      var index = 0;
+
+      function measureLayoutCap() {
+        if (!stage) return;
+        slider.style.maxWidth = '';
+        layoutCap = slider.getBoundingClientRect().width || 0;
+      }
+      function mediaOf(slide) { return slide ? slide.querySelector('img, video') : null; }
+      function fitStage() {
+        if (!stage) return;
+        var media = mediaOf(slides[index]);
+        if (!media) return;
+        var w = media.naturalWidth || media.videoWidth || 0;
+        var h = media.naturalHeight || media.videoHeight || 0;
+        if (!w || !h) return;
+        if (!layoutCap) measureLayoutCap();
+        var ratio = Math.max(MIN_RATIO, Math.min(BASE_RATIO, w / h));
+        stage.style.setProperty('--hero-ratio', String(ratio));
+        if (layoutCap) slider.style.maxWidth = Math.round(Math.min(layoutCap, w)) + 'px';
+      }
+      function watchMedia(media) {
+        if (!media) return;
+        if (media.tagName === 'VIDEO') media.addEventListener('loadedmetadata', fitStage);
+        else media.addEventListener('load', fitStage);
+      }
+
       if (slides.length < 2) {
         var only = slides[0] && slides[0].querySelector('video');
         if (only) { only.muted = true; var p = only.play(); if (p && p.catch) p.catch(function () {}); }
+        watchMedia(mediaOf(slides[0]));
+        fitStage();
         return;
       }
-      var index = 0;
+
       var timer = null;
       var delay = Math.max(1500, parseInt(slider.getAttribute('data-interval'), 10) || 3000);
 
@@ -110,6 +147,7 @@
           }
         });
         dots.forEach(function (dot, i) { dot.classList.toggle('is-active', i === index); });
+        fitStage();
       }
       function stop() { if (timer) { clearInterval(timer); timer = null; } }
       function start() { stop(); timer = setInterval(function () { show(index + 1); }, delay); }
@@ -121,6 +159,15 @@
       slider.addEventListener('mouseleave', start);
       slider.addEventListener('focusin', stop);
       slider.addEventListener('focusout', start);
+
+      slides.forEach(function (slide) { watchMedia(mediaOf(slide)); });
+
+      /* Re-measure the layout cap when the viewport changes (max-width is inline). */
+      var resizeTimer = null;
+      window.addEventListener('resize', function () {
+        if (resizeTimer) clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(function () { layoutCap = 0; fitStage(); }, 150);
+      });
 
       if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) { show(0); return; }
       show(0);
@@ -288,7 +335,7 @@
       <div class="section__head">
         <span class="eyebrow">Updates</span>
         <h2 class="section__title">Latest from the Campaign</h2>
-        <p class="section__subtitle">News, announcements and official communications from the Yes Father campaign organisation.</p>
+        <p class="section__subtitle">News, announcements and official communications from the Yes, Father campaign organisation.</p>
       </div>
       <% if (latestNews && latestNews.length > 0) { %>
         <div class="news-grid">
@@ -377,8 +424,15 @@
   @media(max-width:900px){.hero__inner{grid-template-columns:1fr;gap:3rem;}}
   .hero h1,.hero h2{color:#fff;}
   .hero__title{font-size:clamp(2.1rem,5vw,3.6rem);font-weight:800;line-height:1.08;margin-bottom:1.35rem;letter-spacing:-.03em;}
-  .hero__lede{font-size:1.1rem;color:rgba(255,255,255,.88);max-width:580px;margin:0 auto .7rem;}
+  .hero__lede{font-size:1.1rem;color:rgba(255,255,255,.88);max-width:580px;margin:0 auto .7rem;line-height:1.5;}
   .hero__lede strong{color:var(--gold-400);}
+  /* "His Excellency, / Reverend Father Dr" — distinct accent lines */
+  .hero__lede-accent{
+    display:inline-block;margin:.16rem 0;
+    font-family:var(--font-display);font-weight:900;font-size:1.08em;
+    letter-spacing:.045em;text-transform:uppercase;color:var(--blue-400,#57c8fd);
+    text-shadow:0 2px 12px rgba(87,200,253,.45);
+  }
   .hero__actions{display:flex;flex-wrap:wrap;justify-content:center;gap:.9rem;margin:0 0 .8rem;}
   .hero__meta{display:flex;flex-wrap:nowrap;justify-content:center;gap:2rem;margin:0;padding-top:.9rem;border-top:1px solid rgba(255,255,255,.15);}
   .hero__meta-item{display:flex;flex-direction:column;min-width:0;}
@@ -386,7 +440,8 @@
   .hero__meta-item span{font-size:.82rem;color:rgba(255,255,255,.7);text-transform:uppercase;letter-spacing:.06em;white-space:nowrap;}
   /* Mobile: lede → actions → meta sit tightly together; the two dates stay on one line. */
   @media(max-width:820px){
-    .hero__lede{margin:0 0 .18rem;padding:0;}
+    .hero__lede{margin:0 0 .18rem;padding:0;font-size:.68rem;line-height:1.22;}
+    .hero__lede-accent{font-size:1.04em;letter-spacing:.03em;margin:.1rem 0;}
     .hero__actions{margin:0 0 .22rem;padding:0;gap:.3rem;}
     .hero__meta{margin:0;padding:.2rem 0 0;gap:.55rem;}
     .hero__meta-item strong{font-size:.72rem;}

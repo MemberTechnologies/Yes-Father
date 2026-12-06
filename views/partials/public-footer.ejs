@@ -1,6 +1,6 @@
 <footer class="site-footer">
   <div class="container">
-    <p>&copy; 2026 Yes Father Campaign. All rights reserved.</p>
+    <p>&copy; 2026 Yes, Father Campaign. All rights reserved.</p>
     <p>Powered By: <a href="https://membertechnologies.com.ng" target="_blank" rel="noopener">Member Technologies</a></p>
   </div>
 </footer>
@@ -58,7 +58,7 @@
   .auth-card__side h2{font-size:1.35rem;margin-bottom:.4rem;}
   .auth-card__side p{font-size:.92rem;margin-bottom:.9rem;}
 
-  /* header brand: "YES FATHER" is widened at runtime (public-nav.ejs) until it
+  /* header brand: "YES, FATHER" is widened at runtime (public-nav.ejs) until it
      is exactly as wide as the "Gov. H.I. Alia 2027–2031" line below it. */
   .site-nav__inner{padding:.55rem 0;}
   .site-nav__title{display:inline-flex;flex-direction:column;align-items:flex-start;line-height:1.05;}
@@ -334,8 +334,11 @@
 
   /* --- slideshow stage --- */
   .hero__media{position:relative;z-index:2;min-width:0;}
-  .hero-slider{position:relative;border-radius:16px;overflow:hidden;background:#04231a;border:2px solid rgba(255,255,255,.24);box-shadow:0 22px 50px rgba(0,0,0,.45);}
-  .hero-slider__stage{position:relative;aspect-ratio:4/5;}
+  .hero-slider{--hero-ratio:3/4;position:relative;border-radius:16px;overflow:hidden;background:#04231a;border:2px solid rgba(255,255,255,.24);box-shadow:0 22px 50px rgba(0,0,0,.45);}
+  /* Height comes from --hero-ratio (taller than the old 4/5). home.ejs measures each
+     slide: tall media grows the frame slightly and the width is capped at the image's
+     own width, so the container is never wider than the picture it shows. */
+  .hero-slider__stage{position:relative;aspect-ratio:var(--hero-ratio,3/4);}
   .hero-slide{position:absolute;inset:0;margin:0;opacity:0;transition:opacity .55s ease;pointer-events:none;}
   .hero-slide.is-active{opacity:1;pointer-events:auto;z-index:1;}
   .hero-slide__media{display:block;width:100%;height:100%;object-fit:cover;}
@@ -479,7 +482,7 @@
   .hero__meta{justify-content:center;}
   .hero__meta-item{text-align:center;}
   .hero__media{display:flex;justify-content:center;width:100%;}
-  .hero-slider{width:100%;max-width:420px;}
+  .hero-slider{width:100%;max-width:440px;}
   .hero-slide__caption{align-items:center;text-align:center;}
 
   /* CTA actions centred */
@@ -495,19 +498,19 @@
     .hero__brand{font-size:clamp(1.25rem,6.4vw,1.75rem);}
     .hero__title-sub{font-size:.72rem;margin:.1rem 0 0;}
     .hero__lede{font-size:.7rem;line-height:1.26;margin:.15rem 0 .28rem;}
-    .hero__actions{gap:.25rem;}
-    .hero__actions .btn{font-size:.64rem;padding:.36rem .16rem;}
+    .hero__actions{gap:.3rem;}
+    .hero__actions .btn{font-size:.74rem;padding:.44rem .3rem;font-weight:800;letter-spacing:.01em;}
     .hero__meta{margin:.28rem 0 0;padding:.22rem 0 0;gap:.2rem;}
     .hero__meta-item strong{font-size:.68rem;}
     .hero__meta-item span{font-size:.46rem;}
-    .hero-slider{max-width:none;}
-    .hero-slider__stage{aspect-ratio:16/9;max-height:29svh;}
+    .hero-slider{--hero-ratio:4/3;max-width:none;}
+    .hero-slider__stage{aspect-ratio:var(--hero-ratio,4/3);max-height:34svh;}
     .hero-slide__caption{padding:.35rem .45rem;}
     .hero-slide__caption strong{font-size:.76rem;}
     .hero-slide__caption span{font-size:.66rem;}
   }
   @media(max-width:820px) and (max-height:640px){
-    .hero-slider__stage{max-height:23svh;}
+    .hero-slider__stage{max-height:27svh;}
     .hero__lede{font-size:.66rem;}
     .hero__meta-item span{font-size:.42rem;}
   }
@@ -527,12 +530,12 @@
     .hero__actions{margin:0;padding:0;}
     .hero__meta{margin:0;padding:0;border-top:1px solid rgba(255,255,255,.18);}
     .hero__media{margin:0;padding:0;}
-    /* hero_media: reverted to the previous sizing */
-    .hero-slider__stage{aspect-ratio:16/9;max-height:29svh;}
+    /* hero_media: taller stage, height driven by --hero-ratio (see home.ejs) */
+    .hero-slider__stage{aspect-ratio:var(--hero-ratio,4/3);max-height:34svh;}
     .hero-slide__caption{padding:.3rem .4rem;}
   }
   @media(max-width:820px) and (max-height:640px){
-    .hero-slider__stage{max-height:23svh;}
+    .hero-slider__stage{max-height:27svh;}
   }
 
 </style>

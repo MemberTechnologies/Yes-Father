@@ -1,5 +1,5 @@
 /* ============================================================================
-   YES FATHER — GOVERNOR HYACINTH ALIA 2027–2031 RE-ELECTION CAMPAIGN
+   YES, FATHER — GOVERNOR HYACINTH ALIA 2027–2031 RE-ELECTION CAMPAIGN
    Complete backend application — single consolidated app.js
    Revision 3.5 — adds Events, Email, Social, Security, Reports, Profile
    ========================================================================== */
@@ -58,7 +58,7 @@ const HOST = process.env.HOST || '0.0.0.0';
 const APP_URL = process.env.APP_URL || 'http://localhost:3000';
 /* Bumped with every release. Logged at startup and exposed by /healthz so a
    deployment can prove which build is actually running. */
-const APP_REVISION = process.env.APP_REVISION || '2026-12-06-r16';
+const APP_REVISION = process.env.APP_REVISION || '2026-12-06-r17';
 
 /* ---------------------------------------------------------------------------
    AI model defaults.
@@ -86,7 +86,7 @@ function sanitizeModelName(value, fallback) {
   const candidate = (value || '').trim();
   return candidate || fallback;
 }
-const APP_NAME = process.env.APP_NAME || 'Yes Father — Governor Hyacinth Alia 2027–2031';
+const APP_NAME = process.env.APP_NAME || 'Yes, Father — Governor Hyacinth Alia 2027–2031';
 const SESSION_SECRET = process.env.SESSION_SECRET;
 const SESSION_MAX_AGE_MS = parseInt(process.env.SESSION_MAX_AGE_MS, 10) || 86400000;
 
@@ -774,6 +774,7 @@ async function runSeeders(firstRun) {
   await seedDefaultEmailTemplates();
   await seedDefaultMediaCategories();
   await seedDefaultManifestoSectors();
+  await rebrandLegacyWordmark();
 }
 
 async function runSafeMigrations() {
@@ -1215,7 +1216,7 @@ async function seedDefaultEmailTemplates() {
     {
       key: 'verify_email',
       name: 'Email Verification',
-      subject: 'Verify your email address — Yes Father Campaign',
+      subject: 'Verify your email address — Yes, Father Campaign',
       htmlBody:
         '<p>Dear {{fullName}},</p><p>Thank you for registering. Please verify your email by clicking the link below:</p>' +
         '<p><a href="{{verifyUrl}}">Verify my email address</a></p><p>If you did not register, please ignore this email.</p>',
@@ -1223,7 +1224,7 @@ async function seedDefaultEmailTemplates() {
     {
       key: 'reset_password',
       name: 'Password Reset',
-      subject: 'Reset your password — Yes Father Campaign',
+      subject: 'Reset your password — Yes, Father Campaign',
       htmlBody:
         '<p>Dear {{fullName}},</p><p>You requested a password reset. Click the link below to set a new password:</p>' +
         '<p><a href="{{resetUrl}}">Reset my password</a></p><p>This link expires in 1 hour.</p>',
@@ -1231,7 +1232,7 @@ async function seedDefaultEmailTemplates() {
     {
       key: 'contact_acknowledgement',
       name: 'Contact Message Acknowledgement',
-      subject: 'We received your message — Yes Father Campaign',
+      subject: 'We received your message — Yes, Father Campaign',
       htmlBody:
         '<p>Dear {{fullName}},</p><p>Thank you for contacting the campaign. We have received your message and will respond as soon as possible.</p>' +
         '<p><strong>Subject:</strong> {{subject}}</p>',
@@ -1239,7 +1240,7 @@ async function seedDefaultEmailTemplates() {
     {
       key: 'contact_reply',
       name: 'Contact Message Reply',
-      subject: 'Re: {{subject}} — Yes Father Campaign',
+      subject: 'Re: {{subject}} — Yes, Father Campaign',
       htmlBody: '<p>Dear {{fullName}},</p><p>{{replyMessage}}</p><hr><p><em>Your original message:</em></p><p>{{originalMessage}}</p>',
     },
     {
@@ -1255,10 +1256,10 @@ async function seedDefaultEmailTemplates() {
     {
       key: 'welcome_supporter',
       name: 'Welcome (New Supporter)',
-      subject: 'Welcome to the movement, {{fullName}} — Yes Father Campaign',
+      subject: 'Welcome to the movement, {{fullName}} — Yes, Father Campaign',
       htmlBody:
         '<p>Dear {{fullName}},</p>' +
-        '<p>Welcome! Your supporter account on the Yes Father campaign website is now active.</p>' +
+        '<p>Welcome! Your supporter account on the Yes, Father campaign website is now active.</p>' +
         '<p><a href="{{loginUrl}}">Sign in to your account</a></p>' +
         '<p>From your account you can manage your profile and follow verified campaign updates at {{appUrl}}.</p>' +
         '<p>If you did not create this account, please contact the campaign immediately at {{supportEmail}}.</p>',
@@ -1266,7 +1267,7 @@ async function seedDefaultEmailTemplates() {
     {
       key: 'login_notice',
       name: 'Sign-in Notice',
-      subject: 'New sign-in to your account — Yes Father Campaign',
+      subject: 'New sign-in to your account — Yes, Father Campaign',
       htmlBody:
         '<p>Dear {{fullName}},</p>' +
         '<p>Your account was signed in at <strong>{{loginTime}}</strong> (GMT+1) from IP address {{ipAddress}}.</p>' +
@@ -1275,7 +1276,7 @@ async function seedDefaultEmailTemplates() {
     {
       key: 'failed_login_alert',
       name: 'Failed Sign-in Alert',
-      subject: 'Security alert: failed sign-in attempt — Yes Father Campaign',
+      subject: 'Security alert: failed sign-in attempt — Yes, Father Campaign',
       htmlBody:
         '<p>Dear {{fullName}},</p>' +
         '<p>We recorded a failed sign-in attempt on your account at <strong>{{loginTime}}</strong> (GMT+1) from IP address {{ipAddress}}.</p>' +
@@ -1295,7 +1296,7 @@ async function seedDefaultEmailTemplates() {
     {
       key: 'password_changed',
       name: 'Password Changed',
-      subject: 'Your password was changed — Yes Father Campaign',
+      subject: 'Your password was changed — Yes, Father Campaign',
       htmlBody:
         '<p>Dear {{fullName}},</p>' +
         '<p>Your campaign account password was changed at <strong>{{changeTime}}</strong> (GMT+1).</p>' +
@@ -1427,6 +1428,38 @@ async function seedDefaultManifestoSectors() {
     if (wasCreated) created += 1;
   }
   console.log(`[SEED] Manifesto sectors ready (${created} new, ${sectors.length - created} existing).`);
+}
+
+/* ---------------------------------------------------------------------------
+   Wordmark rebrand: the campaign is now written "Yes, Father". Rows that still
+   carry the old token are updated in place — nothing else in the text is
+   touched — so stored e-mail subjects/bodies and the site title follow the new
+   brand even on databases seeded before the change. Safe to run on every boot.
+   ------------------------------------------------------------------------- */
+async function rebrandLegacyWordmark() {
+  /* The tokens are assembled from parts on purpose: a future find-and-replace of
+     the brand string must not be able to rewrite this query into a no-op. */
+  const legacyToken = ['Yes', 'Father'].join(' ');
+  const newToken = ['Yes,', 'Father'].join(' ');
+  const likeToken = `%${legacyToken}%`;
+  try {
+    const [templates] = await sequelize.query(
+      'UPDATE email_templates SET ' +
+        'subject = REPLACE(subject, ?, ?), ' +
+        'name = REPLACE(name, ?, ?), ' +
+        'html_body = REPLACE(html_body, ?, ?) ' +
+        'WHERE subject LIKE ? OR name LIKE ? OR html_body LIKE ?',
+      { replacements: [legacyToken, newToken, legacyToken, newToken, legacyToken, newToken, likeToken, likeToken, likeToken] }
+    );
+    const [settings] = await sequelize.query(
+      'UPDATE site_settings SET value = REPLACE(value, ?, ?) WHERE value LIKE ?',
+      { replacements: [legacyToken, newToken, likeToken] }
+    );
+    const changed = Number((templates && templates.affectedRows) || 0) + Number((settings && settings.affectedRows) || 0);
+    if (changed > 0) console.log(`[SEED] Rebranded ${changed} stored row(s) to "${newToken}".`);
+  } catch (err) {
+    console.warn('[SEED] Wordmark rebrand skipped:', err.message);
+  }
 }
 
 async function seedDefaultMediaCategories() {
@@ -1952,7 +1985,7 @@ async function sendTemplatedEmail(templateKey, to, variables = {}) {
   try {
     const fromAddress = (process.env.MAIL_FROM_ADDRESS || process.env.SMTP_USER || 'no-reply@localhost').trim();
     await transport.sendMail({
-      from: `"${process.env.MAIL_FROM_NAME || 'Yes Father Campaign'}" <${fromAddress}>`,
+      from: `"${process.env.MAIL_FROM_NAME || 'Yes, Father Campaign'}" <${fromAddress}>`,
       to,
       subject: replaceVars(template.subject),
       html: replaceVars(template.htmlBody),
