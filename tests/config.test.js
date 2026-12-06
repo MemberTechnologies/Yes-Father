@@ -91,6 +91,16 @@ test('the super administrator was seeded from .env', async () => {
   assert.equal(Number(rows[0].isSuper), 1);
 });
 
+test('the deployment helper recovers from the cPanel pull conflict', () => {
+  const script = fs.readFileSync(path.join(ROOT, 'scripts', 'safe-pull.sh'), 'utf8');
+  assert.match(script, /git fetch --prune origin/, 'no fetch');
+  assert.match(script, /\.server\.bak/, 'conflicting files are not backed up');
+  assert.match(script, /git pull --ff-only/, 'not a fast-forward pull');
+  assert.match(script, /ls-files --others/, 'untracked collisions are not handled');
+  assert.match(script, /rev-parse --short HEAD/, 'the result is not verified');
+  assert.match(script, /npm install --omit=dev/, 'no dependency reminder');
+});
+
 test('the local mail monitor (Mailpit) used by the e2e suite is reachable', async () => {
   const transport = nodemailer.createTransport({
     host: '127.0.0.1',

@@ -113,42 +113,85 @@ git pull origin main
 On cPanel without a terminal: **File Manager → application root → rename/delete the listed file →
 Git Version Control → Update from Remote.**
 
-### "Your local changes … would be overwritten by merge"
+### "Your local changes … would be overwritten by merge" (cPanel stops updating)
 
-This error means a **tracked file was edited on the server** (or left modified by an earlier aborted
-merge), so the pull refuses to overwrite it. It is never a problem in the repository itself.
+```
+error: Your local changes to the following files would be overwritten by merge:
+        app.js
+Please commit your changes or stash them before you merge.
+Aborting
+```
 
-**Terminal (cPanel → Terminal):**
+Git is protecting a file that was **edited inside the deployment** (directly on the server, by an older
+aborted update, or by an editor opened over FTP). The repository is fine — the server's copy simply differs
+from the commit being pulled, so `Update from Remote` refuses to overwrite it.
+
+**Step 0 — see what the server actually changed (10 seconds, worth it):**
+
+```bash
+cd ~/yes-father            # the path shown in cPanel → Git™ Version Control → Manage
+git status --short
+git diff -- app.js | head -80
+```
+
+If that diff contains a real hotfix, keep it (the steps below save it as `app.js.server.bak`); move it into
+`.env` or into the repository instead of leaving it as a server edit.
+
+**Option A — the tested helper (recommended).** It handles both this error and the “untracked working tree
+files would be overwritten” variant:
 
 ```bash
 cd ~/yes-father
-# keep the server version as a backup, then let the merge write the file
-mv views/partials/public-header.ejs views/partials/public-header.ejs.server.bak
-git pull origin main
-# (nothing you wanted to keep? delete the .bak instead of re-applying it)
-```
-
-Or run the bundled helper, which backs up **every** locally changed tracked file first:
-
-```bash
 bash scripts/safe-pull.sh
 ```
 
-**cPanel without a terminal:** File Manager → application root → open the folder named in the error →
-rename the file to `*.server.bak` → Git Version Control → **Update from Remote**.
+It fetches, prints the incoming commits, copies every conflicting local file to `<file>.server.bak`, removes
+it so the merge can write, pulls fast-forward (merging only if the branch diverged), then verifies
+`HEAD == origin/main` and reminds you to run `npm install` when `package.json` changed. `*.server.bak` is
+git-ignored, so the next update is not blocked by the backups.
 
-**Want to throw away every local change instead** (server edits are not needed):
+*Verified on a throwaway repository that reproduces this exact failure:* plain `git pull` aborts with the
+message above; the script exits `0`, lands on the new commit, keeps `app.js.server.bak` with the server's
+version and reports `HEAD == origin/main`.
+
+**Option B — one file, manual (what the error asks for):**
 
 ```bash
-git fetch origin main
-git reset --hard origin/main
-git clean -fd -e node_modules -e .env -e stderr.log -e public/uploads
+cd ~/yes-father
+cp -f app.js app.js.server.bak      # keep the server's version
+git checkout -- app.js              # or: rm -f app.js
+git pull --ff-only origin main
 ```
 
-> **Why it happens / how to avoid it:** never edit tracked files directly on the host. Site content
-> belongs in the database (Website Config, news, manifesto…), secrets in `.env`, and everything else in
-> the repository. `.gitattributes` now forces LF line endings on checkout so a Windows checkout can no
-> longer create phantom "local changes" on the Linux host.
+**Option C — cPanel without a terminal:** File Manager → application root → rename the offending file to
+`app.js.server.bak` → **Git™ Version Control → Manage → Update from Remote**. (Renaming removes the file from
+Git's view, which is all Git needs.)
+
+**Option D — throw every server edit away** (only when you are certain nothing local matters):
+
+```bash
+cd ~/yes-father
+git fetch origin main
+git reset --hard origin/main
+git clean -fd -e node_modules -e .env -e stderr.log -e public/uploads -e '*.server.bak'
+```
+
+**After any of the above:**
+
+```bash
+npm install --omit=dev     # only when package.json / package-lock.json changed
+# cPanel → Setup Node.js App → Restart
+curl -s https://yes-father.com/healthz | grep -o '"revision":"[^"]*"'   # → 2026-12-06-r15
+```
+
+Then inspect any `*.server.bak` files (`git diff --no-index app.js app.js.server.bak`), fold anything worth
+keeping into `.env` or the repo, and delete them.
+
+> **Why it happens / how to avoid it:** never edit tracked files directly on the host. Site content belongs in
+> the database (Website Config, news, manifesto…), secrets in `.env`, everything else in the repository.
+> `.gitattributes` forces LF line endings, so a Windows checkout can no longer create phantom “local changes”
+> on the Linux host, and `*.server.bak` is ignored so backups never block a later update.
+
 
 ### Admin sign-in troubleshooting
 

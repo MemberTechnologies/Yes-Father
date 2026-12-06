@@ -37,6 +37,8 @@ database/backups/
 logs/
 *.log
 stderr.log*
+# Backups created by scripts/safe-pull.sh on the server
+*.server.bak
 .cache/
 coverage/
 dist/
