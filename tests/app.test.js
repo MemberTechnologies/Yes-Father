@@ -548,6 +548,69 @@ test('leadership officials follow the hierarchy position set in the admin', asyn
   }
 });
 
+test('scorecard, media and leadership filters collapse into one button on mobile', async () => {
+  /* the scorecard toolbar only renders when at least one project exists */
+  const stamp = Date.now();
+  const publication = await query(
+    'INSERT INTO scorecard_publications (title, slug, description, is_published, show_on_teaser, sort_order, created_at, updated_at) VALUES (?,?,?,1,0,0,NOW(),NOW())',
+    [`QA Filter Publication ${stamp}`, `qa-filter-publication-${stamp}`, 'Filter fixture.']
+  );
+  const project = await query(
+    'INSERT INTO scorecard_pages (publication_id, page_number, title, caption, description_html, sector, project_location, project_date, media_type, media_path, thumbnail_path, is_published, show_on_teaser, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,1,0,NOW(),NOW())',
+    [publication.insertId, 1, `QA Filter Project ${stamp}`, 'Filter fixture caption.', '<p>Details</p>', 'Health', 'Otukpo', '2025-08-01', 'image', '/uploads/scorecard/qa-filter.jpg', '/uploads/scorecard/qa-filter.jpg']
+  );
+
+  try {
+    const session = new Session();
+    const pages = { '/scorecard': 'scFilters', '/media': 'mediaFilters', '/leadership': 'leadFilters' };
+    for (const [page, panelId] of Object.entries(pages)) {
+      const { status, html } = await session.get(page);
+      assert.equal(status, 200, `${page} returned ${status}`);
+      assert.ok(html.includes('data-filter-shell'), `${page} has no filter shell`);
+      assert.ok(html.includes(`aria-controls="${panelId}"`), `${page} toggle does not control ${panelId}`);
+      assert.ok(html.includes(`id="${panelId}" data-filter-sheet`), `${page} filter sheet is missing`);
+      assert.ok(html.includes('data-filter-badge'), `${page} has no active-filter badge`);
+      assert.ok(html.includes('data-filter-close'), `${page} has no way to close the sheet`);
+      /* desktop must stay exactly as it was: the wrappers are layout-transparent */
+      assert.match(html, /\.filter-shell,\.filter-sheet\{display:contents;\}/, `${page} desktop filter layout was changed`);
+      assert.match(html, /@media\(max-width:760px\)\{[\s\S]{0,1200}?\.filter-sheet\.is-open\{display:flex/, `${page} has no mobile filter sheet`);
+    }
+
+    const media = await session.get('/media');
+    assert.ok(media.html.includes('filter-inline-submit'), 'the media inline submit is not marked for mobile hiding');
+    const leadership = await session.get('/leadership');
+    assert.ok(leadership.html.includes('filter-inline-actions'), 'the leadership action row is not marked for mobile hiding');
+    assert.ok(leadership.html.includes('Filter officials'), 'the leadership sheet title is missing');
+  } finally {
+    await query('DELETE FROM scorecard_pages WHERE id = ?', [project.insertId]);
+    await query('DELETE FROM scorecard_publications WHERE id = ?', [publication.insertId]);
+  }
+});
+
+test('the collapsed biography TOC sits at the top-left of the about content', async () => {
+  const stamp = Date.now();
+  const row = await query(
+    'INSERT INTO about_content (section_key, title, content_html, content_plain, sort_order, is_published, created_at, updated_at) VALUES (?,?,?,?,0,1,NOW(),NOW())',
+    [`qa-toc-${stamp}`, `QA TOC Section ${stamp}`, '<p>Fixture.</p>', 'Fixture.']
+  );
+  try {
+    const { status, html } = await new Session().get('/about');
+    assert.equal(status, 200);
+    assert.match(html, /\.about-toc\.is-collapsed\{\s*position:static;width:fit-content/, 'the collapsed TOC is not in flow');
+    assert.ok(!/\.about-toc\.is-collapsed\{[^}]*position:fixed/.test(html), 'the collapsed TOC is still pinned to the viewport');
+    assert.match(html, /@media\(max-width:900px\)\{[\s\S]{0,1200}?\.about-toc\.is-collapsed\{position:static/, 'the mobile collapsed TOC still floats');
+    /* the pill is the first item of the (single-column) collapsed layout */
+    assert.match(html, /\.about-layout\.is-toc-collapsed\{grid-template-columns:minmax\(0,1fr\);\}/, 'the collapsed layout is not single-column');
+    const tocPos = html.indexOf('id="aboutToc"');
+    const contentPos = html.indexOf('class="about-content"');
+    assert.ok(tocPos > -1 && contentPos > -1, 'the biography layout did not render');
+    assert.ok(tocPos < contentPos, 'the TOC no longer precedes the biography');
+    assert.ok(html.includes(`QA TOC Section ${stamp}`), 'the fixture section is missing from the page');
+  } finally {
+    await query('DELETE FROM about_content WHERE id = ?', [row.insertId]);
+  }
+});
+
 test('only permitted admins can add, edit, publish and delete leadership officials', async () => {
   /* anonymous visitors cannot even reach the manager */
   const anonGet = await new Session().get('/admin/leadership');

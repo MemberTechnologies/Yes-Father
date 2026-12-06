@@ -58,7 +58,7 @@ const HOST = process.env.HOST || '0.0.0.0';
 const APP_URL = process.env.APP_URL || 'http://localhost:3000';
 /* Bumped with every release. Logged at startup and exposed by /healthz so a
    deployment can prove which build is actually running. */
-const APP_REVISION = process.env.APP_REVISION || '2026-12-06-r18';
+const APP_REVISION = process.env.APP_REVISION || '2026-12-06-r19';
 
 /* ---------------------------------------------------------------------------
    AI model defaults.

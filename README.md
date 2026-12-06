@@ -366,9 +366,11 @@ immediately. Saving with `findOrCreate` also re-creates any key that was deleted
 - Dark panel at the left of a two-column grid; the biography (`.about-content`) is **always to the right
   of it** — the columns are `minmax(0,40%) minmax(0,1fr)` on phones and `minmax(0,260px) minmax(0,1fr)`
   above 900 px, so the aside is 40 % of the screen on mobile and never stacks above the text.
-- **Collapsed = floating button.** `is-collapsed` turns the panel into a pill pinned
-  `position:fixed; left:1rem; bottom:1rem` (z-index 860) that stays visible while scrolling; the biography
-  then spans the full width (`.about-layout.is-toc-collapsed`). `▾` rotates to `▴` to reopen.
+- **Collapsed = compact pill at the top-left of the biography.** `is-collapsed` turns the panel into a
+  self-width pill that stays **in normal flow** (`position:static`, `width:fit-content`) and is therefore
+  rendered as the first item of the content column — the top-left of the about-content area — on desktop and
+  mobile alike (it used to be a `position:fixed` button pinned to the bottom-left of the viewport). The
+  biography then spans the full width (`.about-layout.is-toc-collapsed`). `▾` rotates to `▴` to reopen.
 - **Closes on an outside click** (or `Esc`, or after following a section link), and the state is remembered
   in `localStorage` (`yf.aboutToc.collapsed`); phones start collapsed.
 - Both grid tracks are `minmax(0, …)`, children are `min-width:0; max-width:100%` and long words wrap
@@ -610,6 +612,42 @@ The six “Vision for 2027–2031” cards on the home page are **not hard-coded
   summary, feature image, the complete content, the same tab aside with the active tab marked
   (`aria-current="page"`), previous/next navigation, a contact CTA and a standard **404** for unknown or
   unpublished slugs. The AI assistant now cites these pages (`/manifesto/<slug>`) in its source lines.
+
+## Mobile filter sheets (scorecard, media, leadership)
+
+On phones the filter controls on **/scorecard**, **/media** and **/leadership** no longer stack into a tall
+block: one **⚙ Filters** button opens a bottom-sheet modal holding every control (search, selects, reset and
+apply), with a sticky title bar and footer.
+
+- **Desktop is unchanged.** Each toolbar is wrapped in `.filter-shell` + `.filter-sheet`, which are
+  `display:contents` above 760 px — invisible to layout — so the search box, selects and buttons stay exactly
+  where they were. The toggle, sheet header/footer and backdrop are `display:none` on desktop.
+- **Below 760 px** the sheet is `position:fixed; bottom:0` (z-index 1410, backdrop 1400), locks page scroll
+  (`body.is-filter-open`) and closes on ✕, the backdrop, `Cancel`/`Show results`, `Esc`, or when the viewport
+  grows back to the desktop layout.
+- The button carries a **red count badge** with the number of active filters (empty “All …” selects and the
+  sort order are not counted). Scorecard filters apply live, so picking a select there closes the sheet;
+  media and leadership submit with **Apply filters**.
+- The inline submit/action rows (`.filter-inline-submit`, `.filter-inline-actions`) are hidden below 760 px
+  only, so nothing is duplicated. Markup: `views/public/scorecard.ejs`, `media.ejs`, `leadership.ejs`;
+  CSS + behaviour: `views/partials/public-footer.ejs`.
+
+## Browser console messages that do not come from this site
+
+Some messages are produced by the **browser**, not by the campaign site, and cannot be fixed in the code:
+
+| Message | Who emits it | Impact |
+| --- | --- | --- |
+| `OTS parsing error: Size of decompressed WOFF 2.0 is less than compressed size` (`normal?lang=auto`) | Chrome’s built-in translation, which injects Google Translate assets and decodes a WOFF2 font | None — a font-decode notice from an injected stylesheet |
+| `The powerPreference option is currently ignored when calling requestAdapter() on Windows` and `No available adapters` | Chrome’s on-device AI / translation pipeline asking for a **WebGPU** adapter (it lights up on pages with text inputs, e.g. the contact form) | None — it only means no WebGPU adapter is available |
+
+The site itself ships **no** WebGPU, translation or font-decoding code: the only third-party requests are the
+Google Fonts stylesheet and, on `/contact`, `challenges.cloudflare.com/turnstile/v0/api.js` (verified: that
+file contains no `requestAdapter`, `powerPreference` or `lang=auto`). To confirm, open the same page in a
+fresh profile with Chrome’s “Translation”/“Help me write” features disabled — the messages disappear.
+If you would rather stop Chrome from offering to translate the site at all, add
+`<meta name="google" content="notranslate">` to `views/partials/public-header.ejs`; it is intentionally **not**
+set, so supporters can still translate the site.
 
 ## Campaign leadership directory
 

@@ -118,39 +118,56 @@
         <% }); %>
       </nav>
 
-      <form class="lead-filters" method="GET" action="/leadership" role="search">
-        <input type="hidden" name="scope" value="<%= scope %>">
-        <div class="lead-filters__search">
-          <label class="visually-hidden" for="leadQ">Search officials</label>
-          <input id="leadQ" type="search" name="q" value="<%= filters.q %>" class="form-input" maxlength="80" placeholder="Search name, designation, phone or email…">
+      <div class="filter-shell" data-filter-shell>
+        <button type="button" class="filter-toggle" data-filter-toggle aria-controls="leadFilters" aria-expanded="false">
+          <span aria-hidden="true">⚙</span> Filters
+          <span class="filter-toggle__badge" data-filter-badge hidden></span>
+        </button>
+        <div class="filter-sheet" id="leadFilters" data-filter-sheet>
+          <form class="lead-filters" method="GET" action="/leadership" role="search">
+            <div class="filter-sheet__head">
+              <strong>Filter officials</strong>
+              <button type="button" class="filter-sheet__close" data-filter-close aria-label="Close filters">✕</button>
+            </div>
+            <input type="hidden" name="scope" value="<%= scope %>">
+            <div class="lead-filters__search">
+              <label class="visually-hidden" for="leadQ">Search officials</label>
+              <input id="leadQ" type="search" name="q" value="<%= filters.q %>" class="form-input" maxlength="80" placeholder="Search name, designation, phone or email…">
+            </div>
+            <div class="lead-filters__selects">
+              <label class="visually-hidden" for="leadZone">Zone</label>
+              <select id="leadZone" name="zone" class="form-select">
+                <option value="">All zones</option>
+                <% (options.zones || []).forEach((z) => { %><option value="<%= z %>" <%= filters.zone === z ? 'selected' : '' %>><%= z %></option><% }); %>
+              </select>
+              <label class="visually-hidden" for="leadLga">LGA</label>
+              <select id="leadLga" name="lga" class="form-select">
+                <option value="">All LGAs</option>
+                <% (options.lgas || []).forEach((v) => { %><option value="<%= v %>" <%= filters.lga === v ? 'selected' : '' %>><%= v %></option><% }); %>
+              </select>
+              <label class="visually-hidden" for="leadWard">Ward</label>
+              <select id="leadWard" name="ward" class="form-select">
+                <option value="">All wards</option>
+                <% (options.wards || []).forEach((v) => { %><option value="<%= v %>" <%= filters.ward === v ? 'selected' : '' %>><%= v %></option><% }); %>
+              </select>
+              <label class="visually-hidden" for="leadPu">Polling unit</label>
+              <select id="leadPu" name="polling_unit" class="form-select">
+                <option value="">All polling units</option>
+                <% (options.pollingUnits || []).forEach((v) => { %><option value="<%= v %>" <%= filters.pollingUnit === v ? 'selected' : '' %>><%= v %></option><% }); %>
+              </select>
+            </div>
+            <div class="lead-filters__actions filter-inline-actions">
+              <button type="submit" class="btn btn--primary btn--sm">Apply filters</button>
+              <a href="/leadership?scope=<%= scope %>" class="btn btn--outline btn--sm">Reset</a>
+            </div>
+            <div class="filter-sheet__foot">
+              <a href="/leadership?scope=<%= scope %>" class="btn btn--outline btn--sm">Reset</a>
+              <button type="submit" class="btn btn--primary btn--sm">Apply filters</button>
+            </div>
+          </form>
         </div>
-        <div class="lead-filters__selects">
-          <label class="visually-hidden" for="leadZone">Zone</label>
-          <select id="leadZone" name="zone" class="form-select">
-            <option value="">All zones</option>
-            <% (options.zones || []).forEach((z) => { %><option value="<%= z %>" <%= filters.zone === z ? 'selected' : '' %>><%= z %></option><% }); %>
-          </select>
-          <label class="visually-hidden" for="leadLga">LGA</label>
-          <select id="leadLga" name="lga" class="form-select">
-            <option value="">All LGAs</option>
-            <% (options.lgas || []).forEach((v) => { %><option value="<%= v %>" <%= filters.lga === v ? 'selected' : '' %>><%= v %></option><% }); %>
-          </select>
-          <label class="visually-hidden" for="leadWard">Ward</label>
-          <select id="leadWard" name="ward" class="form-select">
-            <option value="">All wards</option>
-            <% (options.wards || []).forEach((v) => { %><option value="<%= v %>" <%= filters.ward === v ? 'selected' : '' %>><%= v %></option><% }); %>
-          </select>
-          <label class="visually-hidden" for="leadPu">Polling unit</label>
-          <select id="leadPu" name="polling_unit" class="form-select">
-            <option value="">All polling units</option>
-            <% (options.pollingUnits || []).forEach((v) => { %><option value="<%= v %>" <%= filters.pollingUnit === v ? 'selected' : '' %>><%= v %></option><% }); %>
-          </select>
-        </div>
-        <div class="lead-filters__actions">
-          <button type="submit" class="btn btn--primary btn--sm">Apply filters</button>
-          <a href="/leadership?scope=<%= scope %>" class="btn btn--outline btn--sm">Reset</a>
-        </div>
-      </form>
+        <div class="filter-sheet__backdrop" data-filter-close hidden></div>
+      </div>
 
       <p class="lead-count" aria-live="polite">
         <strong><%= officials.length %></strong> official<%= officials.length === 1 ? '' : 's' %> at <span><%= levelLabel %></span> level

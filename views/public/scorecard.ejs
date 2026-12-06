@@ -29,34 +29,50 @@
       <% } else { %>
 
         <div class="sc-toolbar" role="search">
-          <div class="sc-toolbar__search">
-            <label for="scSearch" class="visually-hidden">Search projects</label>
-            <input type="search" id="scSearch" class="form-input" placeholder="Search a project, sector, place or date…" autocomplete="off">
-          </div>
-          <div class="sc-toolbar__filters">
-            <label class="visually-hidden" for="scSector">Sector</label>
-            <select id="scSector" class="form-select">
-              <option value="">All sectors</option>
-              <% (sectors || []).forEach(s => { %><option value="<%= s %>"><%= s %></option><% }); %>
-            </select>
-            <label class="visually-hidden" for="scYear">Year</label>
-            <select id="scYear" class="form-select">
-              <option value="">All years</option>
-              <% (years || []).forEach(y => { %><option value="<%= y %>"><%= y %></option><% }); %>
-            </select>
-            <label class="visually-hidden" for="scPublication">Publication</label>
-            <select id="scPublication" class="form-select">
-              <option value="">All publications</option>
-              <% publications.forEach(p => { %><option value="<%= p.id %>"><%= p.title %></option><% }); %>
-            </select>
-            <label class="visually-hidden" for="scSort">Sort</label>
-            <select id="scSort" class="form-select">
-              <option value="newest">Newest first</option>
-              <option value="oldest">Oldest first</option>
-              <option value="title">Title A–Z</option>
-              <option value="sector">Sector A–Z</option>
-            </select>
-            <button type="button" class="btn btn--outline btn--sm" id="scReset">Reset</button>
+          <div class="filter-shell" data-filter-shell data-filter-auto>
+            <button type="button" class="filter-toggle" data-filter-toggle aria-controls="scFilters" aria-expanded="false">
+              <span aria-hidden="true">⚙</span> Filters
+              <span class="filter-toggle__badge" data-filter-badge hidden></span>
+            </button>
+            <div class="filter-sheet" id="scFilters" data-filter-sheet>
+              <div class="filter-sheet__head">
+                <strong>Filter projects</strong>
+                <button type="button" class="filter-sheet__close" data-filter-close aria-label="Close filters">✕</button>
+              </div>
+              <div class="sc-toolbar__search">
+                <label for="scSearch" class="visually-hidden">Search projects</label>
+                <input type="search" id="scSearch" class="form-input" placeholder="Search a project, sector, place or date…" autocomplete="off">
+              </div>
+              <div class="sc-toolbar__filters">
+                <label class="visually-hidden" for="scSector">Sector</label>
+                <select id="scSector" class="form-select">
+                  <option value="">All sectors</option>
+                  <% (sectors || []).forEach(s => { %><option value="<%= s %>"><%= s %></option><% }); %>
+                </select>
+                <label class="visually-hidden" for="scYear">Year</label>
+                <select id="scYear" class="form-select">
+                  <option value="">All years</option>
+                  <% (years || []).forEach(y => { %><option value="<%= y %>"><%= y %></option><% }); %>
+                </select>
+                <label class="visually-hidden" for="scPublication">Publication</label>
+                <select id="scPublication" class="form-select">
+                  <option value="">All publications</option>
+                  <% publications.forEach(p => { %><option value="<%= p.id %>"><%= p.title %></option><% }); %>
+                </select>
+                <label class="visually-hidden" for="scSort">Sort</label>
+                <select id="scSort" class="form-select">
+                  <option value="newest">Newest first</option>
+                  <option value="oldest">Oldest first</option>
+                  <option value="title">Title A–Z</option>
+                  <option value="sector">Sector A–Z</option>
+                </select>
+                <button type="button" class="btn btn--outline btn--sm" id="scReset" data-filter-close>Reset</button>
+              </div>
+              <div class="filter-sheet__foot">
+                <button type="button" class="btn btn--primary btn--sm" data-filter-close>Show results</button>
+              </div>
+            </div>
+            <div class="filter-sheet__backdrop" data-filter-close hidden></div>
           </div>
           <p class="sc-toolbar__count" id="scCount" aria-live="polite"><%= allProjects.length %> project<%= allProjects.length === 1 ? '' : 's' %></p>
         </div>

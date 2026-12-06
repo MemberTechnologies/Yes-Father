@@ -79,13 +79,14 @@
   .about-toc__chevron{font-size:.9rem;transition:transform .2s ease;}
   .about-toc.is-collapsed .about-toc__chevron{transform:rotate(180deg);}
   .about-toc.is-collapsed ul{display:none;}
-  /* Collapsed: a floating button pinned bottom-left, always visible while the
-     reader scrolls. Clicking outside the expanded panel returns to this state. */
+  /* Collapsed: the pill moves to the TOP-LEFT of the content column and stays in
+     normal flow (no floating overlay), so it reads as the first thing in the
+     about-content area on both desktop and mobile. */
   .about-toc.is-collapsed{
-    position:fixed;left:1rem;bottom:1rem;top:auto;right:auto;z-index:860;
-    width:auto;max-width:none;padding:.6rem .9rem;border-radius:999px;
+    position:static;width:fit-content;max-width:100%;
+    margin:0 0 1rem;padding:.55rem .95rem;border-radius:999px;
     border-color:rgba(255,255,255,.22);
-    box-shadow:0 14px 32px rgba(4,35,26,.45);
+    box-shadow:0 10px 24px rgba(4,35,26,.26);
   }
   .about-toc.is-collapsed .about-toc__toggle{width:auto;justify-content:center;gap:.45rem;}
   .about-toc ul{list-style:none;padding:0;margin:.7rem 0 0;}
@@ -117,7 +118,7 @@
     .about-toc ul{margin-top:.5rem;}
     .about-toc li{margin-bottom:.2rem;}
     .about-toc a{font-size:.78rem;padding:.32rem .4rem;line-height:1.25;}
-    .about-toc.is-collapsed{top:auto;left:.75rem;bottom:.75rem;padding:.55rem .85rem;max-height:none;overflow:visible;}
+    .about-toc.is-collapsed{position:static;margin:0 0 .85rem;padding:.5rem .8rem;max-height:none;overflow:visible;}
     .about-block{padding:1.4rem 0;}
     .about-block h2{font-size:1.15rem;}
     .about-block__body{font-size:.92rem;line-height:1.65;}

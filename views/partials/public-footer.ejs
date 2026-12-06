@@ -538,12 +538,136 @@
     .hero-slider__stage{max-height:27svh;}
   }
 
+  /* =======================================================================
+     MOBILE FILTER SHEET — one compact “Filters” button that opens a modal
+     sheet with every control (scorecard, media, leadership).
+     Desktop is untouched: the shell and the sheet are `display:contents`, so
+     they are invisible to layout and every page keeps its current design.
+     ======================================================================= */
+  .filter-shell,.filter-sheet{display:contents;}
+  .filter-toggle,.filter-sheet__head,.filter-sheet__foot,.filter-sheet__backdrop{display:none;}
+  .filter-toggle{
+    width:100%;align-items:center;justify-content:center;gap:.5rem;
+    padding:.7rem 1rem;border-radius:999px;border:1px solid rgba(6,61,34,.14);
+    background:#fff;color:var(--green-800);font-family:inherit;font-size:.88rem;font-weight:800;
+    cursor:pointer;box-shadow:var(--shadow-sm);
+  }
+  .filter-toggle[aria-expanded="true"]{background:var(--green-50);}
+  .filter-toggle__badge{
+    display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 .38rem;border-radius:999px;
+    background:var(--red-500);color:#fff;font-size:.68rem;font-weight:800;line-height:1;
+  }
+  .filter-toggle__badge[hidden]{display:none;}
+  @media(max-width:760px){
+    .filter-shell{display:block;position:relative;}
+    .filter-toggle{display:inline-flex;}
+    .filter-sheet{
+      display:none;position:fixed;left:0;right:0;bottom:0;z-index:1410;
+      flex-direction:column;gap:.85rem;padding:1rem 1rem calc(1rem + env(safe-area-inset-bottom));
+      background:#fff;border-radius:20px 20px 0 0;
+      box-shadow:0 -18px 44px rgba(4,26,18,.32);
+      max-height:86vh;overflow-y:auto;overscroll-behavior:contain;
+    }
+    .filter-sheet.is-open{display:flex;animation:filterSheetIn .22s ease;}
+    @keyframes filterSheetIn{from{transform:translateY(20px);opacity:.35;}to{transform:none;opacity:1;}}
+    .filter-sheet__head{
+      display:flex;align-items:center;justify-content:space-between;gap:1rem;
+      position:sticky;top:-1rem;z-index:2;margin:-1rem -1rem 0;padding:.9rem 1rem .6rem;
+      background:#fff;border-bottom:1px solid rgba(6,61,34,.08);
+    }
+    .filter-sheet__head strong{font-family:var(--font-display);font-size:1rem;font-weight:800;color:var(--green-800);}
+    .filter-sheet__close{
+      display:inline-grid;place-items:center;width:32px;height:32px;flex:0 0 auto;
+      border:0;border-radius:50%;background:var(--green-50);color:var(--green-800);
+      font-size:.9rem;cursor:pointer;
+    }
+    .filter-sheet__foot{
+      display:flex;gap:.5rem;position:sticky;bottom:-1rem;z-index:2;
+      margin:0 -1rem -1rem;padding:.75rem 1rem calc(.75rem + env(safe-area-inset-bottom));
+      background:#fff;border-top:1px solid rgba(6,61,34,.08);
+    }
+    .filter-sheet__foot .btn,.filter-sheet__foot a.btn{flex:1;}
+    .filter-sheet__backdrop{
+      display:block;position:fixed;inset:0;z-index:1400;
+      background:rgba(4,26,18,.55);backdrop-filter:blur(2px);
+    }
+    .filter-sheet__backdrop[hidden]{display:none;}
+    body.is-filter-open{overflow:hidden;}
+    /* The inline submit/action rows live in the sheet footer on mobile. */
+    .filter-shell .filter-inline-submit,
+    .filter-shell .filter-inline-actions{display:none;}
+    .filter-sheet .form-input,.filter-sheet .form-select{width:100%;}
+  }
+
 </style>
 <script>
 (function(){
   // Auto-dismiss flash messages after 6 seconds
   document.querySelectorAll('.flash').forEach(el=>{
     setTimeout(()=>{ el.style.transition='opacity .4s, transform .4s'; el.style.opacity='0'; el.style.transform='translateY(-6px)'; setTimeout(()=>el.remove(),400); },6000);
+  });
+})();
+</script>
+<script>
+/* Mobile filter sheets: one "Filters" button opens a modal sheet holding every
+   control. Desktop never sees it (the shell/sheet are display:contents there and
+   the button is display:none), so the desktop toolbars keep their layout. */
+(function(){
+  var narrow = window.matchMedia('(max-width: 760px)');
+  document.querySelectorAll('[data-filter-shell]').forEach(function(shell){
+    var toggle = shell.querySelector('[data-filter-toggle]');
+    var sheet = shell.querySelector('[data-filter-sheet]');
+    if (!toggle || !sheet) return;
+    var backdrop = shell.querySelector('.filter-sheet__backdrop');
+    var badge = shell.querySelector('[data-filter-badge]');
+    var autoClose = shell.hasAttribute('data-filter-auto');
+
+    function countActive(){
+      if (!badge) return;
+      var count = 0;
+      sheet.querySelectorAll('input[type="search"],input[type="text"],select').forEach(function(el){
+        var value = (el.value || '').trim();
+        if (!value) return;
+        /* A sort control has no "all" option, so it never counts as a filter. */
+        if (el.tagName === 'SELECT' && !el.querySelector('option[value=""]')) return;
+        count += 1;
+      });
+      badge.textContent = count ? String(count) : '';
+      badge.hidden = !count;
+    }
+    function open(){
+      sheet.classList.add('is-open');
+      if (backdrop) backdrop.hidden = false;
+      document.body.classList.add('is-filter-open');
+      toggle.setAttribute('aria-expanded', 'true');
+      var first = sheet.querySelector('input,select,button');
+      if (first) setTimeout(function(){ try { first.focus({ preventScroll: true }); } catch (_) { first.focus(); } }, 80);
+    }
+    function close(){
+      sheet.classList.remove('is-open');
+      if (backdrop) backdrop.hidden = true;
+      document.body.classList.remove('is-filter-open');
+      toggle.setAttribute('aria-expanded', 'false');
+    }
+    toggle.addEventListener('click', function(){
+      if (sheet.classList.contains('is-open')) close(); else open();
+    });
+    shell.querySelectorAll('[data-filter-close]').forEach(function(el){
+      el.addEventListener('click', function(){ close(); toggle.focus(); });
+    });
+    document.addEventListener('keydown', function(e){
+      if (e.key === 'Escape' && sheet.classList.contains('is-open')) { close(); toggle.focus(); }
+    });
+    sheet.addEventListener('input', countActive);
+    sheet.addEventListener('change', function(e){
+      countActive();
+      /* Scorecard filters apply live, so the sheet can close itself. */
+      if (autoClose && e.target && e.target.tagName === 'SELECT') setTimeout(close, 120);
+    });
+    var onWide = function(e){ if (!e.matches) close(); };
+    if (narrow.addEventListener) narrow.addEventListener('change', onWide);
+    else if (narrow.addListener) narrow.addListener(onWide);
+    countActive();
   });
 })();
 </script>

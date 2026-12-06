@@ -13,31 +13,48 @@
 
   <section class="section">
     <div class="container">
-      <form class="media-filters" method="GET" action="/media" role="search">
-        <div class="media-filters__field">
-          <label for="q" class="visually-hidden">Search media</label>
-          <input type="search" id="q" name="q" class="form-input" placeholder="Search by title or description…" value="<%= query.q %>">
+      <div class="filter-shell" data-filter-shell>
+        <button type="button" class="filter-toggle" data-filter-toggle aria-controls="mediaFilters" aria-expanded="false">
+          <span aria-hidden="true">⚙</span> Filters
+          <span class="filter-toggle__badge" data-filter-badge hidden></span>
+        </button>
+        <div class="filter-sheet" id="mediaFilters" data-filter-sheet>
+          <form class="media-filters" method="GET" action="/media" role="search">
+            <div class="filter-sheet__head">
+              <strong>Filter media</strong>
+              <button type="button" class="filter-sheet__close" data-filter-close aria-label="Close filters">✕</button>
+            </div>
+            <div class="media-filters__field">
+              <label for="q" class="visually-hidden">Search media</label>
+              <input type="search" id="q" name="q" class="form-input" placeholder="Search by title or description…" value="<%= query.q %>">
+            </div>
+            <div class="media-filters__field">
+              <label for="category" class="visually-hidden">Category</label>
+              <select id="category" name="category" class="form-select">
+                <option value="">All categories</option>
+                <% categories.forEach(c => { %>
+                  <option value="<%= c.slug %>" <%= query.category === c.slug ? 'selected' : '' %>><%= c.name %></option>
+                <% }); %>
+              </select>
+            </div>
+            <div class="media-filters__field">
+              <label for="type" class="visually-hidden">Type</label>
+              <select id="type" name="type" class="form-select">
+                <option value="">All types</option>
+                <% ['image','video','audio','document','press_release','speech','interview'].forEach(t => { %>
+                  <option value="<%= t %>" <%= query.type === t ? 'selected' : '' %>><%= t.replace('_',' ') %></option>
+                <% }); %>
+              </select>
+            </div>
+            <button type="submit" class="btn btn--primary btn--sm filter-inline-submit">Filter</button>
+            <div class="filter-sheet__foot">
+              <a href="/media" class="btn btn--outline btn--sm">Reset</a>
+              <button type="submit" class="btn btn--primary btn--sm">Apply filters</button>
+            </div>
+          </form>
         </div>
-        <div class="media-filters__field">
-          <label for="category" class="visually-hidden">Category</label>
-          <select id="category" name="category" class="form-select">
-            <option value="">All categories</option>
-            <% categories.forEach(c => { %>
-              <option value="<%= c.slug %>" <%= query.category === c.slug ? 'selected' : '' %>><%= c.name %></option>
-            <% }); %>
-          </select>
-        </div>
-        <div class="media-filters__field">
-          <label for="type" class="visually-hidden">Type</label>
-          <select id="type" name="type" class="form-select">
-            <option value="">All types</option>
-            <% ['image','video','audio','document','press_release','speech','interview'].forEach(t => { %>
-              <option value="<%= t %>" <%= query.type === t ? 'selected' : '' %>><%= t.replace('_',' ') %></option>
-            <% }); %>
-          </select>
-        </div>
-        <button type="submit" class="btn btn--primary btn--sm">Filter</button>
-      </form>
+        <div class="filter-sheet__backdrop" data-filter-close hidden></div>
+      </div>
 
       <% if (items && items.length > 0) { %>
         <div class="media-grid">
