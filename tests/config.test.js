@@ -1,0 +1,110 @@
+'use strict';
+/* Configuration + infrastructure checks. These run without starting the app, so
+   a broken .env or a stopped Laragon service fails fast with a clear message. */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const nodemailer = require('nodemailer');
+const { ROOT, MAILPIT, query, mailpitJson } = require('./helpers');
+
+const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+
+test('package.json declares the scripts and dependencies the app needs', () => {
+  assert.equal(pkg.scripts.start, 'node app.js');
+  assert.ok(pkg.scripts.test, 'npm test script is missing');
+  ['express', 'ejs', 'sequelize', 'mysql2', 'nodemailer', 'multer', 'sharp', 'helmet', 'csurf', 'express-rate-limit']
+    .forEach((dep) => assert.ok(pkg.dependencies[dep], `missing dependency: ${dep}`));
+  assert.ok(fs.existsSync(path.join(ROOT, pkg.main)), 'main file does not exist');
+});
+
+test('.env defines every required variable', () => {
+  const required = [
+    'PORT', 'NODE_ENV', 'APP_NAME', 'APP_URL', 'SESSION_SECRET',
+    'DB_HOST', 'DB_PORT', 'DB_NAME', 'DB_USER',
+    'SMTP_HOST', 'SMTP_PORT', 'MAIL_FROM_ADDRESS',
+    'SUPER_ADMIN_EMAIL', 'SUPER_ADMIN_PASSWORD', 'UPLOAD_MAX_SIZE_MB',
+  ];
+  const missing = required.filter((key) => process.env[key] === undefined);
+  assert.deepEqual(missing, [], `missing in .env: ${missing.join(', ')}`);
+});
+
+test('SMTP uses the names the code reads (SMTP_PASSWORD, not SMTP_PASS)', () => {
+  assert.equal(process.env.SMTP_PASS, undefined, 'legacy SMTP_PASS is still present — remove it and use SMTP_PASSWORD');
+  assert.notEqual(process.env.SMTP_PASSWORD, undefined, 'SMTP_PASSWORD is not defined');
+  assert.match(String(process.env.SMTP_PORT), /^\d{2,5}$/);
+});
+
+test('mail from-address and session secret are usable', () => {
+  assert.match(String(process.env.MAIL_FROM_ADDRESS), /^[^@\s]+@[^@\s]+\.[^@\s]+$/, 'MAIL_FROM_ADDRESS is not a valid e-mail');
+  const secret = String(process.env.SESSION_SECRET || '');
+  assert.ok(secret.length >= 32, 'SESSION_SECRET must be at least 32 characters');
+  assert.ok(!/replace_with/i.test(secret), 'SESSION_SECRET is still the placeholder value');
+  assert.ok(!/replace_with/i.test(String(process.env.SUPER_ADMIN_PASSWORD || '')), 'SUPER_ADMIN_PASSWORD is still the placeholder value');
+});
+
+test('APP_URL and NODE_ENV are valid for this machine', () => {
+  assert.doesNotThrow(() => new URL(process.env.APP_URL), 'APP_URL is not a URL');
+  assert.ok(['development', 'production', 'test'].includes(process.env.NODE_ENV), `unexpected NODE_ENV: ${process.env.NODE_ENV}`);
+  if (['127.0.0.1', 'localhost'].includes(new URL(process.env.APP_URL).hostname)) {
+    assert.notEqual(process.env.NODE_ENV, 'production', 'a localhost APP_URL with NODE_ENV=production breaks secure session cookies');
+  }
+  assert.ok(Number(process.env.UPLOAD_MAX_SIZE_MB) >= 1, 'UPLOAD_MAX_SIZE_MB must be a positive number');
+  assert.ok(Number(process.env.COMMENT_RATE_LIMIT_MAX || 20) >= 1, 'COMMENT_RATE_LIMIT_MAX must be a positive number');
+});
+
+test('Laragon MySQL is reachable with the configured credentials', async () => {
+  const rows = await query('SELECT 1 AS ok, DATABASE() AS db, VERSION() AS version');
+  assert.equal(rows[0].ok, 1);
+  assert.equal(rows[0].db, process.env.DB_NAME);
+  assert.match(String(rows[0].version), /^\d+\.\d+/);
+});
+
+test('the schema is complete (migrations and the new scorecard comments table)', async () => {
+  const tables = await query(
+    'SELECT TABLE_NAME AS name FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = ?',
+    [process.env.DB_NAME]
+  );
+  const names = tables.map((row) => row.name);
+  ['users', 'administrators', 'site_settings', 'scorecard_publications', 'scorecard_pages',
+    'scorecard_project_comments', 'contact_messages', 'email_templates', 'ai_configuration']
+    .forEach((table) => assert.ok(names.includes(table), `missing table: ${table}`));
+
+  const columns = await query(
+    'SELECT TABLE_NAME AS t, COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ? AND COLUMN_NAME = ?',
+    [process.env.DB_NAME, 'show_on_teaser']
+  );
+  assert.equal(columns.length, 2, 'show_on_teaser must exist on publications and projects');
+});
+
+test('the super administrator was seeded from .env', async () => {
+  const rows = await query('SELECT email, is_super_admin AS isSuper FROM administrators WHERE email = ?', [
+    String(process.env.SUPER_ADMIN_EMAIL).toLowerCase(),
+  ]);
+  assert.equal(rows.length, 1, 'super administrator row not found — check SUPER_ADMIN_* in .env');
+  assert.equal(Number(rows[0].isSuper), 1);
+});
+
+test('Mailpit SMTP (1025) accepts connections', async () => {
+  const port = parseInt(process.env.SMTP_PORT, 10) || 1025;
+  const transport = nodemailer.createTransport({
+    host: process.env.SMTP_HOST,
+    port,
+    secure: false,
+    auth: process.env.SMTP_USER && process.env.SMTP_PASSWORD
+      ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD }
+      : undefined,
+    connectionTimeout: 5000,
+  });
+  await transport.verify();
+  transport.close();
+});
+
+test('Mailpit HTTP API (8025) is reachable', async () => {
+  const info = await mailpitJson('/api/v1/info');
+  assert.ok(info.Version || info.version, 'Mailpit info payload looks wrong');
+  const list = await mailpitJson('/api/v1/messages');
+  assert.ok(Array.isArray(list.messages), 'Mailpit message list missing');
+  assert.ok(MAILPIT.startsWith('http'), 'bad MAILPIT url');
+});

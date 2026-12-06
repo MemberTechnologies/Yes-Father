@@ -522,6 +522,64 @@ YouTube link (the server normalises `watch?v=`, `youtu.be/`, `/embed/`, `/live/`
 Studio `/video/<id>/edit` URLs). While `status = live` and `isPublic = true`, `/live` embeds
 `https://www.youtube.com/embed/<id>`. Make sure the video allows embedding.
 
+## Local development with Laragon (MySQL + Mailpit) and the test suite
+
+The suite runs against the **real** Laragon stack — MySQL on `127.0.0.1:3306` and Mailpit
+(SMTP `1025`, web UI `http://127.0.0.1:8025`) — with no mocks.
+
+`.env` values that must match a local Laragon run:
+
+| Variable | Local value | Why |
+|---|---|---|
+| `NODE_ENV` | `development` | `production` marks the session cookie `Secure`, so login and CSRF fail over plain http |
+| `APP_URL` | `http://localhost:3000` | used for absolute links in e-mails and in AI citations |
+| `DB_USER` / `DB_PASSWORD` | `root` / *(empty)* | Laragon's default MySQL account; the database is created on demand |
+| `SMTP_HOST` / `SMTP_PORT` | `127.0.0.1` / `1025` | Mailpit. Only `SMTP_HOST` is required — `SMTP_USER`/`SMTP_PASSWORD` may stay empty (unauthenticated catcher) |
+| `MAIL_FROM_ADDRESS` | e.g. `no-reply@yes-father.test` | the mailer always needs a From address |
+| `SESSION_SECRET` | 64 hex chars | the placeholder value is rejected by the suite |
+| `SUPER_ADMIN_PASSWORD` | a real password | used to seed the super admin and to sign in during the tests |
+| `UPLOAD_MAX_SIZE_MB` | `100` | keeps the admin hints and multer limits in step |
+
+> A production `.env` uses `NODE_ENV=production`, `APP_URL=https://yes-father.com`, a dedicated MySQL
+> user and real SMTP credentials. Never deploy the local file.
+
+Turnstile cannot render on `localhost` with production keys, so disable it once for local use
+(**Admin → Security**, or run this in the database):
+
+```sql
+UPDATE site_settings SET value = 'false' WHERE `key` = 'turnstile_enabled';
+```
+
+### Running the tests
+
+```bash
+npm install
+npm test              # node --test tests/  (19 checks)
+npm run test:config   # configuration + Laragon services only
+```
+
+- `tests/config.test.js` — `package.json` scripts/dependencies, `.env` keys **and key names**
+  (`SMTP_PASSWORD`, not the legacy `SMTP_PASS`), the from-address/session secret, MySQL connectivity,
+  the full schema (including `scorecard_project_comments` and both `show_on_teaser` columns), the seeded
+  super administrator, and both Mailpit endpoints.
+- `tests/app.test.js` — boots `app.js` on port **3100** and asserts: `/healthz` (revision + `database:
+  connected`), every public page, the hero credit on each hero, the absence of `yf-msg__meta` and presence
+  of the GMT+1 timestamp, admin protection, the AI endpoint's validation, the contact form (invalid e-mail
+  rejected → valid submission stored → acknowledgement e-mail found in Mailpit), the scorecard comment
+  thread (post → visible → hidden), and an admin sign-in that reaches the dashboard.
+
+Every row the tests create is deleted again, and the app is spawned with empty `TURNSTILE_*` keys so the
+suite never depends on Cloudflare.
+
+### Known dependency advisories
+
+`npm audit --omit=dev` currently reports 10 advisories (2 low, 6 moderate, 2 high). None of them can be
+fixed without a **semver-major** upgrade (`nodemailer` 7, `sharp` 0.34, `uuid` 13, `googleapis` 17x and
+`sequelize` 7 — still beta), so `npm audit fix` leaves them in place by design. `csurf` is deprecated
+upstream (low severity, transitive `cookie`). Treat these upgrades as a dedicated change and let
+`npm test` prove the app still works afterwards.
+
+
 ## Documentation
 
 Per-task write-ups live in the project root as `RESULT-YYYY-MM-DD-<topic>.md`:

@@ -58,7 +58,7 @@ const HOST = process.env.HOST || '0.0.0.0';
 const APP_URL = process.env.APP_URL || 'http://localhost:3000';
 /* Bumped with every release. Logged at startup and exposed by /healthz so a
    deployment can prove which build is actually running. */
-const APP_REVISION = process.env.APP_REVISION || '2026-12-06-r13';
+const APP_REVISION = process.env.APP_REVISION || '2026-12-06-r14';
 
 /* ---------------------------------------------------------------------------
    AI model defaults.
@@ -1736,14 +1736,20 @@ async function verifyTurnstile(token, remoteIp, options = {}) {
 }
 
 function createMailTransport() {
-  if (!process.env.SMTP_HOST || !process.env.SMTP_USER || !process.env.SMTP_PASSWORD) return null;
-  return nodemailer.createTransport({
+  /* Only the host is mandatory: a local mail catcher (Mailpit/MailHog on
+     127.0.0.1:1025) accepts mail without authentication. SMTP_PASSWORD is the
+     documented name; SMTP_PASS is accepted as a legacy alias. */
+  if (!process.env.SMTP_HOST) return null;
+  const user = process.env.SMTP_USER || '';
+  const pass = process.env.SMTP_PASSWORD || process.env.SMTP_PASS || '';
+  const options = {
     host: process.env.SMTP_HOST,
     port: parseInt(process.env.SMTP_PORT, 10) || 587,
     secure: String(process.env.SMTP_SECURE).toLowerCase() === 'true',
-    auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD },
     connectionTimeout: 10000,
-  });
+  };
+  if (user && pass) options.auth = { user, pass };
+  return nodemailer.createTransport(options);
 }
 
 /* SMTP health-check helper — used by Email Settings page */
@@ -1772,8 +1778,9 @@ async function sendTemplatedEmail(templateKey, to, variables = {}) {
   const replaceVars = (str) =>
     String(str || '').replace(/{{\s*(\w+)\s*}}/g, (_, k) => (variables[k] != null ? String(variables[k]) : ''));
   try {
+    const fromAddress = (process.env.MAIL_FROM_ADDRESS || process.env.SMTP_USER || 'no-reply@localhost').trim();
     await transport.sendMail({
-      from: `"${process.env.MAIL_FROM_NAME || 'Yes Father Campaign'}" <${process.env.MAIL_FROM_ADDRESS}>`,
+      from: `"${process.env.MAIL_FROM_NAME || 'Yes Father Campaign'}" <${fromAddress}>`,
       to,
       subject: replaceVars(template.subject),
       html: replaceVars(template.htmlBody),
