@@ -5,6 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
+const sharp = require('sharp');
 const {
   ROOT, query, Session, extractCsrf, startServer, stopServer, purgeMailpit, waitForEmail,
 } = require('./helpers');
@@ -831,13 +832,16 @@ test('the account page avatar uploads and removes a profile photo by clicking it
     assert.ok(accountPage.html.includes('account-avatar__badge'), 'the avatar has no camera badge');
     assert.ok(accountPage.html.includes('Click the photo to upload it'), 'the avatar hint is missing');
 
-    const png = Buffer.from(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
-      'base64'
-    );
+    const avatarsDir = path.join(ROOT, 'public', 'uploads', 'avatars');
+    const before = new Set(fs.readdirSync(avatarsDir));
+
+    /* A heavy camera-sized JPEG (1600×1200) — the server must store a small WebP. */
+    const sourceJpeg = await sharp({
+      create: { width: 1600, height: 1200, channels: 3, background: { r: 18, g: 110, b: 60 } },
+    }).jpeg({ quality: 96 }).toBuffer();
     const form = new FormData();
     form.append('_csrf', extractCsrf(accountPage.html));
-    form.append('avatar', new Blob([png], { type: 'image/png' }), 'avatar.png');
+    form.append('avatar', new Blob([sourceJpeg], { type: 'image/jpeg' }), 'portrait.jpg');
     const upload = await fetch(`${server.base}/account/avatar`, {
       method: 'POST', body: form, headers: { cookie: session.cookieHeader() }, redirect: 'manual',
     });
@@ -845,8 +849,21 @@ test('the account page avatar uploads and removes a profile photo by clicking it
 
     const stored = await query('SELECT avatar_path AS avatarPath FROM users WHERE email = ?', [email]);
     assert.ok(stored[0].avatarPath && stored[0].avatarPath.startsWith('/uploads/avatars/'), 'the avatar path was not stored');
+    assert.ok(stored[0].avatarPath.endsWith('.webp'), 'the stored profile picture is not a compressed WebP');
+
+    const added = fs.readdirSync(avatarsDir).filter((name) => !before.has(name));
+    assert.equal(added.length, 1, `exactly one optimised file should be written, got: ${added.join(', ')}`);
+    assert.ok(added[0].endsWith('.webp'), 'the file written to disk is not a WebP');
+
     const absolute = path.join(ROOT, 'public', stored[0].avatarPath.replace(/^\//, ''));
-    assert.ok(fs.existsSync(absolute), 'the uploaded avatar file is missing on disk');
+    assert.ok(fs.existsSync(absolute), 'the compressed avatar file is missing on disk');
+    const info = fs.statSync(absolute);
+    assert.ok(info.size < sourceJpeg.length / 4, `the picture was not compressed (${info.size} B vs ${sourceJpeg.length} B)`);
+    assert.ok(info.size < 120 * 1024, `the compressed avatar is unexpectedly large (${info.size} B)`);
+    const meta = await sharp(fs.readFileSync(absolute)).metadata();
+    assert.equal(meta.format, 'webp', 'the avatar is not WebP');
+    assert.equal(meta.width, 512, 'the avatar was not resized to 512 px');
+    assert.equal(meta.height, 512, 'the avatar is not square');
 
     const withPhoto = await session.get('/account');
     assert.ok(withPhoto.html.includes(stored[0].avatarPath), 'the avatar is not rendered on the account page');

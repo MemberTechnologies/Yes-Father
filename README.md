@@ -295,11 +295,22 @@ never leave you locked out. Change that password after signing in.
 
 - On `/account` (and the admin profile) the **avatar is clickable**: it labels a hidden
   `input[type=file][name=avatar]`, so tapping the photo opens the picker and the chosen image is uploaded
-  immediately (`POST /account/avatar`, `avatarUpload` → `public/uploads/avatars`).
-- The photo is shown as a 96 px circle with a camera badge; a square 320 px WebP copy (`thumb-*.webp`) is
-  generated with `sharp` for crisp small rendering. **Remove photo** deletes both files and clears the column.
-- `users.avatar_path` is added on boot by `runSafeMigrations()`; the same `uploadTarget = 'avatar'` fix keeps
-  administrator avatar uploads in `public/uploads/avatars` as well.
+  immediately (`POST /account/avatar`, guarded by `avatarUpload`).
+- **Every profile picture is compressed before it is saved.** `avatarUpload` is a dedicated multer instance
+  with `memoryStorage()`, so the raw upload never touches the disk; `saveCompressedAvatar()` then runs sharp:
+  auto-rotate by EXIF → centre-crop with `sharp.strategy.attention` (keeps the face in frame) →
+  `AVATAR_MAX_DIMENSION`² WebP at `AVATAR_WEBP_QUALITY` → write **only** that file to
+  `public/uploads/avatars/avatar-<timestamp>-<id>.webp`. Metadata (GPS, camera) is dropped by the re-encode.
+  A 1600×1200 camera JPEG becomes a 512×512 WebP of a few dozen KB and the boot/route log records it:
+  `[UPLOAD] Profile picture compressed: 186 KB → 9.7 KB (−95%), 512×512 WebP q82.`
+- Tunable in `.env` (all optional): `AVATAR_MAX_DIMENSION` (128–1024, default **512**),
+  `AVATAR_WEBP_QUALITY` (40–95, default **82**) and `AVATAR_MAX_UPLOAD_MB` (1–50, default **10** — anything
+  larger is rejected before compression, which also bounds memory use).
+- `users.avatar_path` is added on boot by `runSafeMigrations()`, and administrator avatars go through the same
+  compressor. **Remove photo** clears the column and deletes the stored file (with a short retry, because
+  Windows can hold a handle right after sharp reads it).
+- If sharp cannot decode an upload the supporter sees “That picture could not be processed…” and the previous
+  avatar is left untouched — nothing broken is ever stored.
 
 ## Deletion confirmations
 

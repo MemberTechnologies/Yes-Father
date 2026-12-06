@@ -58,7 +58,7 @@ const HOST = process.env.HOST || '0.0.0.0';
 const APP_URL = (process.env.APP_URL || 'http://localhost:3000').replace(/\/+$/, '');
 /* Bumped with every release. Logged at startup and exposed by /healthz so a
    deployment can prove which build is actually running. */
-const APP_REVISION = process.env.APP_REVISION || '2026-12-06-r21';
+const APP_REVISION = process.env.APP_REVISION || '2026-12-06-r22';
 
 /* ---------------------------------------------------------------------------
    AI model defaults.
@@ -210,6 +210,14 @@ process.on('exit', (code) => {
 /* Campaign uploads: 100 MB per file by default (override with UPLOAD_MAX_SIZE_MB). */
 const UPLOAD_MAX_SIZE_MB = parseInt(process.env.UPLOAD_MAX_SIZE_MB, 10) || 100;
 const UPLOAD_MAX_SIZE_BYTES = UPLOAD_MAX_SIZE_MB * 1024 * 1024;
+
+/* Profile pictures are always re-encoded before they are stored: a square WebP
+   no larger than AVATAR_MAX_DIMENSION px. Defaults keep a 6 MB phone photo at
+   roughly 25 KB while staying sharp on retina screens. */
+const AVATAR_MAX_DIMENSION = Math.min(1024, Math.max(128, parseInt(process.env.AVATAR_MAX_DIMENSION, 10) || 512));
+const AVATAR_WEBP_QUALITY = Math.min(95, Math.max(40, parseInt(process.env.AVATAR_WEBP_QUALITY, 10) || 82));
+const AVATAR_MAX_UPLOAD_MB = Math.min(50, Math.max(1, parseInt(process.env.AVATAR_MAX_UPLOAD_MB, 10) || 10));
+const AVATAR_MAX_UPLOAD_BYTES = AVATAR_MAX_UPLOAD_MB * 1024 * 1024;
 const ALLOWED_MIMES = new Set(
   [
     process.env.UPLOAD_ALLOWED_IMAGE_TYPES,
@@ -2405,14 +2413,48 @@ const upload = multer({
   },
 });
 
-/* Multi-field upload middleware — avatar + optional docs */
-const profileUpload = upload.fields([{ name: 'avatar', maxCount: 1 }]);
+/* ---------------------------------------------------------------------------
+   PROFILE-PICTURE COMPRESSION
 
-/* Avatar uploads must land in public/uploads/avatars — without this the shared
-   storage falls back to the media folder while the DB stores an /avatars/ path. */
-function avatarUpload(req, res, next) {
-  req.uploadTarget = 'avatar';
-  return profileUpload(req, res, (err) => (err ? next(err) : next()));
+   The avatar uploader keeps the picture **in memory** (never on disk), then
+   sharp auto-rotates it (EXIF), centre-crops it to a square and re-encodes it as
+   WebP with `saveCompressedAvatar()`. Only that compressed file is written to
+   public/uploads/avatars, so an uncompressed camera photo can never be served —
+   and the original's metadata (GPS, camera) never reaches the server either.
+   ------------------------------------------------------------------------- */
+const avatarUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: AVATAR_MAX_UPLOAD_BYTES, files: 1 },
+  fileFilter: (req, file, cb) => {
+    const mime = String(file.mimetype || '');
+    if (!mime.startsWith('image/')) return cb(new Error('Only image files can be used as a profile photo.'));
+    if (ALLOWED_MIMES.size && !ALLOWED_MIMES.has(mime)) return cb(new Error('File type not allowed.'));
+    return cb(null, true);
+  },
+}).single('avatar');
+
+/* Compresses an in-memory upload and stores only the optimised WebP.
+   Returns { publicPath, bytes, originalBytes, width, height }. */
+async function saveCompressedAvatar(file) {
+  if (!file || !file.buffer || !file.buffer.length) throw new Error('The uploaded picture is empty.');
+  const compressed = await sharp(file.buffer, { failOn: 'none' })
+    .rotate()
+    .resize(AVATAR_MAX_DIMENSION, AVATAR_MAX_DIMENSION, { fit: 'cover', position: sharp.strategy.attention })
+    .webp({ quality: AVATAR_WEBP_QUALITY, effort: 4 })
+    .toBuffer();
+  const filename = `avatar-${Date.now()}-${uuidv4().slice(0, 8)}.webp`;
+  await fs.promises.writeFile(path.join(AVATAR_UPLOAD_DIR, filename), compressed);
+  const saved = Math.round((compressed.length / 1024) * 10) / 10;
+  const original = Math.round((file.size / 1024) * 10) / 10;
+  const ratio = file.size ? Math.max(0, Math.round((1 - compressed.length / file.size) * 100)) : 0;
+  console.log(`[UPLOAD] Profile picture compressed: ${original} KB → ${saved} KB (−${ratio}%), ${AVATAR_MAX_DIMENSION}×${AVATAR_MAX_DIMENSION} WebP q${AVATAR_WEBP_QUALITY}.`);
+  return {
+    publicPath: `/uploads/avatars/${filename}`,
+    bytes: compressed.length,
+    originalBytes: file.size,
+    width: AVATAR_MAX_DIMENSION,
+    height: AVATAR_MAX_DIMENSION,
+  };
 }
 
 /* ---------------------------------------------------------------------------
@@ -2449,15 +2491,28 @@ function removeContentImage(publicPath) {
   try { if (fs.existsSync(abs)) fs.unlinkSync(abs); } catch (_) { /* best effort */ }
 }
 
-/* Deletes a supporter/administrator avatar (and its square WebP thumbnail). */
-function deleteAvatarFile(publicPath) {
+/* Deletes a supporter/administrator avatar. Retries briefly because Windows can
+   hold a handle for a moment after sharp has read the file. */
+async function deleteAvatarFile(publicPath, attempts = 3) {
   if (!publicPath || !String(publicPath).startsWith('/uploads/avatars/')) return;
   const base = path.basename(publicPath);
-  const files = [base, `thumb-${base.replace(/\.[^.]+$/, '')}.webp`];
-  files.forEach((name) => {
+  const names = [base, `thumb-${base.replace(/\.[^.]+$/, '')}.webp`];
+  for (const name of names) {
     const abs = path.join(AVATAR_UPLOAD_DIR, name);
-    try { if (fs.existsSync(abs)) fs.unlinkSync(abs); } catch (_) { /* best effort */ }
-  });
+    for (let attempt = 1; attempt <= attempts; attempt += 1) {
+      try {
+        await fs.promises.unlink(abs);
+        break;
+      } catch (err) {
+        if (err.code === 'ENOENT') break;
+        if (attempt === attempts) {
+          console.warn(`[UPLOAD] Could not delete the avatar file ${name}: ${err.code || err.message}`);
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 60 * attempt));
+      }
+    }
+  }
 }
 
 /* ---------------------------------------------------------------------------
@@ -3265,23 +3320,26 @@ app.post('/account/profile', requireUser, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-/* Profile photo — the avatar on /account is a label for this file input. */
+/* Profile photo — the avatar on /account is a label for this file input. The
+   picture is compressed in memory first; only the WebP is ever written. */
 app.post('/account/avatar', requireUser, avatarUpload, csrfAfterUpload, async (req, res, next) => {
   try {
-    const file = req.files && req.files.avatar && req.files.avatar[0];
-    if (!file) {
+    if (!req.file) {
       req.flash('error', 'Choose an image file to use as your profile photo.');
       return res.redirect('/account');
     }
-    const previous = req.user.avatarPath;
-    req.user.avatarPath = `/uploads/avatars/${file.filename}`;
-    await req.user.save();
-    /* Square WebP copy keeps avatars crisp and small (best effort). */
+    let saved;
     try {
-      const thumbName = `thumb-${file.filename.replace(/\.[^.]+$/, '')}.webp`;
-      await sharp(file.path).resize(320, 320, { fit: 'cover' }).webp({ quality: 82 }).toFile(path.join(AVATAR_UPLOAD_DIR, thumbName));
-    } catch (_) { /* keep the original when sharp cannot process it */ }
-    if (previous && previous !== req.user.avatarPath) deleteAvatarFile(previous);
+      saved = await saveCompressedAvatar(req.file);
+    } catch (err) {
+      console.error('[UPLOAD] Profile picture could not be compressed:', err.message);
+      req.flash('error', 'That picture could not be processed. Please try a JPG, PNG or WebP image.');
+      return res.redirect('/account');
+    }
+    const previous = req.user.avatarPath;
+    req.user.avatarPath = saved.publicPath;
+    await req.user.save();
+    if (previous && previous !== saved.publicPath) await deleteAvatarFile(previous);
     req.flash('success', 'Profile photo updated.');
     res.redirect('/account');
   } catch (err) { next(err); }
@@ -3289,7 +3347,7 @@ app.post('/account/avatar', requireUser, avatarUpload, csrfAfterUpload, async (r
 
 app.post('/account/avatar/remove', requireUser, async (req, res, next) => {
   try {
-    deleteAvatarFile(req.user.avatarPath);
+    await deleteAvatarFile(req.user.avatarPath);
     req.user.avatarPath = null;
     await req.user.save();
     req.flash('success', 'Profile photo removed.');
@@ -5364,15 +5422,19 @@ app.post('/admin/profile', requireAdmin, requirePermission('profile.edit'), avat
 
     admin.fullName = sanitizePlainText(fullName, 160);
     admin.email = email.toLowerCase();
-    if (req.files && req.files.avatar && req.files.avatar[0]) {
-      const file = req.files.avatar[0];
-      admin.avatarPath = `/uploads/avatars/${file.filename}`;
+    let previousAvatar = null;
+    if (req.file) {
       try {
-        const thumbName = `thumb-${file.filename.replace(/\.[^.]+$/, '')}.webp`;
-        await sharp(file.path).resize(200, 200, { fit: 'cover' }).webp({ quality: 80 }).toFile(path.join(AVATAR_UPLOAD_DIR, thumbName));
-      } catch (_) { /* thumbnail is best-effort */ }
+        const saved = await saveCompressedAvatar(req.file);
+        previousAvatar = admin.avatarPath;
+        admin.avatarPath = saved.publicPath;
+      } catch (err) {
+        console.error('[UPLOAD] Administrator avatar could not be compressed:', err.message);
+        req.flash('error', 'Your avatar could not be processed, so it was left unchanged. Please try a JPG, PNG or WebP image.');
+      }
     }
     await admin.save();
+    if (previousAvatar && previousAvatar !== admin.avatarPath) await deleteAvatarFile(previousAvatar);
 
     await db.ActivityLog.create({ actorType: 'admin', actorId: admin.id, action: 'admin.profile.update', module: 'profile', ipHash: hashIp(req.ip) });
     req.flash('success', 'Profile updated.');
