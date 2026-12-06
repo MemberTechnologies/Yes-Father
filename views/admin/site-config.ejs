@@ -65,7 +65,7 @@
               <button type="submit" class="btn btn--xs btn--outline">Save</button>
             </div>
           </form>
-          <form action="/admin/site-config/hero/<%= s.id %>/delete" method="POST">
+          <form action="/admin/site-config/hero/<%= s.id %>/delete" method="POST" onsubmit="return confirm('Delete this hero slide? This cannot be undone.');">
             <input type="hidden" name="_csrf" value="<%= csrfToken %>">
             <button type="submit" class="btn btn--xs btn--danger">Delete</button>
           </form>

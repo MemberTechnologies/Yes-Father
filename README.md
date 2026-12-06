@@ -279,10 +279,34 @@ never leave you locked out. Change that password after signing in.
 
 ## Registration & email
 
+- **Names are collected as First name / Middle name (optional) / Surname** and stored as one display name
+  (`users.full_name` = `First Middle Surname`), which every greeting, e-mail and admin list reads. Each input
+  has the proper `autocomplete` hint (`given-name`, `additional-name`, `family-name`). A legacy `fullName`
+  field is still accepted by the route, so old cached forms keep working.
+- **Gender offers only Male and Female** on `/register` (plus a “Select gender” placeholder); the route stores
+  `male`/`female` or `NULL`. The account page shows the same two options and keeps a legacy
+  “Other / Prefer not to say” option only for supporters who already stored it.
 - Sign-up creates an **already-active** account (`isEmailVerified = true`) — email verification is
   informational and never blocks sign-in. A confirmation email is still sent.
 - The form also collects an optional **Voter's Identification Number (VIN)**, stored encrypted at
   rest alongside the optional NIN. Neither is ever displayed publicly.
+
+## Supporter profile photo
+
+- On `/account` (and the admin profile) the **avatar is clickable**: it labels a hidden
+  `input[type=file][name=avatar]`, so tapping the photo opens the picker and the chosen image is uploaded
+  immediately (`POST /account/avatar`, `avatarUpload` → `public/uploads/avatars`).
+- The photo is shown as a 96 px circle with a camera badge; a square 320 px WebP copy (`thumb-*.webp`) is
+  generated with `sharp` for crisp small rendering. **Remove photo** deletes both files and clears the column.
+- `users.avatar_path` is added on boot by `runSafeMigrations()`; the same `uploadTarget = 'avatar'` fix keeps
+  administrator avatar uploads in `public/uploads/avatars` as well.
+
+## Deletion confirmations
+
+Every destructive action asks first — each delete form carries
+`onsubmit="return confirm('…')"`, and `views/partials/admin-footer.ejs` adds a **safety net** that binds a
+confirmation dialog to any `form[action$="/delete"]` that does not already have one, so a future delete button
+can never fire silently. The test suite scans `views/admin/*.ejs` and fails if a delete form has no prompt.
 
 ## Design & assets
 
@@ -643,20 +667,25 @@ apply), with a sticky title bar and footer.
 ## Search suggestions (live dropdown)
 
 Every public search box (**/media**, **/leadership**, **/scorecard**) opens a dropdown of the closest matches
-while the visitor types; the existing submit/search behaviour is unchanged.
+while the visitor types — **restricted to that page's own content**, so an article never suggests a manifesto
+sector and an official search never suggests a media file.
 
-- **Endpoint:** `GET /api/search/suggest?q=…` → `{ query, results: [{ type, title, meta, url }] }`, at most 8
-  results, ranked by token matches (a title that *starts with* the query wins over a body match). Queries
-  shorter than **two characters** return an empty list. `suggestLimiter` allows 90 requests/minute per IP on
-  top of the global limiter; the client debounces 280 ms, aborts superseded requests and caches answers per
-  query, so typing stays cheap.
-- **Sources (published rows only):** manifesto sectors → `/manifesto/<slug>`; leadership officials →
-  `/leadership?scope=<level>&q=<name>`; scorecard projects → `/scorecard#project-<id>` (opens the project
-  dialog); media items → `/media?q=<title>`; biography sections → `/about#section-<key>`.
-- **UI:** labelled with a type pill, title and a one-line meta; keyboard support (`↑`, `↓`, `Enter` to open
-  the highlighted match, `Esc` to close), `role="combobox"/"listbox"` + `aria-activedescendant`, closes on
+- **Endpoint:** `GET /api/search/suggest?scope=<page>&q=…` → `{ query, scope, results: [{ type, title, meta, url }] }`,
+  at most 8 results, ranked by token matches (a title that *starts with* the query wins over a body match).
+  `scope` is required — one of `manifesto`, `leadership`, `scorecard`, `media`, `about`; a missing/unknown scope
+  returns `[]`, and queries shorter than **two characters** never search. `suggestLimiter` allows 90 requests/
+  minute per IP on top of the global limiter; the client debounces 280 ms, aborts superseded requests and caches
+  answers per `scope|query`, so typing stays cheap.
+- **Sources (published rows only, one per page):** media items → `/media?q=<title>`;
+  leadership officials → `/leadership?scope=<level>&q=<name>`; scorecard projects →
+  `/scorecard#project-<id>` (opens the project dialog); manifesto sectors → `/manifesto/<slug>`;
+  biography sections → `/about#section-<key>`.
+- **UI:** each input declares its page with `data-suggest-scope` (the script also falls back to the URL path),
+  and results are labelled with a type pill, title and a one-line meta. Keyboard support (`↑`, `↓`, `Enter`
+  opens the highlighted match, `Esc` closes), `role="combobox"/"listbox"` + `aria-activedescendant`, closes on
   outside click/blur, and shows “No matches for …” when nothing is found. The styles and script live in
-  `views/partials/public-footer.ejs` (`.suggest*`), so any new `input[type="search"]` is wired automatically.
+  `views/partials/public-footer.ejs` (`.suggest*`), so any new `input[type="search"]` on those pages is wired
+  automatically.
 
 ## Browser console messages that do not come from this site
 
@@ -774,20 +803,43 @@ Every hero carries `views/partials/hero-credit.ejs`:
 
 ## Transactional e-mail templates
 
+Every message uses **one branded, table-based layout** (inline styles only, so Gmail, Outlook and Apple Mail
+render it identically) built by `emailTemplate()` in `app.js`:
+
+- **Header** — the campaign favicon (`{{appUrl}}/favicon.png`, absolute URL) above the **Yes, Father** title
+  and the “Campaign 2027–2031” strapline on the flag-green band.
+- **Body** — white card with a bold heading, the copy, optional light-green callout panels (`emailPanel()`)
+  and a **centred, rounded action button** (`emailButton()`, with a danger variant for security mails).
+- **Footer** — campaign name, office address, deep links (Manifesto · Scorecard · Leadership · Media ·
+  Contact) and the monitored campaign mailbox.
+
+**Links are always absolute deep links** — `{{appUrl}}/manifesto`, `{{verifyUrl}}`, `{{loginUrl}}`,
+`{{accountUrl}}`, `{{scorecardUrl}}`, `{{eventUrl}}` (`…/#events`) … never a bare domain. `sendTemplatedEmail()`
+merges `mailVariables()` into every send, so a template can never render an unresolved or relative link.
+
+**Mailboxes.** `no-reply@yes-father.com` (`MAIL_FROM_ADDRESS`) is used **only as the sender** for automation.
+Anything a human might answer shows the monitored mailbox — `CAMPAIGN_EMAIL`, default
+`campaign@yes-father.com` — inside the body (`{{campaignEmail}}`) and as the message **Reply-To**.
+
 `seedDefaultEmailTemplates()` (re)creates every template on boot with `findOrCreate`, and the admin can edit
-them under **Admin → Email Settings**:
+them under **Admin → Email Settings**. `upgradeEmailTemplates()` moves an existing install onto the branded
+layout: a stored body without the `<!--yf-email-v2-->` marker is replaced by the default design (and the
+welcome subject is normalised), while later admin edits are preserved because the marker travels with the body.
+The boot log reads `[SEED] Branded e-mail layout applied to n template(s).`
 
 | Template key | Sent when | Main variables |
 |---|---|---|
 | `verify_email` | registration (address confirmation link) | `fullName`, `verifyUrl` |
-| `welcome_supporter` | registration — **signup welcome** | `fullName`, `loginUrl`, `appUrl`, `supportEmail` |
-| `login_notice` | successful supporter sign-in | `fullName`, `loginTime` (GMT+1), `ipAddress`, `resetUrl` |
-| `failed_login_alert` | wrong password (supporter **and** admin) | `fullName`, `loginTime`, `ipAddress`, `attempts`, `lockNote` |
+| `welcome_supporter` | registration — **signup welcome** | `fullName`, `loginUrl`, `accountUrl`, `manifestoUrl`, `scorecardUrl`, `leadershipUrl`, `mediaUrl` |
+| `login_notice` | successful supporter sign-in | `fullName`, `loginTime` (GMT+1), `ipAddress`, `accountUrl` |
+| `failed_login_alert` | wrong password (supporter **and** admin) | `fullName`, `loginTime`, `ipAddress`, `attempts`, `lockNote`, `resetUrl` |
 | `reset_password` | “forgot password” request | `fullName`, `resetUrl` |
-| `password_changed` | password reset **or** change (account and admin profile) | `fullName`, `changeTime` |
+| `password_changed` | password reset **or** change (account and admin profile) | `fullName`, `changeTime`, `loginUrl` |
 | `event_published` | an event is published (create or toggle) — sent to **every active supporter** | `fullName`, `eventTitle`, `eventDate`, `eventLocation`, `eventDescription`, `eventUrl` |
-| `contact_acknowledgement` / `admin_new_contact` | public contact form | `fullName`, `subject`, `message`, … |
+| `contact_acknowledgement` / `admin_new_contact` | public contact form | `fullName`, `subject`, `message`, `scorecardUrl`, `adminContactUrl` |
 | `contact_reply` | admin replies to a contact message | `replyMessage`, `originalMessage` |
+
+The **welcome subject** is exactly `Welcome to the "Yes, Father" Movement, {{fullName}}`.
 
 Notes:
 - All timestamps are formatted in **GMT+1** (`Africa/Lagos`).

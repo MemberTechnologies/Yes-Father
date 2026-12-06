@@ -700,13 +700,28 @@
 </script>
 <script>
 /* Search suggestions: every public search box opens a live dropdown of the
-   closest matches while the visitor types (Manifesto, Leadership, Scorecard,
-   Media, About). Results come from /api/search/suggest — published rows only. */
+   closest matches while the visitor types — restricted to the content type of
+   the page it sits on (manifesto, leadership, scorecard, media, about).
+   Results come from /api/search/suggest — published rows only. */
 (function(){
   var cache = Object.create(null);
+
+  /* Map the current path to its content type; the input may override it. */
+  function pageScope(){
+    var path = window.location.pathname.toLowerCase();
+    if (path.indexOf('/manifesto') === 0) return 'manifesto';
+    if (path.indexOf('/leadership') === 0) return 'leadership';
+    if (path.indexOf('/scorecard') === 0) return 'scorecard';
+    if (path.indexOf('/media') === 0) return 'media';
+    if (path.indexOf('/about') === 0) return 'about';
+    return '';
+  }
+
   document.querySelectorAll('input[type="search"]').forEach(function(input){
     if (input.dataset.suggestBound === '1') return;
     input.dataset.suggestBound = '1';
+    var scope = input.getAttribute('data-suggest-scope') || pageScope();
+    if (!scope) return; /* no suggestions where there is nothing page-specific to suggest */
     var host = input.parentElement;
     if (!host) return;
     if (window.getComputedStyle(host).position === 'static') host.style.position = 'relative';
@@ -783,15 +798,16 @@
       input.setAttribute('aria-expanded', 'true');
     }
     function load(text){
-      if (cache[text]) return Promise.resolve(cache[text]);
+      var key = scope + '|' + text;
+      if (cache[key]) return Promise.resolve(cache[key]);
       if (controller) controller.abort();
       controller = new AbortController();
-      return fetch('/api/search/suggest?q=' + encodeURIComponent(text), {
+      return fetch('/api/search/suggest?scope=' + encodeURIComponent(scope) + '&q=' + encodeURIComponent(text), {
         signal: controller.signal,
         headers: { accept: 'application/json' },
       })
         .then(function(res){ return res.ok ? res.json() : { results: [] }; })
-        .then(function(data){ cache[text] = data.results || []; return cache[text]; });
+        .then(function(data){ cache[key] = data.results || []; return cache[key]; });
     }
     function schedule(value){
       clearTimeout(timer);

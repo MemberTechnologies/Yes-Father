@@ -55,10 +55,10 @@ const PORT = PORT_IS_SOCKET_PATH ? RAW_PORT.trim() : (parseInt(RAW_PORT, 10) || 
    the machine, which is what a hosted deployment needs. Set HOST=127.0.0.1 if
    you only want proxy-local access. */
 const HOST = process.env.HOST || '0.0.0.0';
-const APP_URL = process.env.APP_URL || 'http://localhost:3000';
+const APP_URL = (process.env.APP_URL || 'http://localhost:3000').replace(/\/+$/, '');
 /* Bumped with every release. Logged at startup and exposed by /healthz so a
    deployment can prove which build is actually running. */
-const APP_REVISION = process.env.APP_REVISION || '2026-12-06-r20';
+const APP_REVISION = process.env.APP_REVISION || '2026-12-06-r21';
 
 /* ---------------------------------------------------------------------------
    AI model defaults.
@@ -268,6 +268,9 @@ db.User = sequelize.define(
     email: { type: DataTypes.STRING(190), allowNull: false, unique: true, validate: { isEmail: true } },
     phone: { type: DataTypes.STRING(30), allowNull: true },
     gender: { type: DataTypes.ENUM('male', 'female', 'other', 'prefer_not_to_say'), allowNull: true },
+    /* Profile photo (public/uploads/avatars) — uploaded by clicking the avatar
+       on the account page. */
+    avatarPath: { type: DataTypes.STRING(500), allowNull: true },
     ninEncrypted: { type: DataTypes.TEXT, allowNull: true },
     /* Optional Voter's Identification Number, stored encrypted at rest. */
     voterIdEncrypted: { type: DataTypes.TEXT, allowNull: true },
@@ -794,6 +797,7 @@ async function runSeeders(firstRun) {
   await seedDefaultAiConfiguration();
   await repairAiModelConfig();
   await seedDefaultEmailTemplates();
+  await upgradeEmailTemplates();
   await seedDefaultMediaCategories();
   await seedDefaultManifestoSectors();
   await rebrandLegacyWordmark();
@@ -804,6 +808,7 @@ async function runSafeMigrations() {
   const migrations = [
     { table: 'users', column: 'nin_encrypted', definition: { type: DataTypes.TEXT, allowNull: true } },
     { table: 'users', column: 'voter_id_encrypted', definition: { type: DataTypes.TEXT, allowNull: true } },
+    { table: 'users', column: 'avatar_path', definition: { type: DataTypes.STRING(500), allowNull: true } },
     { table: 'administrators', column: 'avatar_path', definition: { type: DataTypes.STRING(500), allowNull: true } },
     { table: 'news_posts', column: 'deleted_at', definition: { type: DataTypes.DATE, allowNull: true } },
     { table: 'media_items', column: 'deleted_at', definition: { type: DataTypes.DATE, allowNull: true } },
@@ -1238,102 +1243,271 @@ async function probeAiProviders() {
   if (!process.env.GROQ_API_KEY) console.warn('[AI] GROQ_API_KEY is not set — the Groq fallback is unavailable.');
 }
 
-async function seedDefaultEmailTemplates() {
+/* ---------------------------------------------------------------------------
+   TRANSACTIONAL E-MAIL TEMPLATES
+
+   One responsive, table-based layout with inline styles only, so Gmail, Outlook
+   and Apple Mail render it identically:
+     • header  — the campaign favicon (absolute URL) + the "Yes, Father" title
+     • body    — white card, bold heading, centred rounded action button and
+                 light-green callout panels
+     • footer  — campaign name, office address, deep links and the monitored
+                 campaign mailbox (replies go there, never to no-reply@)
+
+   Bodies are stored in `email_templates`, so the administration can still edit
+   the subject/body in Admin → Email Settings.
+   ------------------------------------------------------------------------- */
+const CAMPAIGN_EMAIL = (process.env.CAMPAIGN_EMAIL || 'campaign@yes-father.com').trim();
+/* Templates a supporter or an administrator may genuinely reply to: their
+   Reply-To is the monitored campaign mailbox. Pure automation (verification,
+   password reset) keeps no Reply-To. */
+const HUMAN_FACING_TEMPLATES = new Set([
+  'welcome_supporter', 'contact_acknowledgement', 'contact_reply', 'admin_new_contact',
+  'event_published', 'login_notice', 'failed_login_alert', 'password_changed',
+]);
+const EMAIL_TEMPLATE_MARKER = '<!--yf-email-v2-->';
+const EMAIL_FONT = "'Segoe UI',Helvetica,Arial,sans-serif";
+
+/* Centred, rounded call-to-action button (bullet-proof for Outlook). */
+function emailButton(href, label, tone = 'primary') {
+  const background = tone === 'danger' ? '#ba0606' : '#0a6b3d';
+  return ''
+    + '<table role="presentation" border="0" cellpadding="0" cellspacing="0" align="center" style="margin:26px auto 4px;">'
+    + `<tr><td align="center" bgcolor="${background}" style="border-radius:999px;">`
+    + `<a href="${href}" target="_blank" rel="noopener" style="display:inline-block;padding:14px 36px;font-family:${EMAIL_FONT};font-size:16px;font-weight:700;line-height:1.2;color:#ffffff;text-decoration:none;border-radius:999px;">${label}</a>`
+    + '</td></tr></table>';
+}
+
+/* Light callout for secondary information (expiry, reference numbers, quotes). */
+function emailPanel(innerHtml) {
+  return ''
+    + '<table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" style="margin:18px 0 0;">'
+    + '<tr><td bgcolor="#f3fbf7" style="background:#f3fbf7;border-left:4px solid #0a6b3d;border-radius:10px;padding:14px 16px;font-size:14px;line-height:1.7;color:#2a3a31;">'
+    + innerHtml
+    + '</td></tr></table>';
+}
+
+/* Wraps the content in the branded header/body/footer shell. */
+function emailTemplate({ heading, body }) {
+  return EMAIL_TEMPLATE_MARKER
+    + '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
+    + '<meta name="viewport" content="width=device-width,initial-scale=1">'
+    + '<meta name="color-scheme" content="light only"><title>Yes, Father</title></head>'
+    + '<body style="margin:0;padding:0;background:#eef4f0;">'
+    + '<table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" style="background:#eef4f0;padding:24px 12px;"><tr><td align="center">'
+    + `<table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:#ffffff;border-radius:18px;overflow:hidden;box-shadow:0 18px 40px rgba(6,61,34,.14);font-family:${EMAIL_FONT};">`
+    /* ---- header: favicon + title ---- */
+    + '<tr><td align="center" bgcolor="#063d22" style="background:#063d22;padding:26px 24px 22px;">'
+    + '<img src="{{appUrl}}/favicon.png" alt="Yes, Father" width="60" height="60" style="display:block;margin:0 auto 12px;border:0;border-radius:14px;background:#ffffff;">'
+    + `<div style="font-family:${EMAIL_FONT};font-size:22px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:#ffffff;">Yes, Father</div>`
+    + `<div style="margin-top:5px;font-family:${EMAIL_FONT};font-size:11px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:#9fe3c0;">Campaign 2027&ndash;2031</div>`
+    + '</td></tr>'
+    /* ---- body ---- */
+    + '<tr><td style="padding:30px 28px 10px;">'
+    + `<h1 style="margin:0 0 16px;font-family:${EMAIL_FONT};font-size:21px;line-height:1.35;font-weight:800;color:#0f1a14;">${heading}</h1>`
+    + `<div style="font-family:${EMAIL_FONT};font-size:15px;line-height:1.75;color:#2a3a31;">${body}</div>`
+    + `<p style="margin:22px 0 0;font-family:${EMAIL_FONT};font-size:15px;line-height:1.7;color:#2a3a31;">Warm regards,<br><strong>The Yes, Father Campaign Team</strong></p>`
+    + '</td></tr>'
+    /* ---- footer: address, deep links, monitored mailbox ---- */
+    + '<tr><td bgcolor="#04231a" style="background:#04231a;padding:24px 24px 20px;text-align:center;">'
+    + `<p style="margin:0 0 6px;font-family:${EMAIL_FONT};font-size:13px;font-weight:800;letter-spacing:.04em;color:#ffffff;">Yes, Father Campaign Organisation</p>`
+    + `<p style="margin:0 0 12px;font-family:${EMAIL_FONT};font-size:12px;line-height:1.6;color:#a8c4b5;">Government House, Makurdi, Benue State, Nigeria</p>`
+    + `<p style="margin:0 0 12px;font-family:${EMAIL_FONT};font-size:12px;line-height:1.9;">`
+    + '<a href="{{appUrl}}/manifesto" style="color:#9fe3c0;text-decoration:none;font-weight:700;">Manifesto</a> &middot; '
+    + '<a href="{{appUrl}}/scorecard" style="color:#9fe3c0;text-decoration:none;font-weight:700;">Scorecard</a> &middot; '
+    + '<a href="{{appUrl}}/leadership" style="color:#9fe3c0;text-decoration:none;font-weight:700;">Leadership</a> &middot; '
+    + '<a href="{{appUrl}}/media" style="color:#9fe3c0;text-decoration:none;font-weight:700;">Media</a> &middot; '
+    + '<a href="{{appUrl}}/contact" style="color:#9fe3c0;text-decoration:none;font-weight:700;">Contact</a>'
+    + '</p>'
+    + `<p style="margin:0;font-family:${EMAIL_FONT};font-size:11px;line-height:1.7;color:#7fa18f;">You are receiving this message because you registered on the Yes, Father campaign website. Replies go straight to the campaign team: <a href="mailto:{{campaignEmail}}" style="color:#9fe3c0;text-decoration:none;font-weight:700;">{{campaignEmail}}</a>.</p>`
+    + '</td></tr></table></td></tr></table></body></html>';
+}
+
+function buildDefaultEmailTemplates() {
   const templates = [
     {
       key: 'verify_email',
       name: 'Email Verification',
       subject: 'Verify your email address — Yes, Father Campaign',
-      htmlBody:
-        '<p>Dear {{fullName}},</p><p>Thank you for registering. Please verify your email by clicking the link below:</p>' +
-        '<p><a href="{{verifyUrl}}">Verify my email address</a></p><p>If you did not register, please ignore this email.</p>',
+      htmlBody: emailTemplate({
+        heading: 'Confirm your email address, {{fullName}}',
+        body:
+          '<p style="margin:0;">Thank you for joining the Yes, Father movement. Confirm this email address so we can keep you updated on the campaign, its events and its verified results.</p>'
+          + emailButton('{{verifyUrl}}', 'Verify my email address')
+          + emailPanel('This link expires in <strong>24 hours</strong>. If you did not create this account, please ignore this message.'),
+      }),
+      plainBody: 'Hello {{fullName}},\n\nConfirm your email address:\n{{verifyUrl}}\n\nThis link expires in 24 hours. If you did not create this account, ignore this message.\n\nYes, Father Campaign Team',
     },
     {
       key: 'reset_password',
       name: 'Password Reset',
       subject: 'Reset your password — Yes, Father Campaign',
-      htmlBody:
-        '<p>Dear {{fullName}},</p><p>You requested a password reset. Click the link below to set a new password:</p>' +
-        '<p><a href="{{resetUrl}}">Reset my password</a></p><p>This link expires in 1 hour.</p>',
+      htmlBody: emailTemplate({
+        heading: 'Choose a new password',
+        body:
+          '<p style="margin:0;">Hello {{fullName}}, we received a request to reset the password on your Yes, Father campaign account. Use the button below to choose a new one.</p>'
+          + emailButton('{{resetUrl}}', 'Reset my password')
+          + emailPanel('This link expires in <strong>1 hour</strong>. If you did not request a reset, no action is needed — your password stays unchanged.'),
+      }),
+      plainBody: 'Hello {{fullName}},\n\nReset your password:\n{{resetUrl}}\n\nThis link expires in 1 hour. If you did not request a reset, ignore this message.\n\nYes, Father Campaign Team',
     },
     {
       key: 'contact_acknowledgement',
       name: 'Contact Message Acknowledgement',
       subject: 'We received your message — Yes, Father Campaign',
-      htmlBody:
-        '<p>Dear {{fullName}},</p><p>Thank you for contacting the campaign. We have received your message and will respond as soon as possible.</p>' +
-        '<p><strong>Subject:</strong> {{subject}}</p>',
+      htmlBody: emailTemplate({
+        heading: 'We have your message, {{fullName}}',
+        body:
+          '<p style="margin:0;">Thank you for reaching out to the Yes, Father campaign. Your message has arrived safely and a member of the team will reply as soon as possible.</p>'
+          + emailPanel('<strong>Your subject:</strong> {{subject}}<br><strong>Reply to:</strong> <a href="mailto:{{campaignEmail}}" style="color:#0a6b3d;text-decoration:none;font-weight:700;">{{campaignEmail}}</a>')
+          + '<p style="margin:16px 0 0;">While you wait, you can follow the campaign’s delivery record on the public scorecard.</p>'
+          + emailButton('{{scorecardUrl}}', 'Open the campaign scorecard'),
+      }),
+      plainBody: 'Hello {{fullName}},\n\nThank you for contacting the Yes, Father campaign. Your message has been received and the team will reply shortly.\n\nYour subject: {{subject}}\nReply to: {{campaignEmail}}\nScorecard: {{scorecardUrl}}\n\nYes, Father Campaign Team',
     },
     {
       key: 'contact_reply',
       name: 'Contact Message Reply',
       subject: 'Re: {{subject}} — Yes, Father Campaign',
-      htmlBody: '<p>Dear {{fullName}},</p><p>{{replyMessage}}</p><hr><p><em>Your original message:</em></p><p>{{originalMessage}}</p>',
+      htmlBody: emailTemplate({
+        heading: 'Re: {{subject}}',
+        body:
+          '<p style="margin:0;">Hello {{fullName}}, the campaign team has replied to your message.</p>'
+          + emailPanel('{{replyMessage}}')
+          + emailButton('mailto:{{campaignEmail}}', 'Continue the conversation')
+          + emailPanel('<strong>Your original message:</strong><br>{{originalMessage}}'),
+      }),
+      plainBody: 'Hello {{fullName}},\n\nReply from the campaign team:\n{{replyMessage}}\n\nContinue the conversation: {{campaignEmail}}\n\nYour original message:\n{{originalMessage}}\n\nYes, Father Campaign Team',
     },
     {
       key: 'admin_new_contact',
       name: 'New Contact Message (Admin)',
       subject: 'New contact message: {{subject}}',
-      htmlBody:
-        '<p>A new contact message has been received.</p>' +
-        '<p><strong>From:</strong> {{fullName}} ({{email}})</p>' +
-        '<p><strong>Category:</strong> {{category}}</p><p><strong>Subject:</strong> {{subject}}</p>' +
-        '<p><strong>Message:</strong></p><p>{{message}}</p>',
+      htmlBody: emailTemplate({
+        heading: 'New contact message',
+        body:
+          '<p style="margin:0;">A supporter has sent a message through the campaign website.</p>'
+          + emailPanel('<strong>From:</strong> {{fullName}} &lt;{{email}}&gt;<br><strong>Category:</strong> {{category}}<br><strong>Subject:</strong> {{subject}}')
+          + '<p style="margin:16px 0 0;"><strong>Message</strong></p><p style="margin:6px 0 0;">{{message}}</p>'
+          + emailButton('{{adminContactUrl}}', 'Open the campaign inbox'),
+      }),
+      plainBody: 'New contact message\n\nFrom: {{fullName}} <{{email}}>\nCategory: {{category}}\nSubject: {{subject}}\n\n{{message}}\n\nInbox: {{adminContactUrl}}',
     },
     {
       key: 'welcome_supporter',
       name: 'Welcome (New Supporter)',
-      subject: 'Welcome to the movement, {{fullName}} — Yes, Father Campaign',
-      htmlBody:
-        '<p>Dear {{fullName}},</p>' +
-        '<p>Welcome! Your supporter account on the Yes, Father campaign website is now active.</p>' +
-        '<p><a href="{{loginUrl}}">Sign in to your account</a></p>' +
-        '<p>From your account you can manage your profile and follow verified campaign updates at {{appUrl}}.</p>' +
-        '<p>If you did not create this account, please contact the campaign immediately at {{supportEmail}}.</p>',
+      subject: 'Welcome to the "Yes, Father" Movement, {{fullName}}',
+      forceSubject: true,
+      htmlBody: emailTemplate({
+        heading: 'Welcome to the movement, {{fullName}}!',
+        body:
+          '<p style="margin:0;">Your supporter account is active. Thank you for standing with His Excellency, Reverend Father Dr Hyacinth Iormem Alia and the Yes, Father movement.</p>'
+          + emailButton('{{loginUrl}}', 'Sign in to your account')
+          + emailPanel('<strong>Make it yours:</strong> add a profile photo and keep your details current on your <a href="{{accountUrl}}" style="color:#0a6b3d;text-decoration:none;font-weight:700;">account page</a>.')
+          + '<p style="margin:16px 0 0;">Follow the campaign as it happens:</p>'
+          + '<p style="margin:8px 0 0;">'
+          + '<a href="{{manifestoUrl}}" style="color:#0a6b3d;text-decoration:none;font-weight:700;">Manifesto</a> &middot; '
+          + '<a href="{{scorecardUrl}}" style="color:#0a6b3d;text-decoration:none;font-weight:700;">Scorecard</a> &middot; '
+          + '<a href="{{leadershipUrl}}" style="color:#0a6b3d;text-decoration:none;font-weight:700;">Leadership</a> &middot; '
+          + '<a href="{{mediaUrl}}" style="color:#0a6b3d;text-decoration:none;font-weight:700;">Media</a>'
+          + '</p>',
+      }),
+      plainBody: 'Welcome to the "Yes, Father" Movement, {{fullName}}!\n\nYour supporter account is active. Sign in: {{loginUrl}}\n\nComplete your profile: {{accountUrl}}\nManifesto: {{manifestoUrl}}\nScorecard: {{scorecardUrl}}\nLeadership: {{leadershipUrl}}\nMedia: {{mediaUrl}}\n\nIf you did not create this account, write to {{campaignEmail}} immediately.\n\nYes, Father Campaign Team',
     },
     {
       key: 'login_notice',
       name: 'Sign-in Notice',
       subject: 'New sign-in to your account — Yes, Father Campaign',
-      htmlBody:
-        '<p>Dear {{fullName}},</p>' +
-        '<p>Your account was signed in at <strong>{{loginTime}}</strong> (GMT+1) from IP address {{ipAddress}}.</p>' +
-        '<p>If this was you, no action is needed. If not, <a href="{{resetUrl}}">reset your password</a> immediately and contact {{supportEmail}}.</p>',
+      htmlBody: emailTemplate({
+        heading: 'New sign-in to your account',
+        body:
+          '<p style="margin:0;">Hello {{fullName}}, your Yes, Father campaign account was signed in at <strong>{{loginTime}}</strong> (GMT+1) from IP address {{ipAddress}}.</p>'
+          + emailButton('{{accountUrl}}', 'Review my account')
+          + emailPanel('If this was not you, reset your password immediately using the link on the sign-in page and write to <a href="mailto:{{campaignEmail}}" style="color:#0a6b3d;text-decoration:none;font-weight:700;">{{campaignEmail}}</a>.'),
+      }),
+      plainBody: 'Hello {{fullName}},\n\nYour account was signed in at {{loginTime}} (GMT+1) from IP address {{ipAddress}}.\n\nReview your account: {{accountUrl}}\n\nIf this was not you, reset your password and contact {{campaignEmail}}.\n\nYes, Father Campaign Team',
     },
     {
       key: 'failed_login_alert',
       name: 'Failed Sign-in Alert',
       subject: 'Security alert: failed sign-in attempt — Yes, Father Campaign',
-      htmlBody:
-        '<p>Dear {{fullName}},</p>' +
-        '<p>We recorded a failed sign-in attempt on your account at <strong>{{loginTime}}</strong> (GMT+1) from IP address {{ipAddress}}.</p>' +
-        '<p>Failed attempts so far: <strong>{{attempts}}</strong>. {{lockNote}}</p>' +
-        '<p>If this was not you, <a href="{{resetUrl}}">reset your password now</a> or contact {{supportEmail}}.</p>',
+      htmlBody: emailTemplate({
+        heading: 'Security alert: failed sign-in attempt',
+        body:
+          '<p style="margin:0;">We recorded a failed sign-in attempt on your account at <strong>{{loginTime}}</strong> (GMT+1) from IP address {{ipAddress}}.</p>'
+          + emailPanel('Failed attempts so far: <strong>{{attempts}}</strong>. {{lockNote}}')
+          + emailButton('{{resetUrl}}', 'Reset my password', 'danger')
+          + emailPanel('If this was not you, write to <a href="mailto:{{campaignEmail}}" style="color:#0a6b3d;text-decoration:none;font-weight:700;">{{campaignEmail}}</a> so the team can secure the account.'),
+      }),
+      plainBody: 'Hello {{fullName}},\n\nA failed sign-in attempt was recorded at {{loginTime}} (GMT+1) from IP address {{ipAddress}}.\n\nFailed attempts so far: {{attempts}}. {{lockNote}}\n\nReset your password: {{resetUrl}}\n\nIf this was not you, contact {{campaignEmail}}.\n\nYes, Father Campaign Team',
     },
     {
       key: 'event_published',
       name: 'Campaign Event Published',
       subject: 'New campaign event: {{eventTitle}}',
-      htmlBody:
-        '<p>Dear {{fullName}},</p><p>A new campaign event has just been published:</p>' +
-        '<p><strong>{{eventTitle}}</strong><br>{{eventDate}}<br>{{eventLocation}}</p>' +
-        '<p>{{eventDescription}}</p>' +
-        '<p><a href="{{eventUrl}}">Open the campaign website</a></p>',
+      htmlBody: emailTemplate({
+        heading: 'New campaign event: {{eventTitle}}',
+        body:
+          '<p style="margin:0;">Hello {{fullName}}, a new campaign event has just been published and you are invited.</p>'
+          + emailPanel('<strong>{{eventTitle}}</strong><br>{{eventDate}}<br>{{eventLocation}}')
+          + '<p style="margin:16px 0 0;">{{eventDescription}}</p>'
+          + emailButton('{{eventUrl}}', 'See the event details'),
+      }),
+      plainBody: 'Hello {{fullName}},\n\nA new campaign event has been published:\n\n{{eventTitle}}\n{{eventDate}}\n{{eventLocation}}\n\n{{eventDescription}}\n\nEvent details: {{eventUrl}}\n\nYes, Father Campaign Team',
     },
     {
       key: 'password_changed',
       name: 'Password Changed',
       subject: 'Your password was changed — Yes, Father Campaign',
-      htmlBody:
-        '<p>Dear {{fullName}},</p>' +
-        '<p>Your campaign account password was changed at <strong>{{changeTime}}</strong> (GMT+1).</p>' +
-        '<p>If you made this change, no action is needed. Otherwise contact {{supportEmail}} immediately.</p>',
+      htmlBody: emailTemplate({
+        heading: 'Your password was changed',
+        body:
+          '<p style="margin:0;">Hello {{fullName}}, the password on your Yes, Father campaign account was changed at <strong>{{changeTime}}</strong> (GMT+1).</p>'
+          + emailButton('{{loginUrl}}', 'Sign in to your account')
+          + emailPanel('If you did not make this change, reset your password immediately and write to <a href="mailto:{{campaignEmail}}" style="color:#0a6b3d;text-decoration:none;font-weight:700;">{{campaignEmail}}</a>.'),
+      }),
+      plainBody: 'Hello {{fullName}},\n\nYour password was changed at {{changeTime}} (GMT+1).\n\nSign in: {{loginUrl}}\n\nIf you did not make this change, reset your password and contact {{campaignEmail}}.\n\nYes, Father Campaign Team',
     },
   ];
-  for (const t of templates) {
-    await db.EmailTemplate.findOrCreate({ where: { key: t.key }, defaults: t });
+  return templates;
+}
+
+async function seedDefaultEmailTemplates() {
+  for (const t of buildDefaultEmailTemplates()) {
+    await db.EmailTemplate.findOrCreate({
+      where: { key: t.key },
+      defaults: { key: t.key, name: t.name, subject: t.subject, htmlBody: t.htmlBody, plainBody: t.plainBody || null },
+    });
   }
   console.log('[SEED] Default email templates ready.');
+}
+
+/* Brings an existing install onto the branded layout: a stored body without the
+   marker is replaced with the default design, and the welcome subject is
+   normalised. Admin edits made *after* this upgrade are preserved on every
+   later boot (the marker travels with the body). */
+async function upgradeEmailTemplates() {
+  const templates = buildDefaultEmailTemplates();
+  let upgraded = 0;
+  for (const t of templates) {
+    const row = await db.EmailTemplate.findOne({ where: { key: t.key } });
+    if (!row) continue;
+    let dirty = false;
+    if (!String(row.htmlBody || '').includes(EMAIL_TEMPLATE_MARKER)) {
+      row.htmlBody = t.htmlBody;
+      if (t.plainBody) row.plainBody = t.plainBody;
+      dirty = true;
+    }
+    if (t.forceSubject && String(row.subject || '').trim() !== t.subject) {
+      row.subject = t.subject;
+      dirty = true;
+    }
+    if (dirty) {
+      await row.save();
+      upgraded += 1;
+    }
+  }
+  if (upgraded) console.log(`[SEED] Branded e-mail layout applied to ${upgraded} template(s).`);
 }
 
 /* The six pillars shown on the home page are real manifesto sectors. They are
@@ -1653,6 +1827,7 @@ const MULTIPART_UPLOAD_ROUTES = [
   /^\/admin\/leadership\/\d+$/,
   /^\/admin\/site-config\/portrait$/,
   /^\/admin\/site-config\/hero$/,
+  /^\/account\/avatar$/,
 ];
 
 app.use((req, res, next) => {
@@ -2018,17 +2193,26 @@ async function sendTemplatedEmail(templateKey, to, variables = {}) {
     console.warn('[EMAIL] Template not found or inactive:', templateKey);
     return false;
   }
+  /* Every template gets the campaign URLs/mailboxes, so links are always
+     absolute and point at a real page (never a bare domain). */
+  const vars = mailVariables(variables);
   const replaceVars = (str) =>
-    String(str || '').replace(/{{\s*(\w+)\s*}}/g, (_, k) => (variables[k] != null ? String(variables[k]) : ''));
+    String(str || '').replace(/{{\s*(\w+)\s*}}/g, (_, k) => (vars[k] != null ? String(vars[k]) : ''));
   try {
     const fromAddress = (process.env.MAIL_FROM_ADDRESS || process.env.SMTP_USER || 'no-reply@localhost').trim();
-    await transport.sendMail({
+    const mail = {
       from: `"${process.env.MAIL_FROM_NAME || 'Yes, Father Campaign'}" <${fromAddress}>`,
       to,
       subject: replaceVars(template.subject),
       html: replaceVars(template.htmlBody),
       text: template.plainBody ? replaceVars(template.plainBody) : undefined,
-    });
+    };
+    /* no-reply@ only *sends*: anything a human might answer is routed to the
+       monitored campaign mailbox. */
+    if (HUMAN_FACING_TEMPLATES.has(templateKey)) {
+      mail.replyTo = `"Yes, Father Campaign" <${CAMPAIGN_EMAIL}>`;
+    }
+    await transport.sendMail(mail);
     return true;
   } catch (err) {
     console.error('[EMAIL] Send failed:', err.message);
@@ -2053,8 +2237,21 @@ function mailVariables(extra = {}) {
   return {
     appUrl: APP_URL,
     loginUrl: `${APP_URL}/login`,
+    registerUrl: `${APP_URL}/register`,
+    accountUrl: `${APP_URL}/account`,
     resetUrl: `${APP_URL}/forgot-password`,
-    supportEmail: process.env.MAIL_FROM_ADDRESS || process.env.SMTP_USER || 'campaign@yes-father.com',
+    aboutUrl: `${APP_URL}/about`,
+    manifestoUrl: `${APP_URL}/manifesto`,
+    scorecardUrl: `${APP_URL}/scorecard`,
+    leadershipUrl: `${APP_URL}/leadership`,
+    mediaUrl: `${APP_URL}/media`,
+    contactUrl: `${APP_URL}/contact`,
+    eventsUrl: `${APP_URL}/#events`,
+    adminContactUrl: `${APP_URL}/admin/contact-messages`,
+    campaignEmail: CAMPAIGN_EMAIL,
+    /* Legacy alias — templates that still say {{supportEmail}} must never show
+       the no-reply sending address, so it points at the campaign mailbox. */
+    supportEmail: CAMPAIGN_EMAIL,
     ...extra,
   };
 }
@@ -2098,7 +2295,7 @@ async function announceEventToUsers(event) {
         eventDate,
         eventLocation: event.location || 'Venue to be announced',
         eventDescription: event.description || '',
-        eventUrl: APP_URL,
+        eventUrl: `${APP_URL}/#events`,
       }));
       if (ok) sent += 1;
     }
@@ -2211,6 +2408,13 @@ const upload = multer({
 /* Multi-field upload middleware — avatar + optional docs */
 const profileUpload = upload.fields([{ name: 'avatar', maxCount: 1 }]);
 
+/* Avatar uploads must land in public/uploads/avatars — without this the shared
+   storage falls back to the media folder while the DB stores an /avatars/ path. */
+function avatarUpload(req, res, next) {
+  req.uploadTarget = 'avatar';
+  return profileUpload(req, res, (err) => (err ? next(err) : next()));
+}
+
 /* ---------------------------------------------------------------------------
    Image attachments for news posts, manifesto sectors, scorecard covers and
    campaign events. Images only, stored in public/uploads/content.
@@ -2243,6 +2447,17 @@ function removeContentImage(publicPath) {
   if (!publicPath || !String(publicPath).startsWith('/uploads/content/')) return;
   const abs = path.join(UPLOAD_ROOT, 'content', path.basename(publicPath));
   try { if (fs.existsSync(abs)) fs.unlinkSync(abs); } catch (_) { /* best effort */ }
+}
+
+/* Deletes a supporter/administrator avatar (and its square WebP thumbnail). */
+function deleteAvatarFile(publicPath) {
+  if (!publicPath || !String(publicPath).startsWith('/uploads/avatars/')) return;
+  const base = path.basename(publicPath);
+  const files = [base, `thumb-${base.replace(/\.[^.]+$/, '')}.webp`];
+  files.forEach((name) => {
+    const abs = path.join(AVATAR_UPLOAD_DIR, name);
+    try { if (fs.existsSync(abs)) fs.unlinkSync(abs); } catch (_) { /* best effort */ }
+  });
 }
 
 /* ---------------------------------------------------------------------------
@@ -2584,6 +2799,9 @@ app.get('/media', async (req, res, next) => {
    search box. Only published content is searched: manifesto sectors, campaign
    leadership, scorecard projects, media items and biography sections.
    ------------------------------------------------------------------------- */
+/* Each search box only suggests results from its own page's content type. */
+const SUGGEST_SCOPES = ['manifesto', 'leadership', 'scorecard', 'media', 'about'];
+
 function suggestionTokens(value) {
   return String(value || '').toLowerCase().split(/\s+/).filter(Boolean).slice(0, 5);
 }
@@ -2614,38 +2832,43 @@ function suggestionLike(tokens, columns) {
 app.get('/api/search/suggest', suggestLimiter, async (req, res, next) => {
   try {
     const query = String(req.query.q || '').trim().slice(0, 60);
+    const scope = String(req.query.scope || '').trim().toLowerCase();
     const tokens = suggestionTokens(query);
-    if (query.length < 2 || tokens.length === 0) return res.json({ query, results: [] });
+    /* Every search box only ever sees the content type of the page it sits on. */
+    if (!SUGGEST_SCOPES.includes(scope) || query.length < 2 || tokens.length === 0) {
+      return res.json({ query, scope, results: [] });
+    }
 
     const perSource = 25;
-    const [sectors, officials, projects, mediaItems, aboutRows] = await Promise.all([
-      db.ManifestoSector.findAll({
+    const finders = {
+      manifesto: () => db.ManifestoSector.findAll({
         where: { isPublished: true, ...suggestionLike(tokens, ['name', 'summary']) },
         attributes: ['name', 'slug', 'summary'],
         limit: perSource,
       }),
-      db.LeadershipOfficial.findAll({
+      leadership: () => db.LeadershipOfficial.findAll({
         where: { isPublished: true, ...suggestionLike(tokens, ['fullName', 'designation', 'zone', 'lga', 'ward', 'pollingUnit']) },
         attributes: ['fullName', 'designation', 'scope', 'zone', 'lga', 'ward', 'pollingUnit'],
         limit: perSource,
       }),
-      db.ScorecardPage.findAll({
+      scorecard: () => db.ScorecardPage.findAll({
         where: { isPublished: true, ...suggestionLike(tokens, ['title', 'caption', 'sector', 'projectLocation']) },
         attributes: ['id', 'title', 'caption', 'sector', 'projectLocation'],
         limit: perSource,
       }),
-      db.MediaItem.findAll({
+      media: () => db.MediaItem.findAll({
         where: { isPublished: true, ...suggestionLike(tokens, ['title', 'description']) },
-        attributes: ['title', 'description', 'mediaType'],
+        attributes: ['id', 'title', 'description', 'mediaType'],
         limit: perSource,
       }),
-      db.AboutContent.findAll({
+      about: () => db.AboutContent.findAll({
         where: { isPublished: true, ...suggestionLike(tokens, ['title', 'contentPlain']) },
         attributes: ['sectionKey', 'title', 'contentPlain'],
         limit: perSource,
       }),
-    ]);
+    };
 
+    const rows = await finders[scope]();
     const scored = [];
     const push = (type, title, meta, url, haystack) => {
       const score = suggestionScore(tokens, title, haystack);
@@ -2653,29 +2876,35 @@ app.get('/api/search/suggest', suggestLimiter, async (req, res, next) => {
       scored.push({ type, title: String(title || ''), meta: String(meta || '').slice(0, 120), url, score });
     };
 
-    sectors.forEach((row) => push('Manifesto', row.name, row.summary, `/manifesto/${row.slug}`, row.summary));
-    officials.forEach((row) => {
-      const area = [row.zone, row.lga, row.ward, row.pollingUnit].filter(Boolean).join(' · ');
-      push(
-        'Leadership', row.fullName,
-        [row.designation, area].filter(Boolean).join(' — '),
-        `/leadership?scope=${encodeURIComponent(row.scope)}&q=${encodeURIComponent(row.fullName)}`,
-        [row.designation, area].join(' ')
-      );
-    });
-    projects.forEach((row) => push(
-      'Scorecard', row.title,
-      [row.sector, row.projectLocation].filter(Boolean).join(' — '),
-      `/scorecard#project-${row.id}`,
-      [row.caption, row.sector, row.projectLocation].join(' ')
-    ));
-    mediaItems.forEach((row) => push(
-      'Media', row.title,
-      String(row.mediaType || '').replace(/_/g, ' '),
-      `/media?q=${encodeURIComponent(row.title)}`,
-      row.description
-    ));
-    aboutRows.forEach((row) => push('About', row.title || row.sectionKey, '', `/about#section-${row.sectionKey}`, row.contentPlain));
+    if (scope === 'manifesto') {
+      rows.forEach((row) => push('Manifesto', row.name, row.summary, `/manifesto/${row.slug}`, row.summary));
+    } else if (scope === 'leadership') {
+      rows.forEach((row) => {
+        const area = [row.zone, row.lga, row.ward, row.pollingUnit].filter(Boolean).join(' · ');
+        push(
+          'Leadership', row.fullName,
+          [row.designation, area].filter(Boolean).join(' — '),
+          `/leadership?scope=${encodeURIComponent(row.scope)}&q=${encodeURIComponent(row.fullName)}`,
+          [row.designation, area].join(' ')
+        );
+      });
+    } else if (scope === 'scorecard') {
+      rows.forEach((row) => push(
+        'Scorecard', row.title,
+        [row.sector, row.projectLocation].filter(Boolean).join(' — '),
+        `/scorecard#project-${row.id}`,
+        [row.caption, row.sector, row.projectLocation].join(' ')
+      ));
+    } else if (scope === 'media') {
+      rows.forEach((row) => push(
+        'Media', row.title,
+        String(row.mediaType || '').replace(/_/g, ' '),
+        `/media?q=${encodeURIComponent(row.title)}`,
+        row.description
+      ));
+    } else if (scope === 'about') {
+      rows.forEach((row) => push('About', row.title || row.sectionKey, '', `/about#section-${row.sectionKey}`, row.contentPlain));
+    }
 
     scored.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title));
     const results = [];
@@ -2687,7 +2916,7 @@ app.get('/api/search/suggest', suggestLimiter, async (req, res, next) => {
       results.push({ type: item.type, title: item.title, meta: item.meta, url: item.url });
       if (results.length >= 8) break;
     }
-    return res.json({ query, results });
+    return res.json({ query, scope, results });
   } catch (err) { return next(err); }
 });
 
@@ -2803,7 +3032,11 @@ app.post('/register', authLimiter, async (req, res, next) => {
     }
 
     const turnstileEnabled = await getBoolSetting(req, 'turnstile_enabled', true);
-    const { fullName, email, phone, gender, nin, voterId, password, confirmPassword, 'cf-turnstile-response': turnstileToken } = req.body;
+    const {
+      firstName, middleName, surname, fullName: legacyFullName,
+      email, phone, gender, nin, voterId, password, confirmPassword,
+      'cf-turnstile-response': turnstileToken,
+    } = req.body;
 
     const turnstileOk = await verifyTurnstile(turnstileToken, req.ip, { enabled: turnstileEnabled });
     if (!turnstileOk) {
@@ -2811,7 +3044,18 @@ app.post('/register', authLimiter, async (req, res, next) => {
       return res.redirect('/register');
     }
 
-    if (!fullName || !email || !password) { req.flash('error', 'Full name, email and password are required.'); return res.redirect('/register'); }
+    /* Names are collected as First / Middle / Surname and stored as one display
+       name (the rest of the site — greetings, e-mails, admin lists — reads it). */
+    const nameParts = [firstName, middleName, surname].map((part) => sanitizePlainText(part, 60));
+    const usesSplitNames = req.body.firstName !== undefined || req.body.surname !== undefined;
+    const fullName = [nameParts[0], nameParts[1], nameParts[2]].filter(Boolean).join(' ').trim()
+      || sanitizePlainText(legacyFullName, 160);
+
+    if (usesSplitNames && (!nameParts[0] || !nameParts[2])) {
+      req.flash('error', 'First name and surname are required.');
+      return res.redirect('/register');
+    }
+    if (!fullName || !email || !password) { req.flash('error', 'First name, surname, email and password are required.'); return res.redirect('/register'); }
     if (!validator.isEmail(email)) { req.flash('error', 'Please enter a valid email address.'); return res.redirect('/register'); }
     if (!isValidPassword(password)) { req.flash('error', 'Password must be between 8 and 128 characters.'); return res.redirect('/register'); }
     if (password !== confirmPassword) { req.flash('error', 'Passwords do not match.'); return res.redirect('/register'); }
@@ -2830,7 +3074,7 @@ app.post('/register', authLimiter, async (req, res, next) => {
       fullName: sanitizePlainText(fullName, 160),
       email: email.toLowerCase(),
       phone: sanitizePlainText(phone, 30),
-      gender: ['male', 'female', 'other', 'prefer_not_to_say'].includes(gender) ? gender : null,
+      gender: ['male', 'female'].includes(String(gender)) ? gender : null,
       ninEncrypted: nin ? encryptSensitive(sanitizePlainText(nin, 20)) : null,
       voterIdEncrypted: voterId ? encryptSensitive(sanitizePlainText(voterId, 30)) : null,
       passwordHash,
@@ -3014,9 +3258,41 @@ app.post('/account/profile', requireUser, async (req, res, next) => {
     const { fullName, phone, gender } = req.body;
     req.user.fullName = sanitizePlainText(fullName, 160);
     req.user.phone = sanitizePlainText(phone, 30);
-    req.user.gender = ['male', 'female', 'other', 'prefer_not_to_say'].includes(gender) ? gender : req.user.gender;
+    req.user.gender = ['male', 'female', 'other', 'prefer_not_to_say'].includes(String(gender)) ? gender : null;
     await req.user.save();
     req.flash('success', 'Profile updated.');
+    res.redirect('/account');
+  } catch (err) { next(err); }
+});
+
+/* Profile photo — the avatar on /account is a label for this file input. */
+app.post('/account/avatar', requireUser, avatarUpload, csrfAfterUpload, async (req, res, next) => {
+  try {
+    const file = req.files && req.files.avatar && req.files.avatar[0];
+    if (!file) {
+      req.flash('error', 'Choose an image file to use as your profile photo.');
+      return res.redirect('/account');
+    }
+    const previous = req.user.avatarPath;
+    req.user.avatarPath = `/uploads/avatars/${file.filename}`;
+    await req.user.save();
+    /* Square WebP copy keeps avatars crisp and small (best effort). */
+    try {
+      const thumbName = `thumb-${file.filename.replace(/\.[^.]+$/, '')}.webp`;
+      await sharp(file.path).resize(320, 320, { fit: 'cover' }).webp({ quality: 82 }).toFile(path.join(AVATAR_UPLOAD_DIR, thumbName));
+    } catch (_) { /* keep the original when sharp cannot process it */ }
+    if (previous && previous !== req.user.avatarPath) deleteAvatarFile(previous);
+    req.flash('success', 'Profile photo updated.');
+    res.redirect('/account');
+  } catch (err) { next(err); }
+});
+
+app.post('/account/avatar/remove', requireUser, async (req, res, next) => {
+  try {
+    deleteAvatarFile(req.user.avatarPath);
+    req.user.avatarPath = null;
+    await req.user.save();
+    req.flash('success', 'Profile photo removed.');
     res.redirect('/account');
   } catch (err) { next(err); }
 });
@@ -5069,7 +5345,7 @@ app.get('/admin/profile', requireAdmin, requirePermission('profile.view'), (req,
   res.render('admin/profile', { title: `My Profile — ${APP_NAME}`, layout: false, activeModule: 'profile' });
 });
 
-app.post('/admin/profile', requireAdmin, requirePermission('profile.edit'), profileUpload, csrfAfterUpload, async (req, res, next) => {
+app.post('/admin/profile', requireAdmin, requirePermission('profile.edit'), avatarUpload, csrfAfterUpload, async (req, res, next) => {
   try {
     const { fullName, email, currentPassword } = req.body;
     const admin = req.admin;

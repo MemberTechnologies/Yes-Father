@@ -293,5 +293,19 @@
   });
 })();
 </script>
+<script>
+/* Safety net: every destructive form asks for confirmation, even a future one
+   that forgets its own onsubmit handler. Forms that already confirm are left
+   alone so the visitor never sees two dialogs. */
+(function(){
+  document.querySelectorAll('form[action$="/delete"], form[action*="/delete?"]').forEach(function(form){
+    if (form.dataset.confirmBound === '1' || form.hasAttribute('onsubmit')) return;
+    form.dataset.confirmBound = '1';
+    form.addEventListener('submit', function(e){
+      if (!window.confirm('Delete this item? This cannot be undone.')) e.preventDefault();
+    });
+  });
+})();
+</script>
 </body>
 </html>

@@ -403,18 +403,26 @@ test('signup, sign-in, failed sign-in and a published event all send mail', asyn
 
   const registered = await visitor.post('/register', {
     _csrf: registerToken,
-    fullName: 'QA Supporter',
+    firstName: 'QA',
+    middleName: 'Test',
+    surname: 'Supporter',
     email,
     phone: '08000000000',
-    gender: 'prefer_not_to_say',
+    gender: 'male',
     password,
     confirmPassword: password,
   });
   assert.equal(registered.status, 302, `registration failed: ${registered.location}`);
   assert.equal(registered.location, '/login');
 
+  const registeredRow = await query('SELECT full_name AS fullName, gender FROM users WHERE email = ?', [email]);
+  assert.equal(registeredRow[0].fullName, 'QA Test Supporter', 'the split name fields were not combined');
+  assert.equal(registeredRow[0].gender, 'male');
+
+  const welcome = await waitForEmail(email, { subjectIncludes: 'Welcome' });
+  assert.ok(welcome, 'signup welcome e-mail was not delivered');
+  assert.equal(welcome.Subject, 'Welcome to the "Yes, Father" Movement, QA Test Supporter', 'unexpected welcome subject');
   assert.ok(await waitForEmail(email, { subjectIncludes: 'Verify' }), 'verification e-mail was not delivered');
-  assert.ok(await waitForEmail(email, { subjectIncludes: 'Welcome' }), 'signup welcome e-mail was not delivered');
 
   /* 2. wrong password → security alert */
   const loginPage = await visitor.get('/login');
@@ -617,37 +625,97 @@ test('the collapsed biography TOC sits at the top-left of the about content', as
   }
 });
 
-test('search suggestions: the JSON API returns the closest published matches', async () => {
-  const res = await fetch(`${server.base}/api/search/suggest?q=${encodeURIComponent('education')}`);
-  assert.equal(res.status, 200, 'the suggestion endpoint is not reachable');
-  const body = await res.json();
+test('search suggestions: the JSON API only returns results from the requested page', async () => {
+  const scoped = await fetch(`${server.base}/api/search/suggest?scope=manifesto&q=${encodeURIComponent('education')}`);
+  assert.equal(scoped.status, 200, 'the suggestion endpoint is not reachable');
+  const body = await scoped.json();
   assert.ok(Array.isArray(body.results), 'results must be an array');
   assert.ok(body.results.length > 0, 'no suggestion returned for the seeded Education sector');
   assert.ok(body.results.some((item) => item.url === '/manifesto/education'), 'the Education sector is missing from the suggestions');
   body.results.forEach((item) => {
     ['type', 'title', 'url'].forEach((key) => assert.ok(item[key], `a suggestion is missing ${key}`));
+    assert.equal(item.type, 'Manifesto', 'a manifesto search returned another content type');
   });
 
-  const short = await fetch(`${server.base}/api/search/suggest?q=a`);
+  /* the same word on the media page must not surface manifesto sectors … */
+  const mediaScope = await (await fetch(`${server.base}/api/search/suggest?scope=media&q=${encodeURIComponent('education')}`)).json();
+  assert.deepEqual(mediaScope.results, [], 'media suggestions leaked manifesto content');
+  /* … and a search with no page scope returns nothing at all */
+  const noScope = await (await fetch(`${server.base}/api/search/suggest?q=${encodeURIComponent('education')}`)).json();
+  assert.deepEqual(noScope.results, [], 'suggestions without a page scope must be empty');
+
+  const short = await fetch(`${server.base}/api/search/suggest?scope=manifesto&q=a`);
   assert.equal(short.status, 200);
   assert.deepEqual((await short.json()).results, [], 'one-letter queries must not search');
 
-  const none = await fetch(`${server.base}/api/search/suggest?q=zzzznotarealword`);
+  const none = await fetch(`${server.base}/api/search/suggest?scope=manifesto&q=zzzznotarealword`);
   assert.deepEqual((await none.json()).results, [], 'unmatched queries must return an empty list');
 });
 
-test('every public search box is wired to the suggestion dropdown', async () => {
+test('every public search box is wired to its own page-scoped dropdown', async () => {
   const session = new Session();
   for (const page of ['/media', '/leadership', '/scorecard']) {
     const { status, html } = await session.get(page);
     assert.equal(status, 200, `${page} returned ${status}`);
     assert.ok(html.includes("querySelectorAll('input[type=\"search\"]')"), `${page} does not bind the suggestion dropdown`);
-    assert.ok(html.includes("'/api/search/suggest?q='"), `${page} does not call the suggestion API`);
+    assert.ok(html.includes("'/api/search/suggest?scope='"), `${page} does not send the page scope to the suggestion API`);
     assert.ok(html.includes('.suggest__item'), `${page} has no suggestion styles`);
     assert.ok(html.includes('aria-autocomplete'), `${page} does not expose the combobox role`);
   }
+  const media = await session.get('/media');
+  assert.ok(media.html.includes('data-suggest-scope="media"'), 'the media search box has no page scope');
+  const leadership = await session.get('/leadership');
+  assert.ok(leadership.html.includes('data-suggest-scope="leadership"'), 'the leadership search box has no page scope');
   const scorecard = await session.get('/scorecard');
   assert.match(scorecard.html, /\.proj-modal__desc\{[^}]*text-align:justify/, 'project descriptions are not justified');
+});
+
+test('the e-mail templates use the branded header, footer, centred buttons and absolute links', async () => {
+  const rows = await query('SELECT `key` AS templateKey, subject, html_body AS htmlBody FROM email_templates');
+  assert.ok(rows.length >= 10, 'the transactional templates are missing');
+  rows.forEach((row) => {
+    assert.ok(String(row.htmlBody).includes('<!--yf-email-v2-->'), `${row.templateKey} is not on the branded layout`);
+    assert.ok(String(row.htmlBody).includes('{{appUrl}}/favicon.png'), `${row.templateKey} has no header logo`);
+    assert.ok(String(row.htmlBody).includes('Yes, Father Campaign Organisation'), `${row.templateKey} has no footer`);
+    assert.ok(String(row.htmlBody).includes('{{campaignEmail}}'), `${row.templateKey} has no campaign mailbox`);
+    assert.ok(!/href="\/(?!\/)/.test(String(row.htmlBody)), `${row.templateKey} contains a relative link`);
+    assert.ok(!String(row.htmlBody).includes('no-reply@'), `${row.templateKey} still shows the sending address`);
+    assert.match(String(row.htmlBody), /align="center"[^>]*bgcolor="/, `${row.templateKey} has no centred action button`);
+  });
+
+  const welcome = rows.find((row) => row.templateKey === 'welcome_supporter');
+  assert.equal(welcome.subject, 'Welcome to the "Yes, Father" Movement, {{fullName}}', 'unexpected welcome subject');
+  const verify = rows.find((row) => row.templateKey === 'verify_email');
+  assert.ok(String(verify.htmlBody).includes('{{verifyUrl}}'), 'the verification button lost its deep link');
+  const eventMail = rows.find((row) => row.templateKey === 'event_published');
+  assert.ok(String(eventMail.htmlBody).includes('{{eventUrl}}'), 'the event mail lost its deep link');
+});
+
+test('the register form collects first, middle and surname with only two gender options', async () => {
+  const { status, html } = await new Session().get('/register');
+  assert.equal(status, 200);
+  ['firstName', 'middleName', 'surname'].forEach((name) => {
+    assert.ok(html.includes(`name="${name}"`), `the ${name} field is missing`);
+  });
+  assert.ok(!html.includes('name="fullName"'), 'the single full-name field is still rendered');
+  const genderBlock = html.slice(html.indexOf('name="gender"'), html.indexOf('</select>', html.indexOf('name="gender"')));
+  assert.ok(genderBlock.includes('value="male"') && genderBlock.includes('value="female"'), 'Male/Female are missing');
+  assert.ok(!genderBlock.includes('value="other"'), 'the "other" gender option is still offered');
+});
+
+test('every destructive admin form asks for confirmation before deleting', () => {
+  const dir = path.join(ROOT, 'views', 'admin');
+  const offenders = [];
+  fs.readdirSync(dir).filter((file) => file.endsWith('.ejs')).forEach((file) => {
+    const html = fs.readFileSync(path.join(dir, file), 'utf8');
+    (html.match(/<form[^>]*action="[^"]*\/delete[^"]*"[^>]*>/g) || []).forEach((tag) => {
+      if (!/confirm\(/.test(tag)) offenders.push(`${file}: ${tag.replace(/\s+/g, ' ').slice(0, 100)}`);
+    });
+  });
+  assert.deepEqual(offenders, [], `delete forms without a confirmation prompt:\n${offenders.join('\n')}`);
+
+  const footer = fs.readFileSync(path.join(ROOT, 'views', 'partials', 'admin-footer.ejs'), 'utf8');
+  assert.ok(footer.includes('action$="/delete"'), 'the shared delete-confirmation safety net is missing');
 });
 
 test('only permitted admins can add, edit, publish and delete leadership officials', async () => {
@@ -736,6 +804,61 @@ test('only permitted admins can add, edit, publish and delete leadership officia
     assert.equal(gone.length, 0, 'the official was not deleted');
   } finally {
     await query('DELETE FROM leadership_officials WHERE id = ?', [id]);
+  }
+});
+
+test('the account page avatar uploads and removes a profile photo by clicking it', async () => {
+  const stamp = Date.now();
+  const email = `qa-avatar-${stamp}@yes-father.test`;
+  const password = 'QaAvatar!2026';
+  try {
+    const session = new Session();
+    const registerPage = await session.get('/register');
+    const registered = await session.post('/register', {
+      _csrf: extractCsrf(registerPage.html),
+      firstName: 'Avatar', middleName: '', surname: 'Tester',
+      email, password, confirmPassword: password, gender: 'female',
+    });
+    assert.equal(registered.status, 302, `registration failed: ${registered.location}`);
+
+    const loginPage = await session.get('/login');
+    const signedIn = await session.post('/login', { _csrf: extractCsrf(loginPage.html), email, password });
+    assert.equal(signedIn.status, 302, 'the supporter could not sign in');
+
+    const accountPage = await session.get('/account');
+    assert.equal(accountPage.status, 200);
+    assert.ok(accountPage.html.includes('id="avatarForm"'), 'the avatar upload form is missing');
+    assert.ok(accountPage.html.includes('account-avatar__badge'), 'the avatar has no camera badge');
+    assert.ok(accountPage.html.includes('Click the photo to upload it'), 'the avatar hint is missing');
+
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64'
+    );
+    const form = new FormData();
+    form.append('_csrf', extractCsrf(accountPage.html));
+    form.append('avatar', new Blob([png], { type: 'image/png' }), 'avatar.png');
+    const upload = await fetch(`${server.base}/account/avatar`, {
+      method: 'POST', body: form, headers: { cookie: session.cookieHeader() }, redirect: 'manual',
+    });
+    assert.equal(upload.status, 302, `the avatar upload answered ${upload.status}`);
+
+    const stored = await query('SELECT avatar_path AS avatarPath FROM users WHERE email = ?', [email]);
+    assert.ok(stored[0].avatarPath && stored[0].avatarPath.startsWith('/uploads/avatars/'), 'the avatar path was not stored');
+    const absolute = path.join(ROOT, 'public', stored[0].avatarPath.replace(/^\//, ''));
+    assert.ok(fs.existsSync(absolute), 'the uploaded avatar file is missing on disk');
+
+    const withPhoto = await session.get('/account');
+    assert.ok(withPhoto.html.includes(stored[0].avatarPath), 'the avatar is not rendered on the account page');
+    assert.ok(withPhoto.html.includes('Remove photo'), 'there is no way to remove the photo');
+
+    const removed = await session.post('/account/avatar/remove', { _csrf: extractCsrf(withPhoto.html) });
+    assert.equal(removed.status, 302);
+    const after = await query('SELECT avatar_path AS avatarPath FROM users WHERE email = ?', [email]);
+    assert.equal(after[0].avatarPath, null, 'the avatar was not cleared');
+    assert.ok(!fs.existsSync(absolute), 'the avatar file was not deleted from disk');
+  } finally {
+    await query('DELETE FROM users WHERE email = ?', [email]);
   }
 });
 
