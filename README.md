@@ -272,11 +272,30 @@ immediately. Saving with `findOrCreate` also re-creates any key that was deleted
   screen width. Desktop keeps the 260 px column / 74 px rail.
 - The old off-canvas drawer with its overlay was removed: the aside is always on screen, just narrower.
 
-**About page aside** (`.about-toc`)
+**About page aside** (`.about-toc`, `views/public/about.ejs`)
 
-- Same treatment: dark panel on the left of the article grid with a *Sections ▾* toggle that collapses the
-  list (`localStorage` key `yf.aboutToc.collapsed`).
-- On mobile it is capped at `70vw`, so it never spans the whole screen.
+- Dark panel at the left of a two-column grid; the biography (`.about-content`) is **always to the right
+  of it** — the columns are `minmax(0,40%) minmax(0,1fr)` on phones and `minmax(0,260px) minmax(0,1fr)`
+  above 900 px, so the aside is 40 % of the screen on mobile and never stacks above the text.
+- **Collapsed = floating button.** `is-collapsed` turns the panel into a pill pinned
+  `position:fixed; left:1rem; bottom:1rem` (z-index 860) that stays visible while scrolling; the biography
+  then spans the full width (`.about-layout.is-toc-collapsed`). `▾` rotates to `▴` to reopen.
+- **Closes on an outside click** (or `Esc`, or after following a section link), and the state is remembered
+  in `localStorage` (`yf.aboutToc.collapsed`); phones start collapsed.
+- Both grid tracks are `minmax(0, …)`, children are `min-width:0; max-width:100%` and long words wrap
+  (`overflow-wrap:anywhere`), so the About layout can never grow wider than the `.container` shared by the
+  header and footer — no sideways scrolling on phones. Tables scroll inside their own box below 640 px.
+
+**Public navigation and header wordmark** (`views/partials/public-nav.ejs`)
+
+- Below 960 px the menu is a dropdown **half the screen wide** (`width:50%; max-width:50%`) anchored under
+  the hamburger, with round left corners — it no longer covers the full width.
+- It closes on **any click outside** the panel (plus `Esc`, tabbing focus away, following a link, or
+  resizing back to the desktop layout).
+- The wordmark's second line (`Gov. H.I. Alia 2027–2031`) is **bold and red (`--red-500`)** and is forced to
+  **exactly the same width** as `Yes Father`: the two lines share an `inline-grid` column and `fitBrand()`
+  measures both without tracking, then letter-spaces whichever line is narrower. Re-run on
+  `fonts.ready`, `load` and `resize`, so the widths stay equal after webfonts swap in.
 
 **Contact page:** below 900 px the layout becomes one column with the **form first**
 (`.contact-form-wrap{order:-1}`), followed by the contact details.
@@ -351,6 +370,44 @@ side is centred and condensed, and the global section/card/form rhythm was tight
 The default model identifier is now **`gemini-2.0-flash`**. Earlier builds seeded
 `gemini-4-hydrogen`, which is not a real Gemini model — every request failed and the UI showed
 *“The assistant is temporarily unavailable”*.
+
+### Campaign website first
+
+Every question goes through `retrieveSiteContext()` **before** any provider is contacted, so the assistant
+searches the whole campaign website before it looks at the open web:
+
+1. **Keyword extraction** — `extractSiteSearchTerms()` drops ~190 stopwords, strips possessives and keeps
+   years, so *“What has Governor Alia done about water supply in Gboko?”* becomes
+   `governor, alia, water, supply, gboko`.
+2. **Whole-site search** — those keywords (plus singular/plural variants and the untokenised phrase) are
+   matched with `LIKE` across **about sections, manifesto sectors, scorecard publications *and their page
+   captions*, news posts, media-library items, campaign events and the site settings** (contact email/phone,
+   address, slogans, social links). Up to 40 candidates per model, capped at 14 excerpts / 10 000 characters.
+   Credential-like settings (passwords, tokens, SMTP, e-mail templates) are never included.
+3. **Ranking** — each candidate scores one point per matched keyword; only scoring rows are kept and they are
+   sorted strongest-first, each with its deep link (`/about#section-health`, `/manifesto#sector-health`,
+   `/scorecard`, `/media`, `/`).
+4. **Site map** — `buildSiteIndex()` adds a compact catalogue (page list, sector names, publication titles,
+   latest headlines, media count, upcoming events), cached for 60 s, so the assistant can still point to
+   content whose wording differs from the question.
+
+`shouldUseExternalSearch()` then decides whether the open web is consulted at all:
+
+| Situation | Web search |
+|---|---|
+| *Web search* toggle off in **Admin → AI Assistant** | never |
+| No campaign page matched (`strength: none`) | yes |
+| Only a thin match (`strength: weak`) | yes |
+| Strong match, ordinary question | **skipped** — the site answers |
+| Strong match, but the question asks for the *latest*, *other sources*, *comparison*, *critics*, *polls*, … | yes, then compared |
+
+The prompt (`buildGroundedPrompt()`) orders the material **CAMPAIGN WEBSITE CONTENT → SITE MAP → EXTERNAL
+WEB RESULTS → question** and carries the SEARCH ORDER rules: answer from the site first, reach for the web
+only when the site cannot answer, and where both cover the same point *compare them* — state whether they
+agree, prefer the campaign version and flag any difference with its source. When no web search was run the
+model is told explicitly and must not speculate beyond the site. Every answer logs
+`[AI] Context for "…": site=strong (4 item(s)/3 term(s)), web=skipped` so the decision is visible in
+`stderr.log`.
 
 ### Live web search providers
 

@@ -13,7 +13,7 @@
   <section class="section">
     <div class="container">
       <% if (sections && sections.length > 0) { %>
-        <div class="about-layout">
+        <div class="about-layout" id="aboutLayout">
           <aside class="about-toc" id="aboutToc" aria-label="On this page">
             <button type="button" class="about-toc__toggle" id="aboutTocToggle" aria-controls="aboutTocList" aria-expanded="true">
               <span>Sections</span>
@@ -52,10 +52,16 @@
   .page-hero{color:#fff;padding:5rem 0 4rem;}
   .page-hero h1{color:#fff;font-size:clamp(2rem,4vw,3rem);margin-bottom:.75rem;}
   .page-hero__lede{color:rgba(255,255,255,.85);font-size:1.1rem;max-width:640px;margin:0 auto;text-align:center;}
-  .about-layout{display:grid;grid-template-columns:260px 1fr;gap:3rem;align-items:start;}
+  /* Biography always to the RIGHT of the aside; both tracks may shrink so the
+     layout can never be wider than the .container used by header and footer. */
+  .about-layout{display:grid;grid-template-columns:minmax(0,260px) minmax(0,1fr);gap:3rem;align-items:start;width:100%;max-width:100%;}
+  .about-content{grid-column:2;min-width:0;}
+  /* Collapsed aside = floating button, so the biography takes the whole width. */
+  .about-layout.is-toc-collapsed{grid-template-columns:minmax(0,1fr);}
+  .about-layout.is-toc-collapsed .about-content{grid-column:1;}
   /* The aside is dark, sits at the left and collapses to its heading. */
   .about-toc{
-    position:sticky;top:100px;max-width:100%;
+    position:sticky;top:100px;max-width:100%;min-width:0;
     padding:1rem 1.1rem;border-radius:var(--radius-lg);
     background:linear-gradient(180deg,#04231a,#063d22 58%,#04201a);
     border:1px solid rgba(255,255,255,.12);
@@ -70,17 +76,21 @@
   }
   .about-toc__toggle:focus-visible{outline:2px solid var(--blue-400);outline-offset:3px;border-radius:6px;}
   .about-toc__chevron{font-size:.9rem;transition:transform .2s ease;}
-  .about-toc.is-collapsed .about-toc__chevron{transform:rotate(-90deg);}
+  .about-toc.is-collapsed .about-toc__chevron{transform:rotate(180deg);}
   .about-toc.is-collapsed ul{display:none;}
+  /* Collapsed: a floating button pinned bottom-left, always visible while the
+     reader scrolls. Clicking outside the expanded panel returns to this state. */
+  .about-toc.is-collapsed{
+    position:fixed;left:1rem;bottom:1rem;top:auto;right:auto;z-index:860;
+    width:auto;max-width:none;padding:.6rem .9rem;border-radius:999px;
+    border-color:rgba(255,255,255,.22);
+    box-shadow:0 14px 32px rgba(4,35,26,.45);
+  }
+  .about-toc.is-collapsed .about-toc__toggle{width:auto;justify-content:center;gap:.45rem;}
   .about-toc ul{list-style:none;padding:0;margin:.7rem 0 0;}
   .about-toc li{margin-bottom:.3rem;}
   .about-toc a{display:block;font-size:.88rem;color:rgba(255,255,255,.82);padding:.4rem .6rem;border-radius:var(--radius-sm);}
   .about-toc a:hover,.about-toc a:focus-visible{background:rgba(255,255,255,.12);color:#fff;}
-  @media(max-width:900px){
-    .about-layout{grid-template-columns:1fr;gap:1.75rem;}
-    /* never the full screen width: 70% while expanded, a slim bar when collapsed */
-    .about-toc{position:static;width:100%;max-width:70vw;}
-  }
   .about-block{padding:2rem 0;border-bottom:1px solid rgba(6,61,34,.08);}
   .about-block:last-child{border-bottom:none;}
   .about-block h2{font-size:clamp(1.35rem,2.5vw,1.75rem);margin-bottom:1rem;}
@@ -93,33 +103,67 @@
   .about-block__body table{width:100%;border-collapse:collapse;margin:1rem 0;}
   .about-block__body th,.about-block__body td{border:1px solid rgba(6,61,34,.12);padding:.6rem .8rem;text-align:left;}
   .about-block__body th{background:var(--green-50);}
+  /* Nothing inside the biography may overflow the same .container the header
+     and footer use, so the page never scrolls sideways on a phone. */
+  .about-layout,.about-content,.about-block,.about-block__body{min-width:0;max-width:100%;}
+  .about-block__body{overflow-wrap:anywhere;}
+  @media(max-width:900px){
+    /* Aside = 40 % of the screen at the left, biography always to its right. */
+    .about-layout{grid-template-columns:minmax(0,40%) minmax(0,1fr);gap:1rem;}
+    .about-layout.is-toc-collapsed{grid-template-columns:minmax(0,1fr);}
+    .about-toc{top:80px;padding:.8rem .7rem;max-height:calc(100vh - 110px);overflow-y:auto;}
+    .about-toc__toggle{font-size:.68rem;letter-spacing:.05em;gap:.35rem;}
+    .about-toc ul{margin-top:.5rem;}
+    .about-toc li{margin-bottom:.2rem;}
+    .about-toc a{font-size:.78rem;padding:.32rem .4rem;line-height:1.25;}
+    .about-toc.is-collapsed{top:auto;left:.75rem;bottom:.75rem;padding:.55rem .85rem;max-height:none;overflow:visible;}
+    .about-block{padding:1.4rem 0;}
+    .about-block h2{font-size:1.15rem;}
+    .about-block__body{font-size:.92rem;line-height:1.65;}
+  }
+  @media(max-width:640px){
+    .about-block__body table{display:block;width:100%;overflow-x:auto;}
+    .about-block__body img{width:100%;}
+  }
 </style>
 
 <script>
 (function(){
+  const layout = document.getElementById('aboutLayout');
   const toc = document.getElementById('aboutToc');
   const btn = document.getElementById('aboutTocToggle');
-  if (!toc || !btn) return;
+  if (!layout || !toc || !btn) return;
   const KEY = 'yf.aboutToc.collapsed';
   const mobile = window.matchMedia('(max-width: 900px)');
 
-  function apply(collapsed) {
+  const readStored = () => { try { return localStorage.getItem(KEY); } catch (_) { return null; } };
+  const writeStored = (collapsed) => { try { localStorage.setItem(KEY, collapsed ? '1' : '0'); } catch (_) {} };
+
+  function apply(collapsed, persist) {
     toc.classList.toggle('is-collapsed', collapsed);
+    layout.classList.toggle('is-toc-collapsed', collapsed);
     btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    btn.setAttribute('aria-label', collapsed ? 'Show page sections' : 'Hide page sections');
+    if (persist) writeStored(collapsed);
   }
 
-  const stored = localStorage.getItem(KEY);
-  apply(stored === null ? mobile.matches : stored === '1');
+  const stored = readStored();
+  apply(stored === null ? mobile.matches : stored === '1', false);
 
-  btn.addEventListener('click', () => {
-    const collapsed = !toc.classList.contains('is-collapsed');
-    apply(collapsed);
-    localStorage.setItem(KEY, collapsed ? '1' : '0');
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    apply(!toc.classList.contains('is-collapsed'), true);
   });
 
-  // On mobile, following a section link collapses the list again.
-  toc.querySelectorAll('a').forEach((a) => a.addEventListener('click', () => {
-    if (mobile.matches) { apply(true); localStorage.setItem(KEY, '1'); }
-  }));
+  /* Every click outside the panel collapses it back to the floating button. */
+  document.addEventListener('click', (e) => {
+    if (toc.classList.contains('is-collapsed')) return;
+    if (toc.contains(e.target)) return;
+    apply(true, true);
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') apply(true, true); });
+
+  /* Following a section link closes the panel so the reader lands on the content. */
+  toc.querySelectorAll('a').forEach((a) => a.addEventListener('click', () => apply(true, true)));
 })();
 </script>

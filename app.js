@@ -58,7 +58,7 @@ const HOST = process.env.HOST || '0.0.0.0';
 const APP_URL = process.env.APP_URL || 'http://localhost:3000';
 /* Bumped with every release. Logged at startup and exposed by /healthz so a
    deployment can prove which build is actually running. */
-const APP_REVISION = process.env.APP_REVISION || '2026-12-05-r11';
+const APP_REVISION = process.env.APP_REVISION || '2026-12-05-r12';
 
 /* ---------------------------------------------------------------------------
    AI model defaults.
@@ -2353,24 +2353,286 @@ app.post('/account/password', requireUser, async (req, res, next) => {
 });
 
 /* -------- AI Assistant -------- */
-async function retrieveSiteContext(query) {
-  const like = `%${query.slice(0, 200)}%`;
-  const [about, manifesto, news, publications] = await Promise.all([
-    db.AboutContent.findAll({ where: { isPublished: true, [Op.or]: [{ title: { [Op.like]: like } }, { contentPlain: { [Op.like]: like } }] }, limit: 3 }),
-    db.ManifestoSector.findAll({ where: { isPublished: true, [Op.or]: [{ name: { [Op.like]: like } }, { contentPlain: { [Op.like]: like } }, { summary: { [Op.like]: like } }] }, limit: 4 }),
-    db.NewsPost.findAll({ where: { isPublished: true, [Op.or]: [{ title: { [Op.like]: like } }, { contentPlain: { [Op.like]: like } }] }, limit: 3 }),
-    db.ScorecardPublication.findAll({ where: { isPublished: true }, include: [{ model: db.ScorecardPage, as: 'pages', where: { isPublished: true }, required: false }], limit: 2 }),
-  ]);
-  const parts = [];
-  about.forEach((a) => parts.push(`[About — ${a.title || a.sectionKey}]\n${(a.contentPlain || '').slice(0, 1200)}`));
-  manifesto.forEach((m) => parts.push(`[Manifesto — ${m.name}]\n${(m.summary || m.contentPlain || '').slice(0, 1200)}`));
-  news.forEach((n) => parts.push(`[News — ${n.title}]\n${(n.contentPlain || '').slice(0, 1000)}`));
-  publications.forEach((p) => {
-    parts.push(`[Scorecard — ${p.title}]\n${(p.description || '').slice(0, 800)}`);
-    (p.pages || []).slice(0, 5).forEach((pg) => { if (pg.caption) parts.push(`  • Page ${pg.pageNumber}: ${pg.caption.slice(0, 300)}`); });
-  });
-  return parts.join('\n\n').slice(0, 10000);
+/* -------------------------------------------------------------------------
+   CAMPAIGN WEBSITE RETRIEVAL — always searched before the open web.
+
+   The assistant answers from this campaign's own pages first. Retrieval runs
+   over every published content type (biography, manifesto, scorecard, news,
+   media library, events) plus the site-wide title index and the contact
+   settings, so a question is matched against the WHOLE website before any
+   external provider is contacted. Only when the site itself is thin on a
+   topic does the chat handler run an external search, and the prompt then
+   asks the model to compare the two versions and prefer the campaign's.
+   ------------------------------------------------------------------------- */
+
+/* --- campaign-site search helpers (pure functions; unit-tested) --- */
+const SITE_SEARCH_STOPWORDS = new Set(
+  ('a,about,above,after,again,against,all,almost,also,am,an,and,another,any,anyone,anything,are,around,as,at,back,be,because,' +
+    'been,before,being,below,between,both,but,by,came,can,cannot,could,did,do,does,doing,done,down,during,each,either,else,' +
+    'enough,even,ever,every,everything,few,find,first,for,from,further,get,gist,give,go,going,got,had,has,have,having,he,her,' +
+    'here,hers,herself,him,himself,his,how,i,if,in,into,is,it,its,itself,just,know,last,least,less,let,like,list,made,make,many,' +
+    'may,me,might,more,most,much,must,my,myself,need,no,nor,not,now,of,off,on,once,one,only,or,other,others,ought,our,ours,' +
+    'ourselves,out,over,own,please,put,really,said,same,say,says,see,she,should,show,since,so,some,someone,something,still,such,' +
+    'take,tell,than,that,the,their,theirs,them,themselves,then,there,these,they,thing,things,this,those,through,to,too,under,' +
+    'until,up,upon,us,use,used,very,want,was,way,we,well,went,were,what,when,where,whether,which,while,who,whom,why,will,with,' +
+    'within,without,would,yet,you,your,yours,yourself,yourselves,explain,describe').split(',')
+);
+
+/* Plural/singular variants so "roads" also matches "road" (and vice versa). */
+function siteSearchVariants(term) {
+  const t = String(term || '').toLowerCase().trim();
+  if (!t) return [];
+  const variants = [t];
+  if (t.length > 4 && t.endsWith('ies')) variants.push(`${t.slice(0, -3)}y`);
+  else if (t.length > 4 && t.endsWith('es')) variants.push(t.slice(0, -2));
+  else if (t.length > 3 && t.endsWith('s') && !t.endsWith('ss')) variants.push(t.slice(0, -1));
+  return variants;
 }
+
+/* Keywords of a question, stopwords and one-letter noise removed. */
+function extractSiteSearchTerms(question, max = 8) {
+  const words = String(question || '').toLowerCase().match(/[a-z0-9][a-z0-9'’\-]*/g) || [];
+  const seen = new Set();
+  const terms = [];
+  for (const word of words) {
+    const w = word.replace(/[’']s$/, '').replace(/[’']/g, '');
+    if (!w) continue;
+    if (/^\d+$/.test(w)) { if (w.length < 4) continue; }
+    else if (w.length < 3 || SITE_SEARCH_STOPWORDS.has(w)) continue;
+    if (seen.has(w)) continue;
+    seen.add(w);
+    terms.push(w);
+    if (terms.length >= max) break;
+  }
+  return terms;
+}
+
+/* How many of the question's keywords an entry contains (0 = no match). */
+function scoreSiteEntry(text, terms) {
+  if (!text || !Array.isArray(terms) || terms.length === 0) return 0;
+  const haystack = String(text).toLowerCase();
+  let score = 0;
+  terms.forEach((term) => {
+    if (siteSearchVariants(term).some((variant) => haystack.includes(variant))) score += 1;
+  });
+  return score;
+}
+
+/* How well the website answered the question — drives the web-search decision. */
+function siteHitStrength(bestScore, matchCount, termCount) {
+  if (!matchCount || bestScore <= 0) return 'none';
+  if (bestScore >= 2 || matchCount >= 3 || termCount <= 2) return 'strong';
+  return 'weak';
+}
+/* --- end campaign-site search helpers --- */
+
+
+async function retrieveSiteContext(question) {
+  const text = String(question || '').trim();
+  const terms = extractSiteSearchTerms(text);
+  const phrase = `%${text.slice(0, 160)}%`;
+
+  /* One OR clause per model: every keyword (plus its plural/singular variant)
+     and the untokenised phrase, in case the question is an exact title. */
+  const match = (fields) => {
+    const or = [];
+    terms.forEach((term) => {
+      siteSearchVariants(term).forEach((variant) => {
+        const like = `%${variant}%`;
+        fields.forEach((field) => or.push({ [field]: { [Op.like]: like } }));
+      });
+    });
+    or.push({ [fields[0]]: { [Op.like]: phrase } });
+    return { [Op.or]: or };
+  };
+
+  const nothingFound = { terms, text: '', matchCount: 0, bestScore: 0, strength: 'none' };
+
+  let about = [];
+  let manifesto = [];
+  let publications = [];
+  let news = [];
+  let media = [];
+  let events = [];
+  let settings = [];
+  try {
+    [about, manifesto, publications, news, media, events, settings] = await Promise.all([
+      db.AboutContent.findAll({ where: { isPublished: true, ...match(['title', 'contentPlain']) }, limit: 40 }),
+      db.ManifestoSector.findAll({ where: { isPublished: true, ...match(['name', 'summary', 'contentPlain']) }, limit: 40 }),
+      db.ScorecardPublication.findAll({ where: { isPublished: true }, include: [{ model: db.ScorecardPage, as: 'pages', where: { isPublished: true }, required: false }], limit: 20 }),
+      db.NewsPost.findAll({ where: { isPublished: true, ...match(['title', 'excerpt', 'contentPlain']) }, limit: 40 }),
+      db.MediaItem.findAll({ where: { isPublished: true, ...match(['title', 'description']) }, limit: 40 }),
+      db.CampaignEvent.findAll({ where: { isPublished: true, ...match(['title', 'description', 'location']) }, limit: 20 }),
+      db.SiteSetting.findAll({ limit: 200 }),
+    ]);
+  } catch (err) {
+    console.warn('[AI] Campaign site retrieval failed:', err.message);
+    return nothingFound;
+  }
+  /* Score every candidate against the question's keywords, keep the matches
+     and rank them so the strongest campaign evidence reaches the model first. */
+  const entries = [];
+  const consider = (entry) => {
+    const haystack = `${entry.title || ''} ${entry.body || ''}`;
+    const score = terms.length ? scoreSiteEntry(haystack, terms) : 1;
+    if (score > 0) entries.push({ ...entry, score });
+  };
+
+  about.forEach((row) => consider({
+    type: 'About page',
+    title: row.title || row.sectionKey,
+    url: `/about#section-${row.sectionKey}`,
+    body: row.contentPlain || '',
+  }));
+  manifesto.forEach((row) => consider({
+    type: 'Manifesto sector',
+    title: row.name,
+    url: `/manifesto#sector-${row.slug}`,
+    body: [row.summary, row.contentPlain].filter(Boolean).join(' — '),
+  }));
+  publications.forEach((row) => {
+    const pages = (row.pages || [])
+      .slice(0, 6)
+      .map((pg) => `Page ${pg.pageNumber}${pg.title ? ` (${pg.title})` : ''}: ${pg.caption || ''}`)
+      .join(' ');
+    consider({
+      type: 'Scorecard publication',
+      title: row.title,
+      url: '/scorecard',
+      body: [row.description, pages].filter(Boolean).join(' '),
+    });
+  });
+  news.forEach((row) => consider({
+    type: 'News post',
+    title: row.title,
+    url: '/media',
+    body: [row.excerpt, row.contentPlain].filter(Boolean).join(' — '),
+  }));
+  media.forEach((row) => consider({
+    type: 'Media library item',
+    title: row.title,
+    url: '/media',
+    body: [row.description, row.mediaType].filter(Boolean).join(' — '),
+  }));
+  events.forEach((row) => consider({
+    type: 'Campaign event',
+    title: row.title,
+    url: '/',
+    body: [row.description, row.location].filter(Boolean).join(' — '),
+  }));
+
+  /* Contact details and slogans from the site settings answer contact
+     questions from the website instead of the open web. */
+  const settingLines = settings
+    .filter((row) => /contact|email|phone|address|office|slogan|tagline|site_name|facebook|twitter|instagram|youtube|whatsapp|social/i.test(row.key || ''))
+    /* never expose credentials or e-mail templates to the model */
+    .filter((row) => !/password|secret|token|api_key|smtp|template|acknowledgement|reply/i.test(row.key || ''))
+    .map((row) => ({ key: row.key, value: sanitizePlainText(row.value || '', 180) }))
+    .filter((row) => row.value)
+    .slice(0, 12)
+    .map((row) => `${row.key}: ${row.value}`);
+
+  entries.sort((a, b) => b.score - a.score || String(a.title).localeCompare(String(b.title)));
+
+  const bestScore = entries.length ? entries[0].score : 0;
+  const perEntry = entries.length > 8 ? 900 : 1400;
+  const blocks = [];
+  let used = 0;
+  for (const entry of entries) {
+    if (blocks.length >= 14 || used >= 9000) break;
+    const bodyText = String(entry.body || '').replace(/\s+/g, ' ').trim().slice(0, perEntry);
+    const block = `[${blocks.length + 1}] ${entry.type} — ${entry.title}\nSource: ${entry.url}\n${bodyText}`.trim();
+    blocks.push(block);
+    used += block.length;
+  }
+  if (settingLines.length) blocks.push(`Campaign contact details (site settings):\n${settingLines.join('\n')}`);
+
+  return {
+    terms,
+    text: blocks.join('\n\n').slice(0, 10000),
+    matchCount: entries.length,
+    bestScore,
+    strength: siteHitStrength(bestScore, entries.length, terms.length),
+  };
+}
+
+/* -------------------------------------------------------------------------
+   SITE INDEX — a compact catalogue of everything published on the website.
+   Cached for a minute; it lets the assistant locate content whose wording
+   does not match the question's keywords, and shows the full breadth of the
+   campaign site before any external source is considered.
+   ------------------------------------------------------------------------- */
+
+let _siteIndexCache = { at: 0, text: '' };
+
+async function buildSiteIndex() {
+  if (_siteIndexCache.text && Date.now() - _siteIndexCache.at < 60000) return _siteIndexCache.text;
+  try {
+    const [aboutCount, sectors, news, mediaCount, events, publications] = await Promise.all([
+      db.AboutContent.count({ where: { isPublished: true } }),
+      db.ManifestoSector.findAll({ where: { isPublished: true }, attributes: ['name'], order: [['sortOrder', 'ASC']], limit: 20 }),
+      db.NewsPost.findAll({ where: { isPublished: true }, attributes: ['title'], order: [['publishedAt', 'DESC']], limit: 12 }),
+      db.MediaItem.count({ where: { isPublished: true } }),
+      db.CampaignEvent.findAll({ where: { isPublished: true }, attributes: ['title', 'location', 'startsAt'], order: [['startsAt', 'ASC']], limit: 6 }),
+      db.ScorecardPublication.findAll({ where: { isPublished: true }, attributes: ['title'], order: [['sortOrder', 'ASC']], limit: 8 }),
+    ]);
+    const lines = ['Public pages: / (home), /about, /manifesto, /scorecard, /media, /live, /contact'];
+    if (aboutCount) lines.push(`About: ${aboutCount} published biography section(s) on /about`);
+    if (sectors.length) lines.push(`Manifesto sectors: ${sectors.map((s) => s.name).join('; ')}`);
+    if (publications.length) lines.push(`Scorecard publications: ${publications.map((p) => p.title).join('; ')}`);
+    if (news.length) lines.push(`Latest news headlines: ${news.map((n) => n.title).join('; ')}`);
+    if (mediaCount) lines.push(`Media library: ${mediaCount} published item(s) on /media`);
+    if (events.length) {
+      const list = events.map((e) => {
+        const when = e.startsAt ? new Date(e.startsAt).toISOString().slice(0, 10) : '';
+        return `${e.title}${e.location ? ` (${e.location})` : ''}${when ? ` on ${when}` : ''}`;
+      });
+      lines.push(`Campaign events: ${list.join('; ')}`);
+    }
+    _siteIndexCache = { at: Date.now(), text: lines.join('\n').slice(0, 2600) };
+  } catch (err) {
+    console.warn('[AI] Site index unavailable:', err.message);
+    _siteIndexCache = { at: Date.now(), text: '' };
+  }
+  return _siteIndexCache.text;
+}
+
+/* Questions that explicitly ask about the outside world still deserve a web
+   search even when the website has a strong match. */
+const EXTERNAL_SEARCH_HINTS = /\b(latest|breaking|today|yesterday|tonight|this week|this month|currently|current|recent|recently|newest|according to|outside|external|compare|comparison|critics?|opposition|analysts?|polls?|survey|international|foreign|fact.?check|verify|other sources?|online|internet|google|trending)\b/i;
+
+/* Internal first: the web is only consulted when the website cannot answer. */
+function shouldUseExternalSearch(question, site, config) {
+  if (!config || !config.webSearchEnabled) return false;
+  if (!site || site.strength === 'none' || site.strength === 'weak') return true;
+  return EXTERNAL_SEARCH_HINTS.test(String(question || ''));
+}
+
+/* Builds the grounded user turn: campaign content and site map first, the
+   optional external results last, plus the comparison rules. */
+function buildGroundedPrompt({ question, site, siteIndex, externalContext, externalAttempted }) {
+  const sections = [];
+  sections.push(
+    'SEARCH ORDER — follow it strictly:\n' +
+      "1. CAMPAIGN WEBSITE CONTENT below was pulled from this campaign's own published pages. It is the authoritative record — answer from it first.\n" +
+      '2. SITE MAP lists everything else published on the website; use it to point the user to the right page when the excerpts do not cover the question.\n' +
+      '3. Only reach for EXTERNAL WEB RESULTS when the campaign content does not answer the question.\n' +
+      '4. If both cover the same point, compare them: say whether they agree, prefer the campaign version, and flag any difference with its source.'
+  );
+  const termList = site && site.terms && site.terms.length ? site.terms.join(', ') : 'the question text';
+  sections.push(`CAMPAIGN WEBSITE CONTENT (matched on: ${termList}):\n${(site && site.text) || '(No published campaign page matched these keywords.)'}`);
+  if (siteIndex) sections.push(`SITE MAP (all published campaign content):\n${siteIndex}`);
+  if (externalContext) {
+    sections.push(`EXTERNAL WEB RESULTS (secondary, may be unverified — label them and cite the source):\n${externalContext}`);
+  } else if (externalAttempted) {
+    sections.push('EXTERNAL WEB RESULTS: a web search was attempted but returned nothing usable.');
+  } else {
+    sections.push('EXTERNAL WEB RESULTS: none requested — the campaign website content above is sufficient. Do not speculate beyond it.');
+  }
+  sections.push(`User question: ${question}`);
+  return sections.join('\n\n');
+}
+
 
 /* -------------------------------------------------------------------------
    SearXNG web search adapter.
@@ -2516,6 +2778,8 @@ async function externalWebSearch(query, options = {}) {
 function buildSystemPrompt(config) {
   return (config.systemInstructions || '') +
     '\n\nIMPORTANT RULES:\n- Never fabricate achievements, statistics, quotations, promises or news.\n' +
+    '- Always look at the campaign website content supplied with the question BEFORE any external source: the website is the authoritative record of this campaign.\n' +
+    '- Only use external or web results when the campaign website does not answer the question, or when the user explicitly asks for outside/latest information, and then compare the two.\n' +
     '- Clearly distinguish verified campaign information from external or unverified reports.\n' +
     '- When external information is used, include a source reference if available.\n' +
     '- Politely decline abusive, harassing or misinformation requests.\n' +
@@ -2553,15 +2817,25 @@ app.post('/api/ai/chat', aiLimiter, async (req, res, next) => {
     if (!config || !config.isEnabled) return res.status(503).json({ error: 'The assistant is currently unavailable.' });
 
     const systemPrompt = buildSystemPrompt(config);
-    const siteContext = await retrieveSiteContext(message.trim());
-    let externalContext = '';
-    if (config.webSearchEnabled) externalContext = (await externalWebSearch(message.trim())) || '';
+    const question = message.trim();
 
-    const augmentedUserMessage =
-      `The following is verified content from the campaign website. Use it where relevant and do not contradict it:\n\n` +
-      `${siteContext || '(No matching published content found.)'}\n\n` +
-      (externalContext ? `External search results (may be unverified — label appropriately):\n${externalContext}\n\n` : '') +
-      `User question: ${message.trim()}`;
+    /* Campaign website first: retrieve from our own published pages, then
+       decide whether an external search is warranted at all. */
+    const site = await retrieveSiteContext(question);
+    const siteIndex = await buildSiteIndex();
+    const searchWeb = shouldUseExternalSearch(question, site, config);
+    let externalContext = '';
+    if (searchWeb) externalContext = (await externalWebSearch(question)) || '';
+
+    const augmentedUserMessage = buildGroundedPrompt({
+      question,
+      site,
+      siteIndex,
+      externalContext,
+      externalAttempted: searchWeb,
+    });
+
+    console.log(`[AI] Context for "${question.slice(0, 60)}": site=${site.strength} (${site.matchCount} item(s)/${site.bestScore} term(s)), web=${searchWeb ? (externalContext ? 'used' : 'empty') : 'skipped'}`);
 
     const safeHistory = Array.isArray(history)
       ? history.filter((h) => h && (h.role === 'user' || h.role === 'assistant') && typeof h.content === 'string').slice(-8)
