@@ -339,12 +339,16 @@
   .hero-slide{position:absolute;inset:0;margin:0;opacity:0;transition:opacity .55s ease;pointer-events:none;}
   .hero-slide.is-active{opacity:1;pointer-events:auto;z-index:1;}
   .hero-slide__media{display:block;width:100%;height:100%;object-fit:cover;}
+  /* caption sits in its own panel so the text stays legible on any slide */
   .hero-slide__caption{
-    position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column;gap:.15rem;
-    padding:.7rem .8rem;color:#fff;background:linear-gradient(180deg,transparent,rgba(3,20,15,.92));
+    position:absolute;left:.6rem;right:.6rem;bottom:.6rem;display:flex;flex-direction:column;gap:.18rem;
+    padding:.6rem .8rem;color:#fff;border-radius:12px;
+    background:rgba(4,22,16,.8);border:1px solid rgba(255,255,255,.22);border-left:3px solid var(--red-500);
+    -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);
+    box-shadow:0 12px 26px rgba(0,0,0,.42);
   }
-  .hero-slide__caption strong{font-family:var(--font-display);font-size:.95rem;font-weight:800;}
-  .hero-slide__caption span{font-size:.78rem;line-height:1.35;color:rgba(255,255,255,.88);}
+  .hero-slide__caption strong{font-family:var(--font-display);font-size:1rem;font-weight:800;text-shadow:0 1px 2px rgba(0,0,0,.65);}
+  .hero-slide__caption span{font-size:.82rem;line-height:1.35;color:rgba(255,255,255,.93);}
   .hero-slide__placeholder{display:grid;place-items:center;width:100%;height:100%;background:linear-gradient(160deg,#0a6b3d,#063d22);}
   .hero-slide__placeholder span{font-family:var(--font-display);font-weight:900;font-size:3rem;color:rgba(255,255,255,.45);}
   .hero-slider__dots{position:absolute;top:.55rem;right:.55rem;z-index:3;display:flex;gap:.28rem;}

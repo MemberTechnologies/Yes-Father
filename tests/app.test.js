@@ -48,7 +48,8 @@ test('the hero credit line appears on every hero', async () => {
   for (const page of PUBLIC_PAGES.filter((p) => p !== '/login' && p !== '/register')) {
     const { html } = await session.get(page);
     assert.ok(html.includes('Powered By:'), `${page} is missing the credit line`);
-    assert.ok(html.includes('Membertechnologies'), `${page} is missing the company name`);
+    assert.ok(html.includes('Member Technologies'), `${page} is missing the company name`);
+    assert.ok(html.includes('https://membertechnologies.com.ng'), `${page} does not link the company`);
     assert.ok(html.includes('tel:+2348088198888'), `${page} is missing the tel: link`);
   }
 });
@@ -58,6 +59,69 @@ test('the chat window no longer renders yf-msg__meta', async () => {
   assert.ok(html.includes('yf-msg__time'), 'timestamp element missing');
   assert.ok(html.includes('Africa/Lagos'), 'GMT+1 formatter missing');
   assert.ok(!html.includes('yf-msg__meta'), 'yf-msg__meta is still in the markup');
+});
+
+test('home hero places the credit directly below the hero content', async () => {
+  const { html } = await new Session().get('/');
+  const contentAt = html.indexOf('class="hero__content"');
+  const creditAt = html.indexOf('hero-credit hero-credit--inline');
+  const mediaAt = html.indexOf('class="hero__media"');
+  assert.ok(contentAt > -1 && creditAt > -1 && mediaAt > -1, 'hero markup incomplete');
+  assert.ok(contentAt < creditAt, 'the credit must come after .hero__content');
+  assert.ok(creditAt < mediaAt, 'the credit must sit between the content and the media column');
+
+  /* page heroes keep the pinned (non-inline) variant */
+  const about = await new Session().get('/about');
+  assert.ok(about.html.includes('class="hero-credit"'), 'page hero lost its credit');
+  assert.ok(!about.html.includes('class="hero-credit hero-credit--inline"'), 'page hero wrongly uses the inline variant');
+});
+
+test('hero credit styling: bold, bordered panel, larger on desktop than mobile', async () => {
+  const { html } = await new Session().get('/');
+  const start = html.indexOf('.hero-credit{');
+  const creditCss = html.slice(start, start + 2200);
+  assert.match(creditCss, /border:2px solid var\(--red-500/, 'no red border');
+  assert.match(creditCss, /background:rgba\(4,26,18,\.42\)/, 'no transparent panel');
+  assert.match(creditCss, /font-weight:900/, 'the credit is not bold enough');
+  assert.match(creditCss, /font-size:1\.3rem/, 'the phone number is not large on desktop');
+  assert.match(html, /@media\(max-width:640px\)[\s\S]{0,400}?\.hero-credit\{[\s\S]{0,200}?font-size:\.76rem/, 'no smaller mobile size');
+  assert.ok(html.includes('https://membertechnologies.com.ng'), 'company is not linked');
+});
+
+test('hero slide captions and the scorecard teaser are boxed and full size', async () => {
+  const { html } = await new Session().get('/');
+  assert.match(html, /\.hero-slide__caption\{[\s\S]{0,300}?background:rgba\(4,22,16,\.8\)/, 'caption has no background box');
+  assert.match(html, /\.teaser-fold\{[\s\S]{0,220}?max-width:640px/, 'teaser is still capped small');
+  assert.match(html, /\.teaser-fold__stack\{[\s\S]{0,160}?min-height:300px/, 'teaser stage has no minimum height');
+  /* with nothing ticked the full-size empty panel is used, not the tiny book */
+  assert.ok(html.includes('class="teaser-empty"'), 'the teaser fallback panel is missing');
+  assert.ok(!html.includes('book-preview__page'), 'the tiny book preview is still built');
+});
+
+test('a ticked project renders as a full-size teaser slide', async () => {
+  const stamp = Date.now();
+  const publication = await query(
+    'INSERT INTO scorecard_publications (title, slug, description, is_published, show_on_teaser, sort_order, created_at, updated_at) VALUES (?,?,?,1,0,0,NOW(),NOW())',
+    [`QA Teaser Publication ${stamp}`, `qa-teaser-publication-${stamp}`, 'Teaser fixture.']
+  );
+  const publicationId = publication.insertId;
+  const project = await query(
+    'INSERT INTO scorecard_pages (publication_id, page_number, title, caption, description_html, sector, project_location, project_date, media_type, media_path, thumbnail_path, is_published, show_on_teaser, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,1,1,NOW(),NOW())',
+    [publicationId, 1, `QA Teaser Project ${stamp}`, 'Fixture caption for the teaser.', '<p>Details</p>', 'Health', 'Otukpo', '2025-08-01', 'image', '/uploads/scorecard/qa-teaser.jpg', '/uploads/scorecard/qa-teaser.jpg']
+  );
+  const projectId = project.insertId;
+
+  try {
+    const { html } = await new Session().get('/');
+    assert.ok(html.includes('data-teaser-fold'), 'the flipping teaser was not rendered');
+    assert.ok(html.includes(`QA Teaser Project ${stamp}`), 'the ticked project is missing from the teaser');
+    assert.ok(!html.includes('class="teaser-empty"'), 'the empty panel was shown even though a project is ticked');
+    assert.match(html, /teaser-fold__slide[\s\S]{0,400}?<img src="\/uploads\/scorecard\/qa-teaser\.jpg"/, 'the slide image is missing');
+    assert.match(html, /teaser-fold__slide figcaption[\s\S]{0,300}?strong/, 'the slide caption is missing');
+  } finally {
+    await query('DELETE FROM scorecard_pages WHERE id = ?', [projectId]);
+    await query('DELETE FROM scorecard_publications WHERE id = ?', [publicationId]);
+  }
 });
 
 test('admin area is protected', async () => {
@@ -192,5 +256,91 @@ test('admin sign-in works with the seeded super administrator', async () => {
   const dashboard = await session.get('/admin');
   assert.equal(dashboard.status, 200, 'the dashboard (/admin) is not reachable after sign-in');
   assert.match(dashboard.html, /Quick actions|Recent contact messages/i);
+});
+
+test('all transactional e-mail templates are seeded', async () => {
+  const rows = await query('SELECT `key` FROM email_templates');
+  const keys = rows.map((row) => row.key);
+  ['verify_email', 'reset_password', 'contact_acknowledgement', 'contact_reply', 'admin_new_contact',
+    'welcome_supporter', 'login_notice', 'failed_login_alert', 'event_published', 'password_changed']
+    .forEach((key) => assert.ok(keys.includes(key), `missing e-mail template: ${key}`));
+});
+
+test('signup, sign-in, failed sign-in and a published event all send mail', async () => {
+  await purgeMailpit();
+
+  const stamp = Date.now();
+  const email = `qa-user-${stamp}@yes-father.test`;
+  const password = 'QaPassword!2026';
+
+  /* 1. signup → verification + welcome e-mails */
+  const visitor = new Session();
+  const registerPage = await visitor.get('/register');
+  const registerToken = extractCsrf(registerPage.html);
+  assert.ok(registerToken, 'no CSRF token on /register');
+
+  const registered = await visitor.post('/register', {
+    _csrf: registerToken,
+    fullName: 'QA Supporter',
+    email,
+    phone: '08000000000',
+    gender: 'prefer_not_to_say',
+    password,
+    confirmPassword: password,
+  });
+  assert.equal(registered.status, 302, `registration failed: ${registered.location}`);
+  assert.equal(registered.location, '/login');
+
+  assert.ok(await waitForEmail(email, { subjectIncludes: 'Verify' }), 'verification e-mail was not delivered');
+  assert.ok(await waitForEmail(email, { subjectIncludes: 'Welcome' }), 'signup welcome e-mail was not delivered');
+
+  /* 2. wrong password → security alert */
+  const loginPage = await visitor.get('/login');
+  const loginToken = extractCsrf(loginPage.html);
+  assert.ok(loginToken, 'no CSRF token on /login');
+
+  const failed = await visitor.post('/login', { _csrf: loginToken, email, password: 'WrongPassword!1' });
+  assert.equal(failed.status, 302);
+  assert.ok(await waitForEmail(email, { subjectIncludes: 'Security alert' }), 'failed sign-in alert was not delivered');
+
+  /* 3. correct password → sign-in notice */
+  const signedIn = await visitor.post('/login', { _csrf: loginToken, email, password });
+  assert.equal(signedIn.status, 302);
+  assert.equal(signedIn.location, '/');
+  assert.ok(await waitForEmail(email, { subjectIncludes: 'New sign-in' }), 'sign-in notice was not delivered');
+
+  /* 4. admin publishes an event → announcement to every active supporter */
+  const admin = new Session();
+  const adminLoginPage = await admin.get('/admin/login');
+  const adminSignIn = await admin.post('/admin/login', {
+    _csrf: extractCsrf(adminLoginPage.html),
+    email: process.env.SUPER_ADMIN_EMAIL,
+    password: process.env.SUPER_ADMIN_PASSWORD,
+  });
+  assert.equal(adminSignIn.status, 302, 'admin sign-in failed before the event test');
+
+  const eventsPage = await admin.get('/admin/events');
+  const eventsToken = extractCsrf(eventsPage.html);
+  assert.ok(eventsToken, 'no CSRF token on /admin/events');
+
+  const eventTitle = `QA Event ${stamp}`;
+  const created = await admin.post('/admin/events', {
+    _csrf: eventsToken,
+    title: eventTitle,
+    description: 'Automated announcement test.',
+    location: 'Makurdi',
+    startsAt: '2027-03-05T10:00',
+    isPublished: 'true',
+  });
+  assert.equal(created.status, 302, 'event creation did not redirect');
+
+  const announcement = await waitForEmail(email, { subjectIncludes: 'New campaign event', timeoutMs: 30000 });
+  assert.ok(announcement, 'the published-event announcement was not delivered to the supporter');
+  assert.ok(String(announcement.Subject || '').includes(eventTitle), 'announcement does not name the event');
+
+  /* 5. clean up everything the test created */
+  await query('DELETE FROM contact_messages WHERE email = ?', [email]);
+  await query('DELETE FROM campaign_events WHERE title = ?', [eventTitle]);
+  await query('DELETE FROM users WHERE email = ?', [email]);
 });
 

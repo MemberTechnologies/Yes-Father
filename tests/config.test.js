@@ -30,10 +30,15 @@ test('.env defines every required variable', () => {
   assert.deepEqual(missing, [], `missing in .env: ${missing.join(', ')}`);
 });
 
-test('SMTP uses the names the code reads (SMTP_PASSWORD, not SMTP_PASS)', () => {
+test('SMTP uses the names the code reads and a coherent secure/port pair', () => {
   assert.equal(process.env.SMTP_PASS, undefined, 'legacy SMTP_PASS is still present — remove it and use SMTP_PASSWORD');
   assert.notEqual(process.env.SMTP_PASSWORD, undefined, 'SMTP_PASSWORD is not defined');
-  assert.match(String(process.env.SMTP_PORT), /^\d{2,5}$/);
+  const port = Number(process.env.SMTP_PORT);
+  assert.ok(Number.isInteger(port) && port > 0 && port <= 65535, `SMTP_PORT is not a valid port: ${process.env.SMTP_PORT}`);
+  const secure = String(process.env.SMTP_SECURE).toLowerCase() === 'true';
+  if (secure) assert.ok([465, 8465].includes(port), `SMTP_SECURE=true expects the implicit-TLS port 465 (got ${port})`);
+  else assert.notEqual(port, 465, 'port 465 requires SMTP_SECURE=true');
+  assert.match(String(process.env.SMTP_HOST), /\S/, 'SMTP_HOST is empty');
 });
 
 test('mail from-address and session secret are usable', () => {
@@ -86,15 +91,11 @@ test('the super administrator was seeded from .env', async () => {
   assert.equal(Number(rows[0].isSuper), 1);
 });
 
-test('Mailpit SMTP (1025) accepts connections', async () => {
-  const port = parseInt(process.env.SMTP_PORT, 10) || 1025;
+test('the local mail monitor (Mailpit) used by the e2e suite is reachable', async () => {
   const transport = nodemailer.createTransport({
-    host: process.env.SMTP_HOST,
-    port,
+    host: '127.0.0.1',
+    port: 1025,
     secure: false,
-    auth: process.env.SMTP_USER && process.env.SMTP_PASSWORD
-      ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD }
-      : undefined,
     connectionTimeout: 5000,
   });
   await transport.verify();

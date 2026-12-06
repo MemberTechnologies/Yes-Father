@@ -502,18 +502,51 @@ its count are excluded from the public page.
 
 ## Hero credit line
 
-Every hero (home `.hero` and all seven `.page-hero` sections) ends with
-`views/partials/hero-credit.ejs`:
+Every hero carries `views/partials/hero-credit.ejs`:
 
 ```html
-<span>Powered By: <strong>Membertechnologies</strong></span>
+<span>Powered By:
+  <a href="https://membertechnologies.com.ng" target="_blank" rel="noopener noreferrer">Member Technologies</a>
+</span>
 <a href="tel:+2348088198888">08088198888</a>
 ```
 
-It is `position:absolute; bottom:.45rem` inside the hero, so the title, lede and buttons above it do not
-move by a single pixel; the phone number is a `tel:` link that opens the dialler on a phone. The hero only
-reserves extra bottom room through `:is(.hero,.page-hero):has(> .hero-credit){padding-bottom:3.1rem}`
-(browsers without `:has()` simply overlay it on the existing padding).
+- **Placement.** Page heroes (About, Manifesto, Scorecard, Media, Live, Contact, Account) keep the pinned
+  variant — `position:absolute; bottom:.7rem` — so the title, lede and buttons never move; the hero reserves
+  room with `:is(.hero,.page-hero):has(> .hero-credit){padding-bottom:5.2rem}`.
+  The **home** hero passes `{ inline: true }`, so the credit sits in the normal flow **immediately below the
+  `.hero__content` copy** (inside the glass card, after the 2023–2027 / 2027–2031 meta row).
+- **Visibility.** A transparent panel (`rgba(4,26,18,.42)` + backdrop blur) with a **2 px red border**, white
+  heavy type: “Powered By:” at `.95rem/700`, **Member Technologies** at `1.15rem/900` (linked), and the phone
+  at **`1.3rem/900`**. On screens ≤ 640 px the same layout steps down to `.76rem` / `.95rem` / `1.02rem`, so
+  desktop is always larger than mobile while both stay obviously bold.
+- The phone is a `tel:` link (opens the dialler); both links are keyboard-accessible with a white focus ring.
+
+## Transactional e-mail templates
+
+`seedDefaultEmailTemplates()` (re)creates every template on boot with `findOrCreate`, and the admin can edit
+them under **Admin → Email Settings**:
+
+| Template key | Sent when | Main variables |
+|---|---|---|
+| `verify_email` | registration (address confirmation link) | `fullName`, `verifyUrl` |
+| `welcome_supporter` | registration — **signup welcome** | `fullName`, `loginUrl`, `appUrl`, `supportEmail` |
+| `login_notice` | successful supporter sign-in | `fullName`, `loginTime` (GMT+1), `ipAddress`, `resetUrl` |
+| `failed_login_alert` | wrong password (supporter **and** admin) | `fullName`, `loginTime`, `ipAddress`, `attempts`, `lockNote` |
+| `reset_password` | “forgot password” request | `fullName`, `resetUrl` |
+| `password_changed` | password reset **or** change (account and admin profile) | `fullName`, `changeTime` |
+| `event_published` | an event is published (create or toggle) — sent to **every active supporter** | `fullName`, `eventTitle`, `eventDate`, `eventLocation`, `eventDescription`, `eventUrl` |
+| `contact_acknowledgement` / `admin_new_contact` | public contact form | `fullName`, `subject`, `message`, … |
+| `contact_reply` | admin replies to a contact message | `replyMessage`, `originalMessage` |
+
+Notes:
+- All timestamps are formatted in **GMT+1** (`Africa/Lagos`).
+- Sign-in notices are fire-and-forget and the event announcement runs in the background with an overlap
+  guard, so a slow mail server never delays a login or an admin action. The announcement loops over
+  `users.isActive` in batches of up to 2 000 and logs `[EMAIL] Event "…" announced to n/m supporter(s)`.
+- The mailer only needs `SMTP_HOST`; `SMTP_USER`/`SMTP_PASSWORD` are optional for a local catcher such as
+  Mailpit but **required for a remote server** (`yes-father.com:465`, `SMTP_SECURE=true`). If a remote host is
+  configured without credentials, the app logs a clear `[EMAIL]` warning at boot instead of failing silently.
 
 ## Live streaming
 
@@ -542,6 +575,10 @@ The suite runs against the **real** Laragon stack — MySQL on `127.0.0.1:3306` 
 
 > A production `.env` uses `NODE_ENV=production`, `APP_URL=https://yes-father.com`, a dedicated MySQL
 > user and real SMTP credentials. Never deploy the local file.
+
+> The repository's `.env` points at the production mail server (`SMTP_HOST=yes-father.com`, port `465`,
+> `SMTP_SECURE=true`). `npm test` overrides `SMTP_*` to the Mailpit catcher on `127.0.0.1:1025`, so the suite
+> never sends real mail; fill in `SMTP_USER`/`SMTP_PASSWORD` before sending from the app itself.
 
 Turnstile cannot render on `localhost` with production keys, so disable it once for local use
 (**Admin → Security**, or run this in the database):

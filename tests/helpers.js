@@ -106,6 +106,14 @@ async function startServer(extraEnv = {}) {
        a no-op, so login/contact/register are reachable without the widget. */
     TURNSTILE_SITE_KEY: '',
     TURNSTILE_SECRET_KEY: '',
+    /* Mail goes to the Laragon Mailpit catcher, never to the production SMTP
+       server configured in .env. The mailer is exercised end-to-end this way. */
+    SMTP_HOST: '127.0.0.1',
+    SMTP_PORT: '1025',
+    SMTP_SECURE: 'false',
+    SMTP_USER: '',
+    SMTP_PASSWORD: '',
+    MAIL_FROM_ADDRESS: 'no-reply@yes-father.test',
     ...extraEnv,
   };
   const child = spawn(process.execPath, ['app.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -148,13 +156,17 @@ async function purgeMailpit() {
   return res.ok;
 }
 
-async function waitForEmail(address, { timeoutMs = 15000, pollMs = 750 } = {}) {
+async function waitForEmail(address, { timeoutMs = 15000, pollMs = 750, subjectIncludes = null } = {}) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
       const data = await mailpitJson('/api/v1/messages');
-      const match = (data.messages || []).find((message) =>
-        (message.To || []).some((to) => String(to.Address || '').toLowerCase() === address.toLowerCase()));
+      const match = (data.messages || []).find((message) => {
+        const toMatch = (message.To || []).some((to) => String(to.Address || '').toLowerCase() === address.toLowerCase());
+        if (!toMatch) return false;
+        if (subjectIncludes && !String(message.Subject || '').toLowerCase().includes(String(subjectIncludes).toLowerCase())) return false;
+        return true;
+      });
       if (match) return match;
     } catch (_) { /* Mailpit may be mid-restart */ }
     await sleep(pollMs);

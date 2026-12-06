@@ -58,7 +58,7 @@ const HOST = process.env.HOST || '0.0.0.0';
 const APP_URL = process.env.APP_URL || 'http://localhost:3000';
 /* Bumped with every release. Logged at startup and exposed by /healthz so a
    deployment can prove which build is actually running. */
-const APP_REVISION = process.env.APP_REVISION || '2026-12-06-r14';
+const APP_REVISION = process.env.APP_REVISION || '2026-12-06-r15';
 
 /* ---------------------------------------------------------------------------
    AI model defaults.
@@ -1251,6 +1251,55 @@ async function seedDefaultEmailTemplates() {
         '<p><strong>Category:</strong> {{category}}</p><p><strong>Subject:</strong> {{subject}}</p>' +
         '<p><strong>Message:</strong></p><p>{{message}}</p>',
     },
+    {
+      key: 'welcome_supporter',
+      name: 'Welcome (New Supporter)',
+      subject: 'Welcome to the movement, {{fullName}} — Yes Father Campaign',
+      htmlBody:
+        '<p>Dear {{fullName}},</p>' +
+        '<p>Welcome! Your supporter account on the Yes Father campaign website is now active.</p>' +
+        '<p><a href="{{loginUrl}}">Sign in to your account</a></p>' +
+        '<p>From your account you can manage your profile and follow verified campaign updates at {{appUrl}}.</p>' +
+        '<p>If you did not create this account, please contact the campaign immediately at {{supportEmail}}.</p>',
+    },
+    {
+      key: 'login_notice',
+      name: 'Sign-in Notice',
+      subject: 'New sign-in to your account — Yes Father Campaign',
+      htmlBody:
+        '<p>Dear {{fullName}},</p>' +
+        '<p>Your account was signed in at <strong>{{loginTime}}</strong> (GMT+1) from IP address {{ipAddress}}.</p>' +
+        '<p>If this was you, no action is needed. If not, <a href="{{resetUrl}}">reset your password</a> immediately and contact {{supportEmail}}.</p>',
+    },
+    {
+      key: 'failed_login_alert',
+      name: 'Failed Sign-in Alert',
+      subject: 'Security alert: failed sign-in attempt — Yes Father Campaign',
+      htmlBody:
+        '<p>Dear {{fullName}},</p>' +
+        '<p>We recorded a failed sign-in attempt on your account at <strong>{{loginTime}}</strong> (GMT+1) from IP address {{ipAddress}}.</p>' +
+        '<p>Failed attempts so far: <strong>{{attempts}}</strong>. {{lockNote}}</p>' +
+        '<p>If this was not you, <a href="{{resetUrl}}">reset your password now</a> or contact {{supportEmail}}.</p>',
+    },
+    {
+      key: 'event_published',
+      name: 'Campaign Event Published',
+      subject: 'New campaign event: {{eventTitle}}',
+      htmlBody:
+        '<p>Dear {{fullName}},</p><p>A new campaign event has just been published:</p>' +
+        '<p><strong>{{eventTitle}}</strong><br>{{eventDate}}<br>{{eventLocation}}</p>' +
+        '<p>{{eventDescription}}</p>' +
+        '<p><a href="{{eventUrl}}">Open the campaign website</a></p>',
+    },
+    {
+      key: 'password_changed',
+      name: 'Password Changed',
+      subject: 'Your password was changed — Yes Father Campaign',
+      htmlBody:
+        '<p>Dear {{fullName}},</p>' +
+        '<p>Your campaign account password was changed at <strong>{{changeTime}}</strong> (GMT+1).</p>' +
+        '<p>If you made this change, no action is needed. Otherwise contact {{supportEmail}} immediately.</p>',
+    },
   ];
   for (const t of templates) {
     await db.EmailTemplate.findOrCreate({ where: { key: t.key }, defaults: t });
@@ -1793,6 +1842,82 @@ async function sendTemplatedEmail(templateKey, to, variables = {}) {
   }
 }
 
+/* ---------------------------------------------------------------------------
+   Transactional e-mail helpers shared by the auth and events routes.
+   Nigeria is GMT+1 all year, so every timestamp in an e-mail is rendered with
+   the Africa/Lagos zone.
+   ------------------------------------------------------------------------- */
+function campaignTime(date = new Date()) {
+  try {
+    return new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Lagos' }).format(new Date(date));
+  } catch (_) {
+    return new Date(date).toISOString();
+  }
+}
+
+function mailVariables(extra = {}) {
+  return {
+    appUrl: APP_URL,
+    loginUrl: `${APP_URL}/login`,
+    resetUrl: `${APP_URL}/forgot-password`,
+    supportEmail: process.env.MAIL_FROM_ADDRESS || process.env.SMTP_USER || 'campaign@yes-father.com',
+    ...extra,
+  };
+}
+
+/* Warn at boot when a remote SMTP host has no credentials — the most common
+   cause of "mail silently never arrives" after switching providers. */
+function warnAboutSmtpCredentials() {
+  const host = process.env.SMTP_HOST || '';
+  const isLocal = /^(127\.0\.0\.1|localhost|::1)$/i.test(host);
+  const hasAuth = Boolean((process.env.SMTP_USER || '').trim() && (process.env.SMTP_PASSWORD || process.env.SMTP_PASS || '').trim());
+  if (host && !isLocal && !hasAuth) {
+    console.warn('[EMAIL] SMTP_HOST points at a remote server but SMTP_USER/SMTP_PASSWORD are empty — most providers (including yes-father.com:465) reject unauthenticated mail.');
+  }
+}
+
+/* Announces a newly published campaign event to every active supporter. Runs in
+   the background (never blocks the admin request) and is guarded so two rapid
+   publishes cannot start overlapping mail runs. */
+let eventAnnouncementRunning = false;
+async function announceEventToUsers(event) {
+  if (!event) return 0;
+  if (eventAnnouncementRunning) {
+    console.log('[EMAIL] Event announcement already in progress; skipping this one.');
+    return 0;
+  }
+  eventAnnouncementRunning = true;
+  try {
+    const users = await db.User.findAll({
+      where: { isActive: true },
+      attributes: ['email', 'fullName'],
+      order: [['id', 'ASC']],
+      limit: 2000,
+    });
+    if (!users.length) return 0;
+    const eventDate = `${campaignTime(event.startsAt)} (GMT+1)`;
+    let sent = 0;
+    for (const user of users) {
+      const ok = await sendTemplatedEmail('event_published', user.email, mailVariables({
+        fullName: user.fullName || 'Supporter',
+        eventTitle: event.title,
+        eventDate,
+        eventLocation: event.location || 'Venue to be announced',
+        eventDescription: event.description || '',
+        eventUrl: APP_URL,
+      }));
+      if (ok) sent += 1;
+    }
+    console.log(`[EMAIL] Event "${event.title}" announced to ${sent}/${users.length} supporter(s).`);
+    return sent;
+  } catch (err) {
+    console.warn('[EMAIL] Event announcement failed:', err.message);
+    return 0;
+  } finally {
+    eventAnnouncementRunning = false;
+  }
+}
+
 async function getAdminPermissions(admin) {
   if (!admin) return new Set();
   if (admin.isSuperAdmin) {
@@ -2327,6 +2452,8 @@ app.post('/register', authLimiter, async (req, res, next) => {
 
     const verifyUrl = `${APP_URL}/verify-email?token=${verificationToken}&email=${encodeURIComponent(user.email)}`;
     await sendTemplatedEmail('verify_email', user.email, { fullName: user.fullName, verifyUrl });
+    /* Welcome mail (signup template). */
+    await sendTemplatedEmail('welcome_supporter', user.email, mailVariables({ fullName: user.fullName }));
 
     req.flash('success', 'Registration successful — your account is active. You can sign in now; a confirmation email is on its way.');
     res.redirect('/login');
@@ -2398,6 +2525,14 @@ app.post('/login', authLimiter, async (req, res, next) => {
       console.warn('[AUTH] Supporter sign-in failed — password does not match the stored hash.', {
         userId: user.id, email: maskEmail(lookupEmail), attempts: user.loginAttempts, locked: !!user.lockedUntil,
       });
+      /* Failed-login security alert to the account owner. */
+      await sendTemplatedEmail('failed_login_alert', user.email, mailVariables({
+        fullName: user.fullName,
+        loginTime: campaignTime(),
+        ipAddress: req.ip,
+        attempts: user.loginAttempts,
+        lockNote: user.lockedUntil ? 'The account is now locked for 15 minutes.' : '',
+      }));
       req.flash('error', 'Invalid email or password.');
       return res.redirect('/login');
     }
@@ -2411,6 +2546,14 @@ app.post('/login', authLimiter, async (req, res, next) => {
 
     user.loginAttempts = 0; user.lockedUntil = null; user.lastLoginAt = new Date();
     await user.save();
+
+    /* Sign-in notice. Fire-and-forget so a slow mail server can never delay or
+       block the sign-in itself (failures are logged inside sendTemplatedEmail). */
+    sendTemplatedEmail('login_notice', user.email, mailVariables({
+      fullName: user.fullName,
+      loginTime: campaignTime(),
+      ipAddress: req.ip,
+    })).catch(() => {});
 
     req.session.userId = user.id;
     req.session.save((err) => { if (err) return next(err); res.redirect('/'); });
@@ -2467,6 +2610,7 @@ app.post('/reset-password', authLimiter, async (req, res, next) => {
     user.passwordHash = await bcrypt.hash(password, 12);
     user.passwordResetToken = null; user.passwordResetExpires = null; user.loginAttempts = 0; user.lockedUntil = null;
     await user.save();
+    await sendTemplatedEmail('password_changed', user.email, mailVariables({ fullName: user.fullName, changeTime: campaignTime() }));
     req.flash('success', 'Your password has been reset. You may now sign in.');
     res.redirect('/login');
   } catch (err) { next(err); }
@@ -2496,6 +2640,7 @@ app.post('/account/password', requireUser, async (req, res, next) => {
     if (!isValidPassword(newPassword) || newPassword !== confirmPassword) { req.flash('error', 'New passwords must match and be at least 8 characters.'); return res.redirect('/account'); }
     req.user.passwordHash = await bcrypt.hash(newPassword, 12);
     await req.user.save();
+    sendTemplatedEmail('password_changed', req.user.email, mailVariables({ fullName: req.user.fullName, changeTime: campaignTime() })).catch(() => {});
     req.flash('success', 'Password changed successfully.');
     res.redirect('/account');
   } catch (err) { next(err); }
@@ -3237,6 +3382,13 @@ app.post('/admin/login', authLimiter, async (req, res, next) => {
         locked: !!admin.lockedUntil,
         fix: 'Set SUPER_ADMIN_RESET_PASSWORD=true in .env and restart once to reset it from SUPER_ADMIN_PASSWORD.',
       });
+      await sendTemplatedEmail('failed_login_alert', admin.email, mailVariables({
+        fullName: admin.fullName,
+        loginTime: campaignTime(),
+        ipAddress: req.ip,
+        attempts: admin.loginAttempts,
+        lockNote: admin.lockedUntil ? 'The account is now locked for 15 minutes.' : '',
+      }));
       req.flash('error', 'Invalid credentials.');
       return res.redirect('/admin/login');
     }
@@ -4272,13 +4424,15 @@ app.post('/admin/events', requireAdmin, requirePermission('events.create'), cont
   try {
     const { title, description, location, startsAt, endsAt, isPublished } = req.body;
     if (!title || !startsAt) { req.flash('error', 'Title and start time are required.'); return res.redirect('/admin/events'); }
-    await db.CampaignEvent.create({
+    const event = await db.CampaignEvent.create({
       title: sanitizePlainText(title, 240), description: sanitizePlainText(description, 2000),
       location: sanitizePlainText(location, 300), imagePath: contentImagePath(req),
       startsAt: new Date(startsAt), endsAt: endsAt ? new Date(endsAt) : null,
       isPublished: String(isPublished) === 'true' || isPublished === true,
     });
     await db.ActivityLog.create({ actorType: 'admin', actorId: req.admin.id, action: 'event.create', module: 'events', ipHash: hashIp(req.ip) });
+    /* Published immediately → tell every supporter (runs in the background). */
+    if (event.isPublished) announceEventToUsers(event).catch(() => {});
     req.flash('success', 'Event created.');
     res.redirect('/admin/events');
   } catch (err) { next(err); }
@@ -4290,6 +4444,8 @@ app.post('/admin/events/:id/toggle-publish', requireAdmin, requirePermission('ev
     if (!ev) { req.flash('error', 'Event not found.'); return res.redirect('/admin/events'); }
     ev.isPublished = !ev.isPublished;
     await ev.save();
+    /* Newly published → announce it to every active supporter. */
+    if (ev.isPublished) announceEventToUsers(ev).catch(() => {});
     req.flash('success', `Event ${ev.isPublished ? 'published' : 'unpublished'}.`);
     res.redirect('/admin/events');
   } catch (err) { next(err); }
@@ -4484,6 +4640,7 @@ app.post('/admin/profile/password', requireAdmin, requirePermission('profile.edi
     req.admin.passwordHash = await bcrypt.hash(newPassword, 12);
     await req.admin.save();
     await db.ActivityLog.create({ actorType: 'admin', actorId: req.admin.id, action: 'admin.password.change', module: 'profile', ipHash: hashIp(req.ip) });
+    sendTemplatedEmail('password_changed', req.admin.email, mailVariables({ fullName: req.admin.fullName, changeTime: campaignTime() })).catch(() => {});
     req.flash('success', 'Password changed successfully.');
     res.redirect('/admin/profile');
   } catch (err) { next(err); }
@@ -4582,6 +4739,7 @@ async function start() {
       console.warn('[WARN] Turnstile is not configured — spam protection is effectively disabled.');
     }
     if (!process.env.GEMINI_API_KEY && !process.env.GROQ_API_KEY) console.warn('[WARN] No AI provider API keys configured. Yes Fada will be unavailable.');
+    warnAboutSmtpCredentials();
 
     /* AI provider status is logged even when the database cannot be reached. */
     probeAiProviders().catch(() => {});

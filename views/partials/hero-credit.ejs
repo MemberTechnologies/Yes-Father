@@ -1,32 +1,68 @@
-<%# Campaign credit line shown on every hero. Absolutely positioned inside the
-    hero so it never moves the title, lede or buttons that already live there;
-    the :has() rule only reserves extra room at the bottom of the hero. %>
-<div class="hero-credit" aria-label="Powered by Membertechnologies. Phone 08088198888">
-  <span class="hero-credit__by">Powered By: <strong>Membertechnologies</strong></span>
+<%# Campaign credit line shown on every hero.
+    Pass { inline: true } to place it in the normal flow (home hero: immediately
+    below .hero__content); otherwise it is pinned to the bottom of the hero so it
+    never moves the title, lede or buttons above it. %>
+<% const creditInline = (typeof inline !== 'undefined') && inline; %>
+<div class="hero-credit<%= creditInline ? ' hero-credit--inline' : '' %>" aria-label="Powered by Member Technologies. Phone 08088198888">
+  <span class="hero-credit__by">Powered By:
+    <a class="hero-credit__brand" href="https://membertechnologies.com.ng" target="_blank" rel="noopener noreferrer">Member Technologies</a>
+  </span>
   <a class="hero-credit__phone" href="tel:+2348088198888">08088198888</a>
 </div>
 <style>
+  /* Transparent glass panel with a red border — deliberately loud on every page. */
   .hero-credit{
-    position:absolute;left:0;right:0;bottom:.45rem;z-index:3;
-    display:flex;flex-direction:column;align-items:center;gap:.05rem;
-    padding:0 .75rem;text-align:center;pointer-events:none;
-    font-size:.7rem;line-height:1.2;color:rgba(255,255,255,.92);
-    text-shadow:0 1px 3px rgba(0,0,0,.6);
+    position:absolute;left:0;right:0;bottom:.7rem;z-index:4;
+    display:flex;flex-direction:column;align-items:center;gap:.2rem;
+    width:max-content;max-width:min(94%,520px);margin-inline:auto;
+    padding:.55rem 1.15rem .65rem;border-radius:16px;
+    background:rgba(4,26,18,.42);
+    border:2px solid var(--red-500,#ba0606);
+    -webkit-backdrop-filter:blur(7px);backdrop-filter:blur(7px);
+    box-shadow:0 14px 32px rgba(0,0,0,.42),inset 0 0 0 1px rgba(255,255,255,.1);
+    text-align:center;pointer-events:none;color:#fff;
+    font-family:var(--font-body,inherit);font-size:.95rem;font-weight:700;line-height:1.25;
+    text-shadow:0 1px 3px rgba(0,0,0,.7);
   }
-  .hero-credit__by strong{font-weight:800;}
+  .hero-credit__by{display:block;letter-spacing:.01em;}
+  .hero-credit__brand{
+    font-family:var(--font-display,inherit);font-size:1.15rem;font-weight:900;
+    letter-spacing:.01em;color:#fff;text-decoration:underline;
+    text-decoration-color:var(--red-500,#ba0606);text-decoration-thickness:3px;text-underline-offset:3px;
+    pointer-events:auto;
+  }
+  .hero-credit__brand:hover,.hero-credit__brand:focus-visible{color:#fff;text-decoration-color:#fff;}
   .hero-credit__phone{
-    pointer-events:auto;font-family:var(--font-display);font-weight:800;
-    font-size:.85rem;letter-spacing:.03em;color:#fff;
-    text-decoration:underline;text-underline-offset:2px;text-decoration-thickness:1.5px;
+    pointer-events:auto;display:inline-block;
+    font-family:var(--font-display,inherit);font-weight:900;
+    font-size:1.3rem;letter-spacing:.05em;color:#fff;line-height:1.1;
+    text-decoration:none;
   }
-  .hero-credit__phone:hover,.hero-credit__phone:focus-visible{color:#fff;text-decoration-thickness:2.5px;}
-  .hero-credit__phone:focus-visible{outline:2px solid #fff;outline-offset:3px;border-radius:4px;}
+  .hero-credit__phone:hover,.hero-credit__phone:focus-visible{color:#ffe3e3;text-decoration:underline;text-decoration-thickness:2px;}
+  .hero-credit__brand:focus-visible,.hero-credit__phone:focus-visible{outline:3px solid #fff;outline-offset:3px;border-radius:6px;}
+
+  /* Home hero: in the normal flow, immediately under the hero copy. */
+  .hero__content > .hero-credit--inline{
+    position:static;margin:.75rem 0 0;width:auto;max-width:100%;
+    align-items:flex-start;text-align:left;pointer-events:auto;
+  }
+  .hero-credit--inline .hero-credit__by{font-size:.95rem;}
+  @media(max-width:820px){
+    .hero__content > .hero-credit--inline{align-items:center;text-align:center;margin-top:.6rem;}
+  }
+
   /* Reserve room below the hero's glass panel without touching its contents. */
-  :is(.hero,.page-hero):has(> .hero-credit){padding-bottom:3.1rem;}
+  :is(.hero,.page-hero):has(> .hero-credit){padding-bottom:5.2rem;}
+
+  /* Mobile: still bold and bordered, simply one step smaller than desktop. */
   @media(max-width:640px){
-    .hero-credit{bottom:.3rem;font-size:.64rem;}
-    .hero-credit__phone{font-size:.78rem;}
-    :is(.hero,.page-hero):has(> .hero-credit){padding-bottom:2.8rem;}
+    .hero-credit{
+      bottom:.5rem;max-width:min(96%,420px);padding:.45rem .85rem .5rem;border-radius:13px;
+      font-size:.76rem;gap:.12rem;
+    }
+    .hero-credit__brand{font-size:.95rem;text-decoration-thickness:2px;}
+    .hero-credit__phone{font-size:1.02rem;}
+    :is(.hero,.page-hero):has(> .hero-credit){padding-bottom:4.6rem;}
   }
-  @media(prefers-reduced-motion:reduce){.hero-credit{transition:none;}}
 </style>
+
