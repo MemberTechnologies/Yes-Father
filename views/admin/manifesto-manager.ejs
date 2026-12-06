@@ -28,12 +28,13 @@
     </div>
     <div class="form-group">
       <label class="form-label">Summary</label>
-      <textarea name="summary" class="form-textarea" rows="2" maxlength="2000" placeholder="Short summary shown on the public manifesto page."></textarea>
+      <textarea name="summary" class="form-textarea" rows="2" maxlength="2000" placeholder="Short summary shown on the public page and the home cards."></textarea>
+      <p class="form-help">Shown on the home “Vision for 2027–2031” card, the manifesto list and the sector page.</p>
+    </div>
     <div class="form-group">
       <label class="form-label">Feature image <span style="color:var(--ink-500);font-weight:400;">(optional)</span></label>
       <input type="file" name="imageFile" accept="image/*" class="form-input">
-      <p class="form-help">JPG, PNG or WebP — shown on the public page.</p>
-    </div>
+      <p class="form-help">JPG, PNG or WebP — used on the home card, the manifesto list and the sector page. Without an image the icon is shown on a flag-coloured panel.</p>
     </div>
     <div class="form-group">
       <label class="form-label">Full content</label>
@@ -74,7 +75,7 @@
   <div class="card__head" style="padding:1.15rem 1.5rem;margin:0;border-bottom:1px solid rgba(6,61,34,.08);">
     <div>
       <h2 style="margin:0;">Manifesto sectors</h2>
-      <p style="margin:.25rem 0 0;color:var(--ink-500);font-size:.85rem;"><%= sectors.length %> sector<%= sectors.length === 1 ? '' : 's' %> defined</p>
+      <p style="margin:.25rem 0 0;color:var(--ink-500);font-size:.85rem;"><%= sectors.length %> sector<%= sectors.length === 1 ? '' : 's' %> defined — these drive the home “Vision for 2027–2031” cards and the public manifesto. <a href="/manifesto" target="_blank" rel="noopener">View the public manifesto ↗</a></p>
     </div>
   </div>
   <% if (!sectors || sectors.length === 0) { %>
@@ -107,6 +108,7 @@
               <div class="form-group">
                 <label class="form-label">Summary</label>
                 <textarea name="summary" class="form-textarea" rows="2" maxlength="2000"><%= s.summary || '' %></textarea>
+              </div>
               <div class="form-group">
                 <label class="form-label">Feature image</label>
                 <% if (s.imagePath) { %>
@@ -116,7 +118,6 @@
                 <% if (s.imagePath) { %>
                   <label class="form-check" style="margin-top:.35rem;"><input type="checkbox" name="removeImage" value="true"> Remove current image</label>
                 <% } %>
-              </div>
               </div>
               <div class="form-group">
                 <label class="form-label">Full content</label>

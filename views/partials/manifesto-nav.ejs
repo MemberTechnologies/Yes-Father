@@ -1,0 +1,60 @@
+<%# Manifesto sector tabs — shared by /manifesto and /manifesto/<slug>.
+    Pass { sectors, activeSlug } from the page. On desktop it is a sticky dark
+    aside; below 900px it becomes a horizontally scrollable tab strip. %>
+<% const navSectors = (typeof sectors !== 'undefined' && Array.isArray(sectors)) ? sectors : []; %>
+<% const navActive = (typeof activeSlug !== 'undefined' && activeSlug) ? activeSlug : ''; %>
+<aside class="manifesto-nav" aria-label="Manifesto sectors">
+  <h2 class="manifesto-nav__title">Sectors <span class="manifesto-nav__count"><%= navSectors.length %></span></h2>
+  <ul class="manifesto-nav__list">
+    <% navSectors.forEach(s => { %>
+      <li>
+        <a href="/manifesto/<%= s.slug %>" class="<%= navActive === s.slug ? 'is-active' : '' %>" aria-current="<%= navActive === s.slug ? 'page' : 'false' %>">
+          <span class="manifesto-nav__icon" aria-hidden="true"><%= s.icon || '◆' %></span>
+          <span><%= s.name %></span>
+        </a>
+      </li>
+    <% }); %>
+  </ul>
+  <a href="/manifesto" class="manifesto-nav__all">All sectors →</a>
+</aside>
+<style>
+  .manifesto-nav{
+    position:sticky;top:100px;align-self:start;
+    padding:1rem 1.05rem 1.1rem;border-radius:var(--radius-lg);color:#fff;
+    background:linear-gradient(180deg,#04231a,#063d22 58%,#04201a);
+    border:1px solid rgba(255,255,255,.12);box-shadow:0 16px 34px rgba(4,35,26,.28);
+  }
+  .manifesto-nav__title{
+    margin:0;display:flex;align-items:center;justify-content:space-between;gap:.5rem;
+    font-family:var(--font-display);font-weight:800;font-size:.78rem;letter-spacing:.09em;text-transform:uppercase;
+    color:#fff;
+  }
+  .manifesto-nav__count{
+    padding:.1rem .5rem;border-radius:999px;background:rgba(255,255,255,.16);
+    font-size:.72rem;letter-spacing:0;
+  }
+  .manifesto-nav__list{list-style:none;margin:.7rem 0 0;padding:0;display:flex;flex-direction:column;gap:.15rem;}
+  .manifesto-nav__list a{
+    display:flex;align-items:center;gap:.5rem;padding:.5rem .6rem;border-radius:var(--radius-sm);
+    font-size:.88rem;line-height:1.25;color:rgba(255,255,255,.86);transition:background .2s,color .2s;
+  }
+  .manifesto-nav__list a:hover,.manifesto-nav__list a:focus-visible{background:rgba(255,255,255,.12);color:#fff;}
+  .manifesto-nav__list a.is-active{background:var(--red-500);color:#fff;font-weight:700;}
+  .manifesto-nav__list a.is-active .manifesto-nav__icon{opacity:1;}
+  .manifesto-nav__icon{flex:0 0 auto;font-size:1rem;opacity:.9;}
+  .manifesto-nav__all{
+    display:inline-block;margin-top:.8rem;font-size:.78rem;font-weight:700;color:#fff;
+    text-decoration:underline;text-underline-offset:3px;text-decoration-color:rgba(255,255,255,.4);
+  }
+  .manifesto-nav__all:hover,.manifesto-nav__all:focus-visible{text-decoration-color:#fff;}
+  @media(max-width:900px){
+    .manifesto-nav{position:static;padding:.65rem .7rem;border-radius:var(--radius);}
+    .manifesto-nav__list{
+      flex-direction:row;overflow-x:auto;gap:.35rem;margin-top:.55rem;
+      padding-bottom:.25rem;scrollbar-width:thin;-webkit-overflow-scrolling:touch;
+    }
+    .manifesto-nav__list li{flex:0 0 auto;}
+    .manifesto-nav__list a{white-space:nowrap;font-size:.8rem;padding:.42rem .65rem;}
+    .manifesto-nav__all{display:none;}
+  }
+</style>

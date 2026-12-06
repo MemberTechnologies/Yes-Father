@@ -543,6 +543,40 @@ author's name; e-mail addresses are stored but never rendered. Administrators ca
 (it stays in the table, greyed out, with an *Unhide* button) or delete it outright; a hidden comment and
 its count are excluded from the public page.
 
+## Manifesto sectors, home pillars and sector pages
+
+The six “Vision for 2027–2031” cards on the home page are **not hard-coded** — they are the manifesto sectors.
+
+- **Seeded once.** `seedDefaultManifestoSectors()` (called from `runSeeders()`) creates six published
+  sectors with `findOrCreate` by slug: `agriculture-food-security`, `education`, `healthcare`,
+  `infrastructure`, `security`, `youth-jobs`. Each has a name, icon, summary, full rich-text content
+  (intro + “Commitments” list + scorecard note), sort order and publish state. Existing rows and admin edits
+  are never overwritten; the boot log reads `[SEED] Manifesto sectors ready (n new, m existing).`
+- **Editable in Admin → Manifesto:** name, icon, summary, feature image (upload or remove), full content
+  (rich text), sort order and publish state. Every public surface below reads from that one record.
+- **Home page:** cards are rendered from the published sectors (max 6, by sort order). Each shows the sector
+  image (`imagePath`) or, until one is uploaded, a flag-coloured panel with the sector icon, plus the name,
+  summary and “Read sector →”, linking to `/manifesto/<slug>`.
+- **Manifesto page (`/manifesto`):** an aside with **tabs for every sector** — sticky dark panel on desktop,
+  horizontally scrollable strip below 900 px — beside a card grid. Cards keep their legacy
+  `id="sector-<slug>"` anchors so old links and bookmarks still work.
+- **Sector detail page (`/manifesto/<slug>`, `views/public/manifesto-sector.ejs`):** hero with the name and
+  summary, feature image, the complete content, the same tab aside with the active tab marked
+  (`aria-current="page"`), previous/next navigation, a contact CTA and a standard **404** for unknown or
+  unpublished slugs. The AI assistant now cites these pages (`/manifesto/<slug>`) in its source lines.
+
+## Home hero layout
+
+- `.hero__lede` → `.hero__actions` → `.hero__meta` are stacked with **~0.2 rem** between them on screens
+  ≤ 820 px. (The home page used to re-apply 2 rem / 2.5 rem desktop margins *after* the shared stylesheet,
+  which is why the gaps survived on mobile; those rules now use tight values and the mobile block wins.)
+- Only **two** meta items remain: **2023–2027** (Governance Record) and **2027–2031** (Second Term Vision).
+  They sit on a single row that can never wrap — `.hero__meta{flex-wrap:nowrap}` and
+  `white-space:nowrap` on both the label and the caption — so each date stays on one horizontal line at any
+  screen width. The “Benue State / Federal Republic of Nigeria” item was removed.
+- The home credit is **centred** below the copy (`margin:.75rem auto 0`, `align-items:center`,
+  `text-align:center`) on every screen size; page heroes keep the pinned, bottom-centred variant.
+
 ## Hero credit line
 
 Every hero carries `views/partials/hero-credit.ejs`:

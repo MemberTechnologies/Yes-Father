@@ -58,7 +58,7 @@ const HOST = process.env.HOST || '0.0.0.0';
 const APP_URL = process.env.APP_URL || 'http://localhost:3000';
 /* Bumped with every release. Logged at startup and exposed by /healthz so a
    deployment can prove which build is actually running. */
-const APP_REVISION = process.env.APP_REVISION || '2026-12-06-r15';
+const APP_REVISION = process.env.APP_REVISION || '2026-12-06-r16';
 
 /* ---------------------------------------------------------------------------
    AI model defaults.
@@ -773,6 +773,7 @@ async function runSeeders(firstRun) {
   await repairAiModelConfig();
   await seedDefaultEmailTemplates();
   await seedDefaultMediaCategories();
+  await seedDefaultManifestoSectors();
 }
 
 async function runSafeMigrations() {
@@ -1307,7 +1308,129 @@ async function seedDefaultEmailTemplates() {
   console.log('[SEED] Default email templates ready.');
 }
 
+/* The six pillars shown on the home page are real manifesto sectors. They are
+   seeded once (findOrCreate by slug) so the administration can edit them — name,
+   summary, icon, image, full content, order and publish state — in
+   Admin → Manifesto, and so the home cards, the manifesto page and the sector
+   detail pages all read from one source. Existing rows are never overwritten. */
+async function seedDefaultManifestoSectors() {
+  const sectors = [
+    {
+      slug: 'agriculture-food-security',
+      name: 'Agriculture & Food Security',
+      icon: '🌾',
+      summary: "Strengthening the agricultural value chain, expanding food production and supporting Benue's farmers.",
+      contentHtml:
+        "<p>Benue is Nigeria's food basket, and agriculture remains the backbone of its economy. The 2027–2031 plan strengthens the whole value chain so that production, processing and marketing create wealth inside the state.</p>" +
+        '<h3>Commitments</h3><ul>' +
+        '<li>Expand access to improved inputs, extension services and mechanisation for smallholder farmers.</li>' +
+        '<li>Support agro-processing clusters so produce is processed and packaged in Benue instead of leaving the state raw.</li>' +
+        '<li>Rehabilitate rural feeder roads and storage to cut post-harvest losses.</li>' +
+        '<li>Strengthen farmer cooperatives and out-grower schemes with transparent off-take agreements.</li>' +
+        '<li>Promote irrigation and climate-smart practices so yields depend less on rainfall.</li></ul>' +
+        '<p>Each commitment is tracked on the public scorecard as projects are delivered.</p>',
+    },
+    {
+      slug: 'education',
+      name: 'Education',
+      icon: '📚',
+      summary: 'Investing in schools, teachers and learning outcomes for every Benue child.',
+      contentHtml:
+        '<p>Education is the surest route out of poverty and the foundation of a skilled workforce.</p>' +
+        '<h3>Commitments</h3><ul>' +
+        '<li>Rehabilitate and equip primary and secondary schools, with priority for rural communities.</li>' +
+        '<li>Recruit, train and retain qualified teachers, and pay salaries and allowances on time.</li>' +
+        '<li>Improve learning outcomes through teacher development, supervision and basic teaching materials.</li>' +
+        '<li>Expand technical and vocational education so school leavers gain employable skills.</li>' +
+        '<li>Support scholarships and bursaries for indigent but capable students.</li></ul>' +
+        '<p>Progress is published on the scorecard sector by sector.</p>',
+    },
+    {
+      slug: 'healthcare',
+      name: 'Healthcare',
+      icon: '🏥',
+      summary: 'Accessible, affordable healthcare delivery from primary to tertiary levels.',
+      contentHtml:
+        '<p>Health is a public good. The plan strengthens primary care first, then links it to functioning secondary and tertiary services.</p>' +
+        '<h3>Commitments</h3><ul>' +
+        '<li>Upgrade primary healthcare centres with staffing, equipment and reliable drug supply.</li>' +
+        '<li>Improve maternal and child health services, including antenatal and immunisation outreach.</li>' +
+        '<li>Support the state health insurance scheme so households are protected from catastrophic costs.</li>' +
+        '<li>Strengthen referral systems and emergency transport between rural facilities and general hospitals.</li>' +
+        '<li>Invest in health workers through recruitment, training and retention incentives.</li></ul>' +
+        '<p>Delivery is reported on the public scorecard.</p>',
+    },
+
+    {
+      slug: 'infrastructure',
+      name: 'Infrastructure',
+      icon: '🛣️',
+      summary: 'Roads, power and public works connecting communities across the state.',
+      contentHtml:
+        '<p>Good infrastructure lowers the cost of doing business, links farms to markets and makes public services reachable.</p>' +
+        '<h3>Commitments</h3><ul>' +
+        '<li>Complete and maintain strategic state roads and urban streets, with durable drainage.</li>' +
+        '<li>Rehabilitate rural roads that connect farming communities to markets and storage.</li>' +
+        '<li>Improve electricity through rural electrification and support for renewable mini-grids.</li>' +
+        '<li>Provide safe water and sanitation infrastructure in towns and villages.</li>' +
+        '<li>Deliver public works with open procurement and published contract information.</li></ul>' +
+        '<p>Completed and ongoing works appear on the public scorecard.</p>',
+    },
+    {
+      slug: 'security',
+      name: 'Security',
+      icon: '🛡️',
+      summary: 'Community-based security, partnership with federal agencies and investment in safety.',
+      contentHtml:
+        '<p>No development can take root without safety. The plan combines community intelligence with professional, rights-respecting law enforcement.</p>' +
+        '<h3>Commitments</h3><ul>' +
+        '<li>Strengthen community-based security structures in partnership with traditional institutions.</li>' +
+        '<li>Deepen cooperation with federal security agencies on intelligence sharing and joint operations.</li>' +
+        '<li>Invest in equipment, training and welfare for state security personnel.</li>' +
+        '<li>Support farmer–herder dialogue, early-warning systems and rapid response.</li>' +
+        '<li>Promote transparency and accountability in the conduct of security operations.</li></ul>' +
+        '<p>Public safety measures and outcomes are tracked on the scorecard.</p>',
+    },
+    {
+      slug: 'youth-jobs',
+      name: 'Youth & Jobs',
+      icon: '💼',
+      summary: "Skills, enterprise and employment pathways for Benue's young population.",
+      contentHtml:
+        '<p>A young state needs real opportunities. The plan connects skills training to enterprise finance and to actual public and private demand.</p>' +
+        '<h3>Commitments</h3><ul>' +
+        '<li>Expand vocational and digital skills training for young people and women.</li>' +
+        '<li>Improve access to affordable finance and start-up support for micro and small enterprises.</li>' +
+        '<li>Support youth-led agriculture and agro-processing businesses.</li>' +
+        '<li>Create transparent public-works and internship placements.</li>' +
+        '<li>Simplify business registration and levies for small businesses in the state.</li></ul>' +
+        '<p>Jobs, training and enterprise programmes are reported on the scorecard.</p>',
+    },
+  ];
+
+  let created = 0;
+  for (let i = 0; i < sectors.length; i += 1) {
+    const sector = sectors[i];
+    const [, wasCreated] = await db.ManifestoSector.findOrCreate({
+      where: { slug: sector.slug },
+      defaults: {
+        name: sector.name,
+        slug: sector.slug,
+        summary: sector.summary,
+        contentHtml: sector.contentHtml,
+        contentPlain: sanitizePlainText(sector.contentHtml, 50000),
+        icon: sector.icon,
+        sortOrder: i + 1,
+        isPublished: true,
+      },
+    });
+    if (wasCreated) created += 1;
+  }
+  console.log(`[SEED] Manifesto sectors ready (${created} new, ${sectors.length - created} existing).`);
+}
+
 async function seedDefaultMediaCategories() {
+
   const categories = ['Photographs', 'Videos', 'Audio', 'Press Releases', 'Speeches', 'Interviews', 'Campaign Documentaries', 'Publications'];
   for (const name of categories) {
     await db.MediaCategory.findOrCreate({
@@ -2092,7 +2215,7 @@ function removeHeroMedia(publicPath) {
 
 app.get('/', async (req, res, next) => {
   try {
-    const [latestNews, upcomingEvents, featuredPublications, heroSlides, teaserProjects] = await Promise.all([
+    const [latestNews, upcomingEvents, featuredPublications, heroSlides, teaserProjects, manifestoSectors] = await Promise.all([
       db.NewsPost.findAll({ where: { isPublished: true }, order: [['publishedAt', 'DESC']], limit: 4 }),
       db.CampaignEvent.findAll({ where: { isPublished: true, startsAt: { [Op.gte]: new Date() } }, order: [['startsAt', 'ASC']], limit: 4 }),
       db.ScorecardPublication.findAll({ where: { isPublished: true }, order: [['sortOrder', 'ASC']], limit: 3 }),
@@ -2105,6 +2228,8 @@ app.get('/', async (req, res, next) => {
         order: [['publicationId', 'ASC'], ['pageNumber', 'ASC']],
         limit: 12,
       }),
+      /* The “Vision for 2027–2031” cards ARE the manifesto sectors. */
+      db.ManifestoSector.findAll({ where: { isPublished: true }, order: [['sortOrder', 'ASC'], ['id', 'ASC']], limit: 6 }),
     ]);
 
     const teaserPublications = await db.ScorecardPublication.findAll({
@@ -2143,6 +2268,7 @@ app.get('/', async (req, res, next) => {
       featuredPublications,
       heroSlides,
       scorecardTeaser,
+      manifestoSectors,
     });
   } catch (err) { next(err); }
 });
@@ -2188,8 +2314,31 @@ app.get('/about', async (req, res, next) => {
 
 app.get('/manifesto', async (req, res, next) => {
   try {
-    const sectors = await db.ManifestoSector.findAll({ where: { isPublished: true }, order: [['sortOrder', 'ASC']] });
+    const sectors = await db.ManifestoSector.findAll({ where: { isPublished: true }, order: [['sortOrder', 'ASC'], ['id', 'ASC']] });
     res.render('public/manifesto', { title: `Manifesto 2027–2031 — ${APP_NAME}`, sectors });
+  } catch (err) { next(err); }
+});
+
+/* Full content for one manifesto sector (opened from the home cards or the
+   manifesto list). Unknown/unpublished slugs answer with the standard 404. */
+app.get('/manifesto/:slug', async (req, res, next) => {
+  try {
+    const slug = String(req.params.slug || '').trim().toLowerCase();
+    const sectors = await db.ManifestoSector.findAll({ where: { isPublished: true }, order: [['sortOrder', 'ASC'], ['id', 'ASC']] });
+    const index = sectors.findIndex((row) => row.slug === slug);
+    if (index === -1) {
+      return renderErrorSafely(res, 404, 'errors/404', {
+        title: `Sector Not Found — ${APP_NAME}`,
+        message: 'That manifesto sector could not be found',
+      }, '404 — Manifesto sector not found.');
+    }
+    res.render('public/manifesto-sector', {
+      title: `${sectors[index].name} — Manifesto 2027–2031 — ${APP_NAME}`,
+      sector: sectors[index],
+      sectors,
+      previousSector: index > 0 ? sectors[index - 1] : null,
+      nextSector: index < sectors.length - 1 ? sectors[index + 1] : null,
+    });
   } catch (err) { next(err); }
 });
 
@@ -2792,7 +2941,7 @@ async function retrieveSiteContext(question, options = {}) {
   manifesto.forEach((row) => consider({
     type: 'Manifesto sector',
     title: row.name,
-    url: absoluteUrl(`/manifesto#sector-${row.slug}`, baseUrl),
+    url: absoluteUrl(`/manifesto/${row.slug}`, baseUrl),
     body: [row.summary, row.contentPlain].filter(Boolean).join(' — '),
   }));
   publications.forEach((row) => {

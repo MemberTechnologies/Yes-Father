@@ -1,0 +1,101 @@
+<%- include('../partials/public-header', { title: title }) %>
+<%- include('../partials/public-nav') %>
+
+<main id="main">
+  <section class="page-hero">
+    <div class="container">
+      <span class="eyebrow">Manifesto · 2027 – 2031</span>
+      <h1><%= sector.name %></h1>
+      <% if (sector.summary) { %><p class="page-hero__lede"><%= sector.summary %></p><% } %>
+    </div>
+    <%- include('../partials/hero-credit') %>
+  </section>
+
+  <section class="section">
+    <div class="container">
+      <div class="manifesto-layout">
+        <%- include('../partials/manifesto-nav', { sectors, activeSlug: sector.slug }) %>
+        <div class="manifesto-main">
+          <article class="sector-article">
+            <% if (sector.imagePath) { %>
+              <div class="sector-article__media"><img src="<%= sector.imagePath %>" alt="<%= sector.name %>" decoding="async"></div>
+            <% } %>
+            <header class="sector-article__head">
+              <span class="sector-article__icon" aria-hidden="true"><%= sector.icon || '◆' %></span>
+              <div>
+                <h2><%= sector.name %></h2>
+                <% if (sector.summary) { %><p class="sector-article__summary"><%= sector.summary %></p><% } %>
+              </div>
+            </header>
+
+            <% if (sector.contentHtml) { %>
+              <div class="sector-article__body"><%- sector.contentHtml %></div>
+            <% } else { %>
+              <p class="sector-article__empty">The full content for this sector is being finalised and will be published here shortly.</p>
+            <% } %>
+
+            <nav class="sector-pager" aria-label="Manifesto sectors">
+              <% if (previousSector) { %>
+                <a class="sector-pager__link" href="/manifesto/<%= previousSector.slug %>">← <span><%= previousSector.name %></span></a>
+              <% } else { %><span></span><% } %>
+              <a class="sector-pager__all" href="/manifesto">All sectors</a>
+              <% if (nextSector) { %>
+                <a class="sector-pager__link sector-pager__link--next" href="/manifesto/<%= nextSector.slug %>"><span><%= nextSector.name %></span> →</a>
+              <% } else { %><span></span><% } %>
+            </nav>
+          </article>
+
+          <div class="sector-cta">
+            <h3>Questions about this sector?</h3>
+            <p>Send the campaign a message and the team will respond directly.</p>
+            <a href="/contact" class="btn btn--primary btn--sm">Contact the Campaign</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<%- include('../partials/public-footer') %>
+<%- include('../partials/chat-launcher') %>
+<%- include('../partials/chat-interface') %>
+
+<style>
+  .page-hero{color:#fff;padding:5rem 0 4rem;}
+  .page-hero h1{color:#fff;font-size:clamp(2rem,4vw,3rem);margin-bottom:.75rem;}
+  .page-hero__lede{color:rgba(255,255,255,.85);font-size:1.1rem;max-width:700px;margin:0 auto;text-align:center;}
+
+  .manifesto-layout{display:grid;grid-template-columns:minmax(0,260px) minmax(0,1fr);gap:2.5rem;align-items:start;}
+  .manifesto-main{min-width:0;display:grid;gap:1.5rem;}
+  .sector-article{background:#fff;border-radius:var(--radius-lg);padding:2rem 2.1rem;border:1px solid rgba(6,61,34,.08);box-shadow:var(--shadow-sm);}
+  .sector-article__media{border-radius:var(--radius-lg);overflow:hidden;margin:-.5rem 0 1.5rem;aspect-ratio:16/8;background:var(--green-50);}
+  .sector-article__media img{width:100%;height:100%;object-fit:cover;display:block;}
+  .sector-article__head{display:flex;gap:1.1rem;align-items:flex-start;margin-bottom:1.4rem;padding-bottom:1.3rem;border-bottom:1px solid rgba(6,61,34,.08);}
+  .sector-article__icon{width:56px;height:56px;border-radius:var(--radius);background:var(--green-100);color:var(--green-800);display:grid;place-items:center;font-size:1.5rem;flex-shrink:0;}
+  .sector-article__head h2{font-size:clamp(1.3rem,2.6vw,1.7rem);margin:0 0 .3rem;}
+  .sector-article__summary{color:var(--ink-500);margin:0;font-size:.98rem;}
+  .sector-article__body{color:var(--ink-700);line-height:1.75;font-size:1rem;}
+  .sector-article__body h3{font-size:1.12rem;margin:1.4rem 0 .6rem;color:var(--ink-900);}
+  .sector-article__body p{margin:0 0 1rem;}
+  .sector-article__body ul,.sector-article__body ol{margin:0 0 1rem 1.25rem;padding:0;}
+  .sector-article__body li{margin-bottom:.4rem;}
+  .sector-article__body img{border-radius:var(--radius);margin:1rem 0;}
+  .sector-article__body table{width:100%;border-collapse:collapse;margin:1rem 0;}
+  .sector-article__body th,.sector-article__body td{border:1px solid rgba(6,61,34,.12);padding:.6rem .8rem;text-align:left;}
+  .sector-article__body th{background:var(--green-50);}
+  .sector-article__empty{color:var(--ink-500);font-style:italic;}
+  .sector-pager{display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap;margin-top:2rem;padding-top:1.25rem;border-top:1px solid rgba(6,61,34,.08);font-size:.85rem;}
+  .sector-pager__link{color:var(--green-700);font-weight:600;max-width:45%;}
+  .sector-pager__link span{display:inline-block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;max-width:calc(100% - 1.2rem);}
+  .sector-pager__link--next{text-align:right;}
+  .sector-pager__all{font-weight:700;color:var(--ink-500);}
+  .sector-cta{background:var(--green-50);border:1px solid rgba(6,61,34,.08);border-radius:var(--radius-lg);padding:1.25rem 1.4rem;}
+  .sector-cta h3{margin:0 0 .3rem;font-size:1rem;}
+  .sector-cta p{margin:0 0 .85rem;color:var(--ink-500);font-size:.9rem;}
+  @media(max-width:900px){
+    .manifesto-layout{grid-template-columns:minmax(0,1fr);gap:1.25rem;}
+    .sector-article{padding:1.3rem 1.2rem;}
+    .sector-article__media{aspect-ratio:16/10;margin:0 0 1rem;}
+    .sector-article__icon{width:44px;height:44px;font-size:1.2rem;}
+  }
+</style>

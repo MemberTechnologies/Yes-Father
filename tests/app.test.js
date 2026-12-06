@@ -98,6 +98,64 @@ test('hero slide captions and the scorecard teaser are boxed and full size', asy
   assert.ok(!html.includes('book-preview__page'), 'the tiny book preview is still built');
 });
 
+test('home hero: two meta items on one line, no Benue item, tight mobile spacing', async () => {
+  const { html } = await new Session().get('/');
+  const metaStart = html.indexOf('class="hero__meta"');
+  const creditAt = html.indexOf('hero-credit hero-credit--inline');
+  const metaBlock = html.slice(metaStart, creditAt);
+  assert.ok(metaStart > -1 && creditAt > metaStart, 'hero meta/credit markup missing');
+  assert.equal((metaBlock.match(/hero__meta-item/g) || []).length, 2, 'expected exactly two meta items');
+  assert.ok(metaBlock.includes('2023–2027') && metaBlock.includes('2027–2031'), 'the two date labels are missing');
+  assert.ok(!html.includes('Federal Republic of Nigeria'), 'the Benue State meta item is still rendered');
+
+  /* dates can never wrap, and mobile spacing between lede → actions → meta is tight */
+  assert.match(html, /\.hero__meta-item strong\{[^}]*white-space:nowrap/, 'date labels can still wrap');
+  assert.match(html, /\.hero__meta\{[^}]*flex-wrap:nowrap/, 'meta row may wrap');
+  assert.match(html, /@media\(max-width:820px\)\{[\s\S]{0,500}?\.hero__lede\{margin:0 0 \.18rem/, 'mobile lede margin not tightened');
+  assert.match(html, /@media\(max-width:820px\)\{[\s\S]{0,800}?\.hero__actions\{margin:0 0 \.22rem/, 'mobile actions margin not tightened');
+  assert.match(html, /@media\(max-width:820px\)\{[\s\S]{0,900}?\.hero__meta\{margin:0;padding:\.2rem 0 0/, 'mobile meta spacing not tightened');
+
+  /* the home credit is centred on every screen size */
+  assert.match(html, /\.hero__content > \.hero-credit--inline\{[^}]*align-items:center[^}]*text-align:center/, 'credit is not centred');
+});
+
+test('the home pillars are the seeded manifesto sectors, with images and detail links', async () => {
+  const rows = await query('SELECT slug FROM manifesto_sectors WHERE is_published = 1 ORDER BY sort_order ASC, id ASC');
+  const slugs = rows.map((row) => row.slug);
+  ['agriculture-food-security', 'education', 'healthcare', 'infrastructure', 'security', 'youth-jobs']
+    .forEach((slug) => assert.ok(slugs.includes(slug), `seeded sector missing: ${slug}`));
+
+  const { html } = await new Session().get('/');
+  slugs.slice(0, 6).forEach((slug) => {
+    assert.ok(html.includes(`href="/manifesto/${slug}"`), `home has no card linking to /manifesto/${slug}`);
+  });
+  assert.ok(html.includes('class="pillar__media'), 'pillar cards render without a media block');
+  assert.ok(html.includes('pillar__media--fallback') || html.includes('pillar__media"><img'), 'no image/fallback visual');
+});
+
+test('the manifesto page has the sector tab aside and cards', async () => {
+  const { status, html } = await new Session().get('/manifesto');
+  assert.equal(status, 200);
+  assert.ok(html.includes('class="manifesto-nav"'), 'sector tab aside is missing');
+  assert.ok(html.includes('manifesto-nav__list'), 'sector tab list is missing');
+  assert.match(html, /href="\/manifesto\/education"/, 'asides do not link to the sector pages');
+  assert.ok(html.includes('class="sector-card"'), 'sector cards are missing');
+  assert.ok(html.includes('id="sector-education"'), 'the legacy #sector-<slug> anchors disappeared');
+});
+
+test('a sector detail page shows the full content, tabs, pager and 404s correctly', async () => {
+  const { status, html } = await new Session().get('/manifesto/education');
+  assert.equal(status, 200);
+  assert.match(html, /<h1[^>]*>Education<\/h1>/);
+  assert.ok(html.includes('Commitments'), 'the full sector content is missing');
+  assert.ok(html.includes('manifesto-nav__list'), 'the aside is missing on the detail page');
+  assert.ok(html.includes('aria-current="page"'), 'the active sector tab is not marked');
+  assert.ok(html.includes('sector-pager'), 'prev/next pager missing');
+
+  const missing = await fetch(`${server.base}/manifesto/does-not-exist`);
+  assert.equal(missing.status, 404, 'an unknown sector slug must answer 404');
+});
+
 test('a ticked project renders as a full-size teaser slide', async () => {
   const stamp = Date.now();
   const publication = await query(
@@ -256,6 +314,11 @@ test('admin sign-in works with the seeded super administrator', async () => {
   const dashboard = await session.get('/admin');
   assert.equal(dashboard.status, 200, 'the dashboard (/admin) is not reachable after sign-in');
   assert.match(dashboard.html, /Quick actions|Recent contact messages/i);
+
+  const manifestoAdmin = await session.get('/admin/manifesto');
+  assert.equal(manifestoAdmin.status, 200, 'the manifesto manager is not reachable');
+  assert.match(manifestoAdmin.html, /Manifesto sectors/);
+  assert.ok(manifestoAdmin.html.includes('sector-item'), 'the sector editor rows are missing');
 });
 
 test('all transactional e-mail templates are seeded', async () => {
