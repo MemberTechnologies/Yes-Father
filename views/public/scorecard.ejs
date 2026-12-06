@@ -6,64 +6,188 @@
     <div class="container">
       <span class="eyebrow">2023 – 2027 Record</span>
       <h1>Governor's Scorecard</h1>
-      <p class="page-hero__lede">An interactive record of verified development projects, milestones and sector outcomes. Published by the campaign administration.</p>
+      <p class="page-hero__lede">An interactive record of verified development projects, milestones and sector outcomes. Search, filter and open any project for the full story.</p>
     </div>
+    <%- include('../partials/hero-credit') %>
   </section>
 
-  <section class="section">
+  <section class="section" id="projects">
     <div class="container">
-      <% const coveredEditions = (publications || []).filter(p => p.coverImagePath); %>
-      <% if (coveredEditions.length) { %>
-        <div class="edition-strip">
-          <% coveredEditions.forEach(p => { %>
-            <figure class="edition-card">
-              <img src="<%= p.coverImagePath %>" alt="<%= p.title %>" loading="lazy">
-              <figcaption>
-                <strong><%= p.title %></strong>
-                <% if (p.edition) { %><span><%= p.edition %></span><% } %>
-              </figcaption>
-            </figure>
-          <% }); %>
-        </div>
+      <% if (flash && flash.success && flash.success.length) { %>
+        <div class="flash flash--success"><% flash.success.forEach(m => { %><div><%= m %></div><% }); %></div>
       <% } %>
-      <% if (publications && publications.length > 0 && publications.some(p => p.pages && p.pages.length > 0)) { %>
-        <div class="book-toolbar">
-          <div class="book-toolbar__pub">
-            <label for="pubSelect" class="visually-hidden">Select publication</label>
-            <select id="pubSelect" class="form-select" aria-label="Select a scorecard edition">
-              <% publications.forEach((p, i) => { %>
-                <% if (p.pages && p.pages.length > 0) { %>
-                  <option value="<%= i %>"><%= p.title %><%= p.edition ? ' — ' + p.edition : '' %></option>
-                <% } %>
-              <% }); %>
-            </select>
-          </div>
-          <div class="book-toolbar__actions">
-            <button type="button" class="btn btn--outline btn--sm" id="prevBtn" aria-label="Previous page">‹ Prev</button>
-            <span class="book-toolbar__indicator" id="pageIndicator" aria-live="polite">Page 1 of 1</span>
-            <button type="button" class="btn btn--primary btn--sm" id="nextBtn" aria-label="Next page">Next ›</button>
-            <button type="button" class="btn btn--outline btn--sm" id="viewModeBtn" aria-label="Toggle single or two-page view">Single page</button>
-          </div>
-        </div>
+      <% if (flash && flash.error && flash.error.length) { %>
+        <div class="flash flash--error"><% flash.error.forEach(m => { %><div><%= m %></div><% }); %></div>
+      <% } %>
 
-        <div class="book-stage" id="bookStage">
-          <div class="book" id="book" role="region" aria-label="Interactive scorecard book">
-            <div class="book__page book__page--left" id="bookLeft" aria-live="polite"></div>
-            <div class="book__page book__page--right" id="bookRight" aria-live="polite"></div>
-            <div class="book__flipper" id="bookFlipper" aria-hidden="true">
-              <div class="book__face book__face--front" id="flipperFront"></div>
-              <div class="book__face book__face--back" id="flipperBack"></div>
-            </div>
-          </div>
-        </div>
-        <div class="book-hint">
-          <p><strong>Tips:</strong> use the buttons, your arrow keys, or swipe left/right on mobile to turn pages.</p>
-        </div>
-      <% } else { %>
+      <% const allProjects = (typeof projects !== 'undefined' && Array.isArray(projects)) ? projects : []; %>
+      <% if (allProjects.length === 0) { %>
         <div class="empty-state">
           <h3>Scorecard content coming soon</h3>
-          <p>Scorecard editions are published by the campaign administration. Please check back shortly.</p>
+          <p>Scorecard projects are published by the campaign administration. Please check back shortly.</p>
         </div>
+      <% } else { %>
+
+        <div class="sc-toolbar" role="search">
+          <div class="sc-toolbar__search">
+            <label for="scSearch" class="visually-hidden">Search projects</label>
+            <input type="search" id="scSearch" class="form-input" placeholder="Search a project, sector, place or date…" autocomplete="off">
+          </div>
+          <div class="sc-toolbar__filters">
+            <label class="visually-hidden" for="scSector">Sector</label>
+            <select id="scSector" class="form-select">
+              <option value="">All sectors</option>
+              <% (sectors || []).forEach(s => { %><option value="<%= s %>"><%= s %></option><% }); %>
+            </select>
+            <label class="visually-hidden" for="scYear">Year</label>
+            <select id="scYear" class="form-select">
+              <option value="">All years</option>
+              <% (years || []).forEach(y => { %><option value="<%= y %>"><%= y %></option><% }); %>
+            </select>
+            <label class="visually-hidden" for="scPublication">Publication</label>
+            <select id="scPublication" class="form-select">
+              <option value="">All publications</option>
+              <% publications.forEach(p => { %><option value="<%= p.id %>"><%= p.title %></option><% }); %>
+            </select>
+            <label class="visually-hidden" for="scSort">Sort</label>
+            <select id="scSort" class="form-select">
+              <option value="newest">Newest first</option>
+              <option value="oldest">Oldest first</option>
+              <option value="title">Title A–Z</option>
+              <option value="sector">Sector A–Z</option>
+            </select>
+            <button type="button" class="btn btn--outline btn--sm" id="scReset">Reset</button>
+          </div>
+          <p class="sc-toolbar__count" id="scCount" aria-live="polite"><%= allProjects.length %> project<%= allProjects.length === 1 ? '' : 's' %></p>
+        </div>
+
+        <div class="sc-grid" id="scGrid">
+          <% allProjects.forEach((project) => { %>
+            <% const media = project.thumbnailPath || (project.mediaType === 'image' ? project.mediaPath : ''); %>
+            <% const stamp = project.projectDate ? String(project.projectDate).slice(0, 10) : ''; %>
+            <article class="sc-card"
+              data-sc-card
+              data-id="<%= project.id %>"
+              data-title="<%= String(project.title || '').replace(/"/g, '&quot;') %>"
+              data-sector="<%= String(project.sector || '').replace(/"/g, '&quot;') %>"
+              data-year="<%= stamp.slice(0, 4) %>"
+              data-date="<%= stamp %>"
+              data-pub="<%= project.publicationId %>"
+              data-search="<%= String([project.title, project.caption, project.sector, project.projectLocation, project.publicationTitle, stamp].filter(Boolean).join(' ')).toLowerCase().replace(/"/g, '&quot;') %>">
+              <div class="sc-card__media">
+                <% if (project.mediaType === 'video' && project.mediaPath) { %>
+                  <video src="<%= project.mediaPath %>" controls playsinline preload="metadata"<%= media ? ' poster="' + media + '"' : '' %>></video>
+                <% } else if (media) { %>
+                  <a href="#project-<%= project.id %>" class="sc-card__zoom" aria-label="Open <%= project.title || 'project' %>">
+                    <img src="<%= media %>" alt="<%= project.title || 'Project media' %>" loading="lazy" decoding="async">
+                  </a>
+                <% } else if (project.mediaType === 'document' && project.mediaPath) { %>
+                  <a href="<%= project.mediaPath %>" class="sc-card__doc" target="_blank" rel="noopener">Document — open file</a>
+                <% } else { %>
+                  <span class="sc-card__nomed">No media</span>
+                <% } %>
+                <span class="sc-card__media-badge"><%= project.mediaType === 'video' ? 'Video' : project.mediaType === 'image' ? 'Photo' : project.mediaType === 'document' ? 'Document' : 'Project' %></span>
+              </div>
+              <div class="sc-card__body">
+                <div class="sc-card__tags">
+                  <% if (project.sector) { %><span class="badge badge--green"><%= project.sector %></span><% } %>
+                  <% if (stamp) { %><span class="badge badge--gray"><%= stamp %></span><% } %>
+                  <% if (project.projectLocation) { %><span class="badge badge--gray"><%= project.projectLocation %></span><% } %>
+                </div>
+                <h2 class="sc-card__title"><%= project.title || 'Project milestone' %></h2>
+                <% if (project.caption) { %><p class="sc-card__caption"><%= project.caption %></p><% } %>
+                <div class="sc-card__actions">
+                  <a href="#project-<%= project.id %>" class="btn btn--primary btn--sm">View details</a>
+                  <span class="sc-card__comments"><%= (project.comments || []).length %> comment<%= (project.comments || []).length === 1 ? '' : 's' %></span>
+                </div>
+              </div>
+            </article>
+          <% }); %>
+        </div>
+
+        <div class="sc-empty" id="scEmpty" hidden>
+          <h3>No projects match that search</h3>
+          <p>Try another keyword, or reset the filters to see every project.</p>
+        </div>
+
+        <% allProjects.forEach((project) => { %>
+          <% const modalMedia = project.mediaPath || ''; %>
+          <% const modalPoster = project.thumbnailPath || (project.mediaType === 'image' ? project.mediaPath : ''); %>
+          <div class="proj-modal" id="project-<%= project.id %>" role="dialog" aria-modal="true" aria-labelledby="project-title-<%= project.id %>">
+            <a class="proj-modal__backdrop" href="#projects" aria-label="Close project details"></a>
+            <div class="proj-modal__panel">
+              <div class="proj-modal__head">
+                <div>
+                  <span class="eyebrow"><%= project.sector || 'Project' %></span>
+                  <h2 id="project-title-<%= project.id %>"><%= project.title || 'Project milestone' %></h2>
+                </div>
+                <a class="proj-modal__close" href="#projects" aria-label="Close project details">✕</a>
+              </div>
+
+              <div class="proj-modal__media">
+                <% if (project.mediaType === 'video' && modalMedia) { %>
+                  <video src="<%= modalMedia %>" controls playsinline preload="metadata"<%= modalPoster ? ' poster="' + modalPoster + '"' : '' %>></video>
+                <% } else if (modalPoster) { %>
+                  <a href="<%= modalPoster %>" target="_blank" rel="noopener" class="proj-modal__zoom" title="Open the full-size image">
+                    <img src="<%= modalPoster %>" alt="<%= project.title || 'Project media' %>" loading="lazy">
+                  </a>
+                <% } else if (project.mediaType === 'document' && modalMedia) { %>
+                  <a href="<%= modalMedia %>" class="btn btn--outline" target="_blank" rel="noopener">Open the document</a>
+                <% } %>
+              </div>
+
+              <div class="proj-modal__meta">
+                <% if (project.sector) { %><span class="badge badge--green"><%= project.sector %></span><% } %>
+                <% if (project.projectDate) { %><span class="badge badge--gray"><%= String(project.projectDate).slice(0, 10) %></span><% } %>
+                <% if (project.projectLocation) { %><span class="badge badge--gray"><%= project.projectLocation %></span><% } %>
+                <% if (project.publicationTitle) { %><span class="badge badge--gray"><%= project.publicationTitle %></span><% } %>
+              </div>
+
+              <% if (project.caption) { %><p class="proj-modal__caption"><%= project.caption %></p><% } %>
+              <% if (project.descriptionHtml) { %><div class="proj-modal__desc"><%- project.descriptionHtml %></div><% } %>
+
+              <section class="proj-thread" aria-labelledby="project-thread-<%= project.id %>">
+                <h3 id="project-thread-<%= project.id %>">Conversation (<%= (project.comments || []).length %>)</h3>
+                <% if ((project.comments || []).length === 0) { %>
+                  <p class="proj-thread__empty">No comments yet — start the conversation below.</p>
+                <% } else { %>
+                  <ul class="proj-thread__list">
+                    <% project.comments.forEach((comment) => { %>
+                      <li class="proj-thread__item">
+                        <div class="proj-thread__who">
+                          <strong><%= comment.authorName %></strong>
+                          <time datetime="<%= new Date(comment.createdAt).toISOString() %>"><%= new Date(new Date(comment.createdAt).getTime() + 3600000).toISOString().slice(11, 16) %> GMT+1</time>
+                        </div>
+                        <p><%= comment.body %></p>
+                      </li>
+                    <% }); %>
+                  </ul>
+                <% } %>
+                <form action="/scorecard/project/<%= project.id %>/comment" method="POST" class="proj-thread__form">
+                  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                  <div class="proj-thread__hp" aria-hidden="true">
+                    <label>Website <input type="text" name="website" tabindex="-1" autocomplete="off"></label>
+                  </div>
+                  <div class="form-row">
+                    <div class="form-group">
+                      <label class="form-label" for="c-name-<%= project.id %>">Your name *</label>
+                      <input id="c-name-<%= project.id %>" type="text" name="authorName" class="form-input" maxlength="120" required>
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label" for="c-email-<%= project.id %>">Email (optional, never published)</label>
+                      <input id="c-email-<%= project.id %>" type="email" name="authorEmail" class="form-input" maxlength="190">
+                    </div>
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="c-body-<%= project.id %>">Your comment *</label>
+                    <textarea id="c-body-<%= project.id %>" name="body" class="form-textarea" rows="3" maxlength="2000" required></textarea>
+                  </div>
+                  <button type="submit" class="btn btn--primary btn--sm">Post comment</button>
+                </form>
+              </section>
+            </div>
+          </div>
+        <% }); %>
       <% } %>
     </div>
   </section>
@@ -77,262 +201,167 @@
   .page-hero{color:#fff;padding:5rem 0 4rem;}
   .page-hero h1{color:#fff;font-size:clamp(2rem,4vw,3rem);margin-bottom:.75rem;}
   .page-hero__lede{color:rgba(255,255,255,.85);font-size:1.1rem;max-width:680px;margin:0 auto;text-align:center;}
-  .book-toolbar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:1rem;margin-bottom:1.5rem;background:#fff;padding:1rem 1.25rem;border-radius:var(--radius-lg);box-shadow:var(--shadow-sm);border:1px solid rgba(6,61,34,.08);}
-  .book-toolbar__pub{flex:1;min-width:220px;}
-  .book-toolbar__actions{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;}
-  .book-toolbar__indicator{font-size:.88rem;color:var(--ink-700);font-weight:600;min-width:90px;text-align:center;}
-  .book-stage{perspective:2600px;perspective-origin:center;background:linear-gradient(135deg,#f0efe6,#e6e2d2);border-radius:var(--radius-xl);padding:2.5rem 2rem;box-shadow:inset 0 0 80px rgba(6,61,34,.08);}
-  .book{position:relative;display:grid;grid-template-columns:1fr 1fr;gap:0;max-width:1100px;margin-inline:auto;aspect-ratio:16/10;transform-style:preserve-3d;}
-  .book::before{content:"";position:absolute;left:50%;top:-12px;bottom:-12px;width:14px;margin-left:-7px;background:linear-gradient(90deg,#c9b98a,#8a7a4a,#c9b98a);border-radius:2px;box-shadow:0 0 20px rgba(0,0,0,.2);z-index:2;pointer-events:none;}
-  .book__page{position:relative;background:#fdfaf0;border-radius:4px;overflow:hidden;box-shadow:inset 0 0 40px rgba(0,0,0,.05),0 10px 30px rgba(0,0,0,.15);padding:2rem 2rem 2.5rem;display:flex;flex-direction:column;color:var(--ink-900);}
-  .book__page--left{border-top-left-radius:8px;border-bottom-left-radius:8px;}
-  .book__page--right{border-top-right-radius:8px;border-bottom-right-radius:8px;}
-  .book__flipper{position:absolute;top:0;left:50%;width:50%;height:100%;transform-origin:left center;transform-style:preserve-3d;transition:transform .95s cubic-bezier(.7,.05,.25,1);pointer-events:none;z-index:5;}
-  .book__face{position:absolute;inset:0;backface-visibility:hidden;background:#fdfaf0;border-radius:4px;box-shadow:inset 0 0 40px rgba(0,0,0,.05);padding:2rem 2rem 2.5rem;overflow:hidden;display:flex;flex-direction:column;}
-  .book__face--back{transform:rotateY(180deg);}
-  .page-inner{display:flex;flex-direction:column;height:100%;font-size:.95rem;line-height:1.55;}
-  .page-inner__header{display:flex;justify-content:space-between;align-items:baseline;padding-bottom:.5rem;border-bottom:1px solid rgba(6,61,34,.12);margin-bottom:.75rem;}
-  .page-inner__num{font-family:var(--font-display);font-weight:800;font-size:.85rem;color:var(--green-700);letter-spacing:.08em;}
-  .page-inner__sector{font-size:.75rem;color:var(--ink-500);text-transform:uppercase;letter-spacing:.06em;}
-  .page-inner__title{font-family:var(--font-display);font-weight:700;font-size:1.15rem;margin:0 0 .5rem;color:var(--ink-900);}
-  .page-inner__media{position:relative;width:100%;aspect-ratio:16/10;background:#e8e2d0;border-radius:6px;overflow:hidden;margin:.5rem 0 .75rem;display:grid;place-items:center;color:var(--ink-500);font-size:.85rem;}
-  .page-inner__media img{width:100%;height:100%;object-fit:cover;}
-  .page-inner__media video{width:100%;height:100%;object-fit:contain;background:#000;}
-  .page-inner__caption{font-size:.9rem;color:var(--ink-700);font-style:italic;margin:0 0 .5rem;}
-  .page-inner__desc{font-size:.88rem;color:var(--ink-700);overflow:auto;flex:1;}
-  .page-inner__desc p{margin-bottom:.5rem;}
-  .page-inner__desc ul,.page-inner__desc ol{margin:.25rem 0 .5rem 1.2rem;padding:0;}
-  .page-inner__meta{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.75rem;padding-top:.5rem;border-top:1px solid rgba(6,61,34,.1);font-size:.72rem;color:var(--ink-500);}
-  .page-inner__meta span{padding:.15rem .55rem;background:rgba(10,107,61,.08);border-radius:999px;color:var(--green-800);font-weight:600;}
-  .book-hint{text-align:center;margin-top:1.5rem;color:var(--ink-500);font-size:.9rem;}
-  @media(max-width:820px){
-    .book{grid-template-columns:1fr;aspect-ratio:4/5;}
-    .book::before{display:none;}
-    .book__page--left{display:none;}
-    .book__page--right{border-radius:8px;}
-    .book__flipper{display:none;}
-    .book-stage{padding:1.25rem;}
+
+  /* ---------- toolbar ---------- */
+  .sc-toolbar{display:grid;gap:.85rem;background:#fff;border:1px solid rgba(6,61,34,.08);border-radius:var(--radius-lg);box-shadow:var(--shadow-sm);padding:1rem 1.25rem;margin-bottom:1.75rem;}
+  .sc-toolbar__search input{width:100%;}
+  .sc-toolbar__filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.6rem;align-items:center;}
+  .sc-toolbar__filters select{width:100%;}
+  .sc-toolbar__count{margin:0;font-size:.82rem;color:var(--ink-500);font-weight:600;}
+
+  /* ---------- cards ---------- */
+  .sc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:1.25rem;}
+  .sc-card{display:flex;flex-direction:column;background:#fff;border:1px solid rgba(6,61,34,.08);border-radius:var(--radius-lg);overflow:hidden;box-shadow:var(--shadow-sm);transition:transform .2s ease,box-shadow .2s ease;}
+  .sc-card:hover{transform:translateY(-3px);box-shadow:var(--shadow);}
+  .sc-card[hidden]{display:none;}
+  .sc-card__media{position:relative;aspect-ratio:16/10;background:var(--green-50);display:grid;place-items:center;overflow:hidden;}
+  .sc-card__media img,.sc-card__media video{width:100%;height:100%;object-fit:cover;display:block;background:#000;}
+  .sc-card__zoom{display:block;width:100%;height:100%;}
+  .sc-card__media-badge{position:absolute;top:.6rem;left:.6rem;padding:.2rem .55rem;border-radius:999px;background:rgba(4,32,24,.78);color:#fff;font-size:.66rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;}
+  .sc-card__doc,.sc-card__nomed{font-size:.85rem;color:var(--green-700);font-weight:600;padding:1rem;text-align:center;}
+  .sc-card__body{padding:1rem 1.1rem 1.15rem;display:flex;flex-direction:column;gap:.5rem;flex:1;}
+  .sc-card__tags{display:flex;flex-wrap:wrap;gap:.3rem;}
+  .sc-card__tags .badge{font-size:.66rem;}
+  .sc-card__title{font-size:1.02rem;margin:0;line-height:1.3;}
+  .sc-card__caption{font-size:.85rem;color:var(--ink-500);margin:0;flex:1;}
+  .sc-card__actions{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem;margin-top:.35rem;}
+  .sc-card__comments{font-size:.75rem;color:var(--ink-500);}
+  .sc-empty{text-align:center;padding:2.5rem 1rem;color:var(--ink-500);}
+
+  /* ---------- project dialog (opened via #project-<id>) ---------- */
+  .proj-modal{display:none;}
+  .proj-modal:target{display:flex;position:fixed;inset:0;z-index:1000;align-items:center;justify-content:center;padding:1rem;}
+  .proj-modal__backdrop{position:absolute;inset:0;background:rgba(4,26,18,.72);backdrop-filter:blur(3px);}
+  .proj-modal__panel{position:relative;z-index:2;width:min(760px,100%);max-height:92vh;overflow-y:auto;background:#fff;border-radius:var(--radius-lg);box-shadow:0 30px 70px rgba(0,0,0,.45);padding:1.4rem 1.5rem 1.6rem;}
+  .proj-modal__head{display:flex;justify-content:space-between;align-items:flex-start;gap:1rem;}
+  .proj-modal__head h2{font-size:clamp(1.2rem,2.6vw,1.6rem);margin:.25rem 0 0;}
+  .proj-modal__close{width:36px;height:36px;flex:0 0 auto;display:grid;place-items:center;border-radius:50%;background:var(--green-50);color:var(--green-800);font-size:1rem;}
+  .proj-modal__media{margin:1rem 0;border-radius:var(--radius);overflow:hidden;background:#04231a;display:grid;place-items:center;}
+  .proj-modal__media img,.proj-modal__media video{width:100%;max-height:60vh;object-fit:contain;display:block;}
+  .proj-modal__meta{display:flex;flex-wrap:wrap;gap:.35rem;margin-bottom:.75rem;}
+  .proj-modal__caption{font-style:italic;color:var(--ink-700);margin:0 0 .75rem;}
+  .proj-modal__desc{color:var(--ink-700);font-size:.95rem;line-height:1.7;}
+  .proj-modal__desc ul,.proj-modal__desc ol{margin:.5rem 0 .75rem 1.25rem;}
+
+  /* ---------- conversation ---------- */
+  .proj-thread{margin-top:1.5rem;border-top:1px solid rgba(6,61,34,.1);padding-top:1.1rem;}
+  .proj-thread h3{font-size:1rem;margin:0 0 .75rem;}
+  .proj-thread__list{list-style:none;margin:0 0 1rem;padding:0;display:flex;flex-direction:column;gap:.75rem;max-height:260px;overflow-y:auto;}
+  .proj-thread__item{background:var(--green-50);border-radius:var(--radius);padding:.65rem .8rem;}
+  .proj-thread__who{display:flex;justify-content:space-between;gap:.5rem;font-size:.74rem;color:var(--ink-500);margin-bottom:.25rem;}
+  .proj-thread__item p{margin:0;font-size:.88rem;color:var(--ink-700);white-space:pre-wrap;}
+  .proj-thread__empty{font-size:.85rem;color:var(--ink-500);}
+  .proj-thread__form{display:grid;gap:.6rem;background:#fbfdfb;border:1px solid rgba(6,61,34,.08);border-radius:var(--radius);padding:.9rem;}
+  .proj-thread__hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden;}
+  @media(max-width:640px){
+    .proj-modal:target{padding:0;}
+    .proj-modal__panel{max-height:100vh;height:100%;border-radius:0;padding:1.1rem;}
+    .proj-modal__media img,.proj-modal__media video{max-height:45vh;}
   }
 </style>
 
 <script>
 (function(){
-  const pubsData = <%- JSON.stringify(publications.map(p => ({
-    id: p.id,
-    title: p.title,
-    edition: p.edition || '',
-    pages: (p.pages || []).slice().sort((a,b)=>a.pageNumber-b.pageNumber).map(pg => ({
-      pageNumber: pg.pageNumber,
-      title: pg.title || '',
-      caption: pg.caption || '',
-      descriptionHtml: pg.descriptionHtml || '',
-      sector: pg.sector || '',
-      projectLocation: pg.projectLocation || '',
-      projectDate: pg.projectDate || '',
-      mediaType: pg.mediaType,
-      mediaPath: pg.mediaPath || '',
-      thumbnailPath: pg.thumbnailPath || pg.mediaPath || ''
-    }))
-  }))).replace(/</g, '\\u003c') %>;
+  var grid=document.getElementById('scGrid');
+  if(!grid)return;
+  var cards=[].slice.call(grid.querySelectorAll('[data-sc-card]'));
+  var search=document.getElementById('scSearch');
+  var sector=document.getElementById('scSector');
+  var year=document.getElementById('scYear');
+  var pub=document.getElementById('scPublication');
+  var sort=document.getElementById('scSort');
+  var reset=document.getElementById('scReset');
+  var count=document.getElementById('scCount');
+  var empty=document.getElementById('scEmpty');
 
-  const validPubs = pubsData.filter(p => p.pages && p.pages.length > 0);
-  if (validPubs.length === 0) return;
+  function norm(s){ return String(s||'').toLowerCase(); }
 
-  const pubSelect = document.getElementById('pubSelect');
-  const prevBtn = document.getElementById('prevBtn');
-  const nextBtn = document.getElementById('nextBtn');
-  const indicator = document.getElementById('pageIndicator');
-  const viewModeBtn = document.getElementById('viewModeBtn');
-  const leftEl = document.getElementById('bookLeft');
-  const rightEl = document.getElementById('bookRight');
-  const flipper = document.getElementById('bookFlipper');
-  const flipperFront = document.getElementById('flipperFront');
-  const flipperBack = document.getElementById('flipperBack');
-
-  let pubIndex = 0;
-  let spread = 0;
-  let flipping = false;
-  let singleMode = window.matchMedia('(max-width: 820px)').matches;
-
-  function currentPages(){ return validPubs[pubIndex].pages; }
-  function totalSpreads(){ return singleMode ? currentPages().length : Math.ceil(currentPages().length / 2); }
-
-  function renderPageHTML(page){
-    if(!page){
-      return '<div class="page-inner"><div class="page-inner__header"><span class="page-inner__num">—</span></div></div>';
+  /* Fuzzy matcher: an exact substring wins, otherwise a gapped subsequence match
+     ("sch mak" finds "Model schools — Makurdi"), with adjacency rewarded. */
+  function fuzzy(hay,needle){
+    if(!needle)return 0;
+    if(hay.indexOf(needle)>-1)return 1000-Math.min(hay.indexOf(needle),200);
+    var hi=0,score=0,streak=0;
+    for(var i=0;i<needle.length;i++){
+      var ch=needle.charAt(i),at=-1;
+      for(var j=hi;j<hay.length;j++){ if(hay.charAt(j)===ch){at=j;break;} }
+      if(at<0)return 0;
+      streak=(at===hi)?streak+1:0;
+      score+=8+streak*3-Math.min(at-hi,6);
+      hi=at+1;
     }
-    let media = '';
-    if(page.mediaType === 'image' && page.mediaPath){
-      media = '<div class="page-inner__media"><img src="'+encodeURI(page.mediaPath)+'" alt="" loading="lazy"></div>';
-    } else if(page.mediaType === 'video' && page.mediaPath){
-      media = '<div class="page-inner__media"><video src="'+encodeURI(page.mediaPath)+'" controls preload="metadata"></video></div>';
-    } else if(page.mediaType === 'document' && page.mediaPath){
-      media = '<div class="page-inner__media">📄 <a href="'+encodeURI(page.mediaPath)+'" target="_blank" rel="noopener">Open document</a></div>';
-    }
-    const metaBits = [];
-    if(page.sector) metaBits.push('<span>'+escapeHtml(page.sector)+'</span>');
-    if(page.projectLocation) metaBits.push('<span>📍 '+escapeHtml(page.projectLocation)+'</span>');
-    if(page.projectDate) metaBits.push('<span>🗓 '+escapeHtml(page.projectDate)+'</span>');
-    return '<div class="page-inner">'
-      + '<div class="page-inner__header"><span class="page-inner__num">Page '+page.pageNumber+'</span>'+(page.sector?'<span class="page-inner__sector">'+escapeHtml(page.sector)+'</span>':'')+'</div>'
-      + (page.title?'<h3 class="page-inner__title">'+escapeHtml(page.title)+'</h3>':'')
-      + media
-      + (page.caption?'<p class="page-inner__caption">'+escapeHtml(page.caption)+'</p>':'')
-      + (page.descriptionHtml?'<div class="page-inner__desc">'+page.descriptionHtml+'</div>':'')
-      + (metaBits.length?'<div class="page-inner__meta">'+metaBits.join('')+'</div>':'')
-      + '</div>';
-  }
-  function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));}
-
-  function pagesForSpread(i){
-    const pages = currentPages();
-    if(singleMode){
-      return { left:null, right:pages[i] || null };
-    }
-    return { left: pages[i*2] || null, right: pages[i*2+1] || null };
+    return Math.max(score,1);
   }
 
-  function paintSpread(i){
-    const {left, right} = pagesForSpread(i);
-    leftEl.innerHTML = renderPageHTML(left);
-    rightEl.innerHTML = renderPageHTML(right);
-    const pages = currentPages();
-    const start = singleMode ? i+1 : i*2+1;
-    const end = singleMode ? i+1 : Math.min(i*2+2, pages.length);
-    indicator.textContent = 'Page ' + start + (end>start?'–'+end:'') + ' of ' + pages.length;
-    prevBtn.disabled = i === 0;
-    nextBtn.disabled = i >= totalSpreads() - 1;
+  function scoreCard(card,tokens){
+    var title=norm(card.dataset.title);
+    var hay=norm(card.dataset.search);
+    var total=0;
+    for(var i=0;i<tokens.length;i++){
+      var s=Math.max(fuzzy(title,tokens[i])*2,fuzzy(hay,tokens[i]));
+      if(!s)return -1;
+      total+=s;
+    }
+    return total;
   }
 
-  function flipForward(done){
-    if(flipping) return;
-    if(spread >= totalSpreads()-1) return;
-    flipping = true;
-    const pages = currentPages();
-    const currentRight = pages[spread*2+1];
-    const nextLeft = pages[(spread+1)*2];
-    const nextRight = pages[(spread+1)*2+1];
-    flipperFront.innerHTML = renderPageHTML(currentRight);
-    flipperBack.innerHTML = renderPageHTML(nextLeft);
-    rightEl.innerHTML = renderPageHTML(nextRight);
-    requestAnimationFrame(() => {
-      flipper.style.transition = 'transform .95s cubic-bezier(.7,.05,.25,1)';
-      flipper.style.transform = 'rotateY(-180deg)';
+  function apply(){
+    var q=norm(search?search.value:'').trim();
+    var tokens=q?q.split(/\s+/).filter(Boolean):[];
+    var sSel=sector?sector.value:'';
+    var ySel=year?year.value:'';
+    var pSel=pub?pub.value:'';
+    var scored=[];
+    cards.forEach(function(card){
+      var visible=true;
+      if(sSel&&card.dataset.sector!==sSel)visible=false;
+      if(ySel&&card.dataset.year!==ySel)visible=false;
+      if(pSel&&card.dataset.pub!==pSel)visible=false;
+      var sc=0;
+      if(tokens.length){
+        sc=scoreCard(card,tokens);
+        if(sc<0)visible=false;
+      }
+      card.hidden=!visible;
+      if(visible)scored.push({card:card,score:sc});
     });
-    setTimeout(() => {
-      leftEl.innerHTML = renderPageHTML(nextLeft);
-      spread++;
-      const pages2 = currentPages();
-      const start = spread*2+1;
-      const end = Math.min(spread*2+2, pages2.length);
-      indicator.textContent = 'Page ' + start + (end>start?'–'+end:'') + ' of ' + pages2.length;
-      prevBtn.disabled = spread === 0;
-      nextBtn.disabled = spread >= totalSpreads()-1;
-      flipper.style.transition = 'none';
-      flipper.style.transform = 'rotateY(0deg)';
-      flipping = false;
-      if(done) done();
-    }, 960);
-  }
 
-  function flipBackward(done){
-    if(flipping) return;
-    if(spread <= 0) return;
-    flipping = true;
-    const pages = currentPages();
-    const prevLeft = pages[(spread-1)*2];
-    const prevRight = pages[(spread-1)*2+1];
-    const currentLeft = pages[spread*2];
-    flipperFront.innerHTML = renderPageHTML(prevRight);
-    flipperBack.innerHTML = renderPageHTML(currentLeft);
-    leftEl.innerHTML = renderPageHTML(prevLeft);
-    rightEl.innerHTML = renderPageHTML(pages[spread*2+1]);
-    flipper.style.transition = 'none';
-    flipper.style.transform = 'rotateY(-180deg)';
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        flipper.style.transition = 'transform .95s cubic-bezier(.7,.05,.25,1)';
-        flipper.style.transform = 'rotateY(0deg)';
-      });
+    var mode=sort?sort.value:'newest';
+    scored.sort(function(a,b){
+      if(tokens.length&&b.score!==a.score)return b.score-a.score;
+      var ca=a.card,cb=b.card;
+      if(mode==='title')return norm(ca.dataset.title).localeCompare(norm(cb.dataset.title));
+      if(mode==='sector')return norm(ca.dataset.sector).localeCompare(norm(cb.dataset.sector))||norm(ca.dataset.title).localeCompare(norm(cb.dataset.title));
+      var da=ca.dataset.date||'',db=cb.dataset.date||'';
+      if(!da&&!db)return 0;
+      if(!da)return 1;
+      if(!db)return -1;
+      if(mode==='oldest')return da<db?-1:da>db?1:0;
+      return da>db?-1:da<db?1:0;
     });
-    setTimeout(() => {
-      rightEl.innerHTML = renderPageHTML(prevRight);
-      spread--;
-      const pages2 = currentPages();
-      const start = spread*2+1;
-      const end = Math.min(spread*2+2, pages2.length);
-      indicator.textContent = 'Page ' + start + (end>start?'–'+end:'') + ' of ' + pages2.length;
-      prevBtn.disabled = spread === 0;
-      nextBtn.disabled = spread >= totalSpreads()-1;
-      flipper.style.transition = 'none';
-      flipper.style.transform = 'rotateY(0deg)';
-      flipping = false;
-      if(done) done();
-    }, 960);
+    scored.forEach(function(item){ grid.appendChild(item.card); });
+
+    if(count)count.textContent=scored.length+' project'+(scored.length===1?'':'s');
+    if(empty)empty.hidden=scored.length>0;
   }
 
-  function goNext(){
-    if(singleMode){
-      if(spread >= currentPages().length-1) return;
-      spread++;
-      paintSpread(spread);
-    } else {
-      flipForward();
-    }
-  }
-  function goPrev(){
-    if(singleMode){
-      if(spread <= 0) return;
-      spread--;
-      paintSpread(spread);
-    } else {
-      flipBackward();
-    }
-  }
-
-  nextBtn.addEventListener('click', goNext);
-  prevBtn.addEventListener('click', goPrev);
-
-  document.addEventListener('keydown', (e)=>{
-    if(!document.getElementById('book')) return;
-    if(e.key === 'ArrowRight') goNext();
-    if(e.key === 'ArrowLeft') goPrev();
+  [search,sector,year,pub,sort].forEach(function(el){
+    if(!el)return;
+    el.addEventListener('input',apply);
+    el.addEventListener('change',apply);
   });
-
-  // Touch swipe
-  let touchX = null;
-  const stage = document.getElementById('bookStage');
-  stage.addEventListener('touchstart', (e)=>{ touchX = e.touches[0].clientX; }, {passive:true});
-  stage.addEventListener('touchend', (e)=>{
-    if(touchX === null) return;
-    const dx = e.changedTouches[0].clientX - touchX;
-    touchX = null;
-    if(Math.abs(dx) < 50) return;
-    if(dx < 0) goNext(); else goPrev();
-  }, {passive:true});
-
-  if(pubSelect){
-    pubSelect.addEventListener('change', ()=>{
-      pubIndex = parseInt(pubSelect.value, 10) || 0;
-      spread = 0;
-      paintSpread(0);
-    });
-  }
-
-  viewModeBtn.addEventListener('click', ()=>{
-    singleMode = !singleMode;
-    viewModeBtn.textContent = singleMode ? 'Two pages' : 'Single page';
-    // Switch to single-page only if user wants; CSS also forces single on mobile.
-    document.getElementById('book').classList.toggle('book--single', singleMode);
-    spread = 0;
-    paintSpread(0);
+  if(reset)reset.addEventListener('click',function(){
+    if(search)search.value='';
+    [sector,year,pub].forEach(function(el){ if(el)el.value=''; });
+    if(sort)sort.value='newest';
+    apply();
+    if(search)search.focus();
   });
-
-  // initialize
-  if(window.matchMedia('(max-width: 820px)').matches){
-    singleMode = true;
-    viewModeBtn.textContent = 'Two pages';
-  }
-  paintSpread(0);
+  apply();
 })();
 </script>
+
+
+
+
+

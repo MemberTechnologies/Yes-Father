@@ -409,6 +409,18 @@ model is told explicitly and must not speculate beyond the site. Every answer lo
 `[AI] Context for "…": site=strong (4 item(s)/3 term(s)), web=skipped` so the decision is visible in
 `stderr.log`.
 
+Citations are **absolute**: `absoluteUrl()` prefixes every source line and the site map with `APP_URL`
+(`https://yes-father.com`), and rule 5 of `buildGroundedPrompt()` plus the system prompt require the model to
+print complete URLs — never a bare path such as `/about`.
+
+### Chat window behaviour
+
+- **No `yf-msg__meta`.** The old “via provider · model” line was removed completely; each bubble now ends
+  with the exact time the message was sent (user) or received (assistant/error), formatted in **GMT+1** with
+  `Intl.DateTimeFormat(..., { timeZone: 'Africa/Lagos' })` and wrapped in a `<time datetime="…">` element.
+  Messages from an earlier day are prefixed with the date (`06 Dec, 14:32 GMT+1`).
+
+
 ### Live web search providers
 
 `externalWebSearch()` is provider-agnostic and tries, in order:
@@ -441,6 +453,67 @@ Both produce the same plain-text result block, so the prompt builder and the *We
   discovered ones and flashes the exact result/error for Gemini and Groq.
 - A `503` from `/api/ai/chat` always means *every* provider failed; the `[AI] … failed:` lines in
   `stderr.log` name the model and the provider's own reason (e.g. `404 … no longer available`).
+
+## Scorecard: publications → projects, teaser, filters and comments
+
+**Structure.** A *publication* is a container; everything inside it is a **project** (the old "pages"
+language is gone from the admin and the public site). Open a publication in
+**Admin → Scorecard** to reveal its projects: each card has *Edit project*, *Teaser*, *Show/Hide* and
+*Delete*, plus a **Comments** drawer for moderation. “+ Add project to this publication” sits at the bottom
+of the same card, so projects are never created outside a publication.
+
+- **Publications** have title, description, cover image, sort order, publish state and a
+  **Show on the home-scorecard teaser** tick. *Edit publication details* and *Delete publication* (which
+  removes its projects, their files and their comments) live in the publication header.
+- **The `edition` field is gone** from the create/edit forms and from every public view; the column is left
+  in the table so existing rows keep loading, but nothing reads or writes it.
+- **Projects** carry title, caption, full description (rich text), sector, location, date, media
+  (image/video/document — images get an automatic WebP thumbnail), publish state and the same teaser tick.
+- New columns (`scorecard_publications.show_on_teaser`, `scorecard_pages.show_on_teaser`) are added on boot
+  by `runSafeMigrations()`; the new `scorecard_project_comments` table is created by `sequelize.sync()`.
+
+**Home teaser.** `/` queries `showOnTeaser` projects (published, with media) and publications (published,
+with a cover), then renders them in `.teaser-fold` — a stacked card that **flips like a book page**
+(`transform-origin:left center` + `rotateY`, `.is-leaving` for the outgoing leaf) every 4.2 s, showing only
+the media file and its caption. Hovering or focusing pauses it, dots jump to a slide, and
+`prefers-reduced-motion` disables the rotation. If nothing is ticked the old decorative book preview is
+shown instead.
+
+**Public scorecard page.** Every published project becomes a card with its media inline: images open the
+detail dialog, **videos have native controls** (play, seek, fullscreen), documents link to the file.
+*View details* opens a `:target` dialog (`#project-<id>`) with the full description, meta badges, the
+comment thread and the comment form — no JavaScript is needed for the dialog itself, and returning from a
+posted comment re-opens the same dialog.
+
+The toolbar above the grid combines:
+
+| Control | Behaviour |
+|---|---|
+| search box | **fuzzy** matching — exact substrings score highest, otherwise a gapped subsequence match (`sch mak` finds “Model schools — Makurdi”); every token must match, ranked by score |
+| All sectors / All years / All publications | seeded from the published data, stack with the search |
+| sort | newest, oldest, title A–Z, sector A–Z (score order wins while a search is active) |
+| reset + live count | clears everything and announces how many projects match |
+
+**Comments.** Every project has a public thread (`POST /scorecard/project/:id/comment`) with a CSRF token,
+a honeypot field and `COMMENT_RATE_LIMIT_MAX` (default 20/hour per IP). Comments appear in GMT+1 with the
+author's name; e-mail addresses are stored but never rendered. Administrators can **hide** a comment
+(it stays in the table, greyed out, with an *Unhide* button) or delete it outright; a hidden comment and
+its count are excluded from the public page.
+
+## Hero credit line
+
+Every hero (home `.hero` and all seven `.page-hero` sections) ends with
+`views/partials/hero-credit.ejs`:
+
+```html
+<span>Powered By: <strong>Membertechnologies</strong></span>
+<a href="tel:+2348088198888">08088198888</a>
+```
+
+It is `position:absolute; bottom:.45rem` inside the hero, so the title, lede and buttons above it do not
+move by a single pixel; the phone number is a `tel:` link that opens the dialler on a phone. The hero only
+reserves extra bottom room through `:is(.hero,.page-hero):has(> .hero-credit){padding-bottom:3.1rem}`
+(browsers without `:has()` simply overlay it on the existing padding).
 
 ## Live streaming
 

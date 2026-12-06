@@ -64,7 +64,10 @@
   .yf-msg--assistant strong{color:var(--green-800);}
   .yf-msg--assistant a{color:var(--green-700);text-decoration:underline;word-break:break-word;}
   .yf-msg--error{align-self:flex-start;background:var(--danger-bg);color:#991b1b;border:1px solid #fecaca;border-bottom-left-radius:6px;}
-  .yf-msg__meta{display:block;margin-top:.4rem;font-size:.72rem;opacity:.7;}
+  /* exact delivery time, always shown in GMT+1 (Africa/Lagos) */
+  .yf-msg__time{display:block;margin-top:.35rem;font-size:.66rem;letter-spacing:.02em;font-variant-numeric:tabular-nums;opacity:.7;}
+  .yf-msg--user .yf-msg__time{text-align:right;color:rgba(255,255,255,.9);}
+  .yf-msg--assistant .yf-msg__time,.yf-msg--error .yf-msg__time{color:var(--ink-500);}
   @keyframes yfMsg{from{opacity:0;transform:translateY(4px);}to{opacity:1;transform:translateY(0);}}
   .yf-typing{align-self:flex-start;display:inline-flex;gap:.25rem;padding:.65rem .85rem;background:#fff;border:1px solid rgba(6,61,34,.08);border-radius:18px 18px 18px 6px;}
   .yf-typing span{width:7px;height:7px;border-radius:50%;background:var(--green-500);animation:yfTyping 1.2s infinite;}
@@ -120,10 +123,31 @@
     h = h.replace(/\n/g,'<br>');
     return h;
   }
-  function appendMessage(role,content,meta){
+  /* Timestamps: Africa/Lagos is GMT+1 all year (Nigeria has no DST), so every
+     message shows the campaign's local wall-clock time. */
+  const TIME_ZONE = 'Africa/Lagos';
+  const timeFmt = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: TIME_ZONE });
+  const dateFmt = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', timeZone: TIME_ZONE });
+  const dayFmt = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: TIME_ZONE });
+  function stamp(date){
+    const d = date instanceof Date ? date : new Date();
+    const sameDay = dayFmt.format(d) === dayFmt.format(new Date());
+    return (sameDay ? '' : dateFmt.format(d) + ', ') + timeFmt.format(d);
+  }
+  function appendMessage(role,content,when){
     const div=document.createElement('div');
     div.className='yf-msg yf-msg--'+role;
-    div.innerHTML=renderText(content) + (meta?'<span class="yf-msg__meta">'+escapeHtml(meta)+'</span>':'');
+    const bubble=document.createElement('div');
+    bubble.className='yf-msg__body';
+    bubble.innerHTML=renderText(content);
+    const when_=when?new Date(when):new Date();
+    const time=document.createElement('time');
+    time.className='yf-msg__time';
+    time.dateTime=when_.toISOString();
+    time.textContent=stamp(when_) + ' GMT+1';
+    time.title=when_.toLocaleString('en-GB',{timeZone:TIME_ZONE}) + ' (GMT+1)';
+    div.appendChild(bubble);
+    div.appendChild(time);
     messages.appendChild(div);
     body.scrollTop=body.scrollHeight;
   }
@@ -199,7 +223,7 @@
       const data=await res.json();
       const reply=data.reply||'';
       if(reply){
-        appendMessage('assistant',reply,'via '+((data.provider||'AI')+(data.model?' · '+data.model:'')));
+        appendMessage('assistant',reply);
         history.push({role:'assistant',content:reply});
         if(history.length>16)history=history.slice(-16);
       }else{

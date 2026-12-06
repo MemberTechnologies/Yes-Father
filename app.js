@@ -58,7 +58,7 @@ const HOST = process.env.HOST || '0.0.0.0';
 const APP_URL = process.env.APP_URL || 'http://localhost:3000';
 /* Bumped with every release. Logged at startup and exposed by /healthz so a
    deployment can prove which build is actually running. */
-const APP_REVISION = process.env.APP_REVISION || '2026-12-05-r12';
+const APP_REVISION = process.env.APP_REVISION || '2026-12-06-r13';
 
 /* ---------------------------------------------------------------------------
    AI model defaults.
@@ -402,6 +402,8 @@ db.ScorecardPublication = sequelize.define(
     description: { type: DataTypes.TEXT, allowNull: true },
     coverImagePath: { type: DataTypes.STRING(500), allowNull: true },
     isPublished: { type: DataTypes.BOOLEAN, defaultValue: false },
+    /* Tick to show this publication in the home-page scorecard teaser. */
+    showOnTeaser: { type: DataTypes.BOOLEAN, defaultValue: false },
     sortOrder: { type: DataTypes.INTEGER, defaultValue: 0 },
   },
   { tableName: 'scorecard_publications' }
@@ -423,8 +425,26 @@ db.ScorecardPage = sequelize.define(
     mediaPath: { type: DataTypes.STRING(500), allowNull: true },
     thumbnailPath: { type: DataTypes.STRING(500), allowNull: true },
     isPublished: { type: DataTypes.BOOLEAN, defaultValue: true },
+    /* Tick to show this project in the home-page scorecard teaser. */
+    showOnTeaser: { type: DataTypes.BOOLEAN, defaultValue: false },
   },
   { tableName: 'scorecard_pages' }
+);
+
+/* Public conversation thread attached to a scorecard project. Administrators
+   can hide an individual comment without deleting it (kept for moderation). */
+db.ScorecardProjectComment = sequelize.define(
+  'ScorecardProjectComment',
+  {
+    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+    projectId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false },
+    authorName: { type: DataTypes.STRING(120), allowNull: false },
+    authorEmail: { type: DataTypes.STRING(190), allowNull: true },
+    body: { type: DataTypes.TEXT('long'), allowNull: false },
+    isHidden: { type: DataTypes.BOOLEAN, defaultValue: false },
+    ipHash: { type: DataTypes.STRING(64), allowNull: true },
+  },
+  { tableName: 'scorecard_project_comments' }
 );
 
 db.MediaCategory = sequelize.define(
@@ -658,6 +678,8 @@ db.ActivityLog = sequelize.define(
 
 db.ScorecardPublication.hasMany(db.ScorecardPage, { foreignKey: 'publicationId', as: 'pages', onDelete: 'CASCADE' });
 db.ScorecardPage.belongsTo(db.ScorecardPublication, { foreignKey: 'publicationId', as: 'publication' });
+db.ScorecardPage.hasMany(db.ScorecardProjectComment, { foreignKey: 'projectId', as: 'comments', onDelete: 'CASCADE' });
+db.ScorecardProjectComment.belongsTo(db.ScorecardPage, { foreignKey: 'projectId', as: 'project' });
 
 db.MediaCategory.hasMany(db.MediaItem, { foreignKey: 'categoryId', as: 'items' });
 db.MediaItem.belongsTo(db.MediaCategory, { foreignKey: 'categoryId', as: 'category' });
@@ -767,6 +789,9 @@ async function runSafeMigrations() {
     { table: 'manifesto_sectors', column: 'image_path', definition: { type: DataTypes.STRING(500), allowNull: true } },
     { table: 'scorecard_publications', column: 'cover_image_path', definition: { type: DataTypes.STRING(500), allowNull: true } },
     { table: 'campaign_events', column: 'image_path', definition: { type: DataTypes.STRING(500), allowNull: true } },
+    /* Scorecard teaser flags (home-page slideshow) — additive only. */
+    { table: 'scorecard_publications', column: 'show_on_teaser', definition: { type: DataTypes.BOOLEAN, defaultValue: false } },
+    { table: 'scorecard_pages', column: 'show_on_teaser', definition: { type: DataTypes.BOOLEAN, defaultValue: false } },
   ];
 
   for (const m of migrations) {
@@ -1459,6 +1484,15 @@ const contactLimiter = rateLimit({
   message: 'Too many contact submissions. Please try again later.',
 });
 
+/* Public project-comment threads: generous but flood-proof. */
+const commentLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: parseInt(process.env.COMMENT_RATE_LIMIT_MAX, 10) || 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: 'Too many comments submitted. Please try again later.',
+});
+
 /* AI limiter keyed by user id when signed in, IP otherwise */
 const aiLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
@@ -1926,13 +1960,58 @@ function removeHeroMedia(publicPath) {
 
 app.get('/', async (req, res, next) => {
   try {
-    const [latestNews, upcomingEvents, featuredPublications, heroSlides] = await Promise.all([
+    const [latestNews, upcomingEvents, featuredPublications, heroSlides, teaserProjects] = await Promise.all([
       db.NewsPost.findAll({ where: { isPublished: true }, order: [['publishedAt', 'DESC']], limit: 4 }),
       db.CampaignEvent.findAll({ where: { isPublished: true, startsAt: { [Op.gte]: new Date() } }, order: [['startsAt', 'ASC']], limit: 4 }),
       db.ScorecardPublication.findAll({ where: { isPublished: true }, order: [['sortOrder', 'ASC']], limit: 3 }),
       db.HeroSlide.findAll({ where: { isActive: true }, order: [['sortOrder', 'ASC'], ['id', 'ASC']], limit: 12 }),
+      /* Everything the administration ticked for the home-page teaser: projects
+         first (image + caption), then publications that carry a cover image. */
+      db.ScorecardPage.findAll({
+        where: { isPublished: true, showOnTeaser: true, publicationId: { [Op.ne]: null } },
+        include: [{ model: db.ScorecardPublication, as: 'publication', where: { isPublished: true }, required: true, attributes: ['id', 'title'] }],
+        order: [['publicationId', 'ASC'], ['pageNumber', 'ASC']],
+        limit: 12,
+      }),
     ]);
-    res.render('public/home', { title: `${APP_NAME} — Home`, latestNews, upcomingEvents, featuredPublications, heroSlides });
+
+    const teaserPublications = await db.ScorecardPublication.findAll({
+      where: { isPublished: true, showOnTeaser: true, coverImagePath: { [Op.ne]: null } },
+      order: [['sortOrder', 'ASC']],
+      limit: 6,
+    });
+
+    const scorecardTeaser = [
+      ...teaserProjects.map((project) => ({
+        type: 'project',
+        id: project.id,
+        image: project.thumbnailPath || (project.mediaType === 'image' ? project.mediaPath : null),
+        video: project.mediaType === 'video' ? project.mediaPath : null,
+        caption: sanitizePlainText(project.title || project.caption || 'Project milestone', 160),
+        detail: sanitizePlainText(project.caption || '', 200),
+        label: sanitizePlainText(project.sector || (project.publication && project.publication.title) || 'Project', 60),
+        url: `/scorecard#project-${project.id}`,
+      })),
+      ...teaserPublications.map((pub) => ({
+        type: 'publication',
+        id: pub.id,
+        image: pub.coverImagePath,
+        video: null,
+        caption: sanitizePlainText(pub.title, 160),
+        detail: sanitizePlainText(pub.description || '', 200),
+        label: 'Publication',
+        url: '/scorecard',
+      })),
+    ].filter((item) => item.image || item.video).slice(0, 12);
+
+    res.render('public/home', {
+      title: `${APP_NAME} — Home`,
+      latestNews,
+      upcomingEvents,
+      featuredPublications,
+      heroSlides,
+      scorecardTeaser,
+    });
   } catch (err) { next(err); }
 });
 /* -------- Liveness / readiness probe --------
@@ -1987,9 +2066,72 @@ app.get('/scorecard', async (req, res, next) => {
     const publications = await db.ScorecardPublication.findAll({
       where: { isPublished: true },
       order: [['sortOrder', 'ASC']],
-      include: [{ model: db.ScorecardPage, as: 'pages', where: { isPublished: true }, required: false, order: [['pageNumber', 'ASC']] }],
+      include: [{
+        model: db.ScorecardPage,
+        as: 'pages',
+        where: { isPublished: true },
+        required: false,
+        include: [{ model: db.ScorecardProjectComment, as: 'comments', where: { isHidden: false }, required: false, order: [['createdAt', 'ASC']] }],
+        order: [['pageNumber', 'ASC']],
+      }],
     });
-    res.render('public/scorecard', { title: `Governor's Scorecard 2023–2027 — ${APP_NAME}`, publications });
+
+    /* Flatten every published project once — the search/filter toolbar derives
+       its sector and year options from this list. */
+    const projects = [];
+    publications.forEach((pub) => {
+      (pub.pages || []).forEach((project) => {
+        const plain = typeof project.toJSON === 'function' ? project.toJSON() : { ...project };
+        projects.push({ ...plain, publicationTitle: pub.title, publicationId: pub.id });
+      });
+    });
+    const sectors = [...new Set(projects.map((p) => String(p.sector || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    const years = [...new Set(projects.map((p) => (p.projectDate ? String(p.projectDate).slice(0, 4) : '')).filter(Boolean))].sort().reverse();
+
+    res.render('public/scorecard', {
+      title: `Governor's Scorecard 2023–2027 — ${APP_NAME}`,
+      publications,
+      projects,
+      sectors,
+      years,
+    });
+  } catch (err) { next(err); }
+});
+
+/* Public conversation thread on a scorecard project. Hidden comments are never
+   returned by the public page; moderators decide from /admin/scorecard. */
+app.post('/scorecard/project/:id/comment', commentLimiter, async (req, res, next) => {
+  try {
+    const projectId = parseInt(req.params.id, 10);
+    const back = Number.isFinite(projectId) ? `/scorecard#project-${projectId}` : '/scorecard';
+    const project = await db.ScorecardPage.findByPk(projectId, {
+      include: [{ model: db.ScorecardPublication, as: 'publication', attributes: ['isPublished'] }],
+    });
+    if (!project || !project.isPublished || !project.publication || !project.publication.isPublished) {
+      req.flash('error', 'This project is no longer available for comments.');
+      return res.redirect('/scorecard');
+    }
+
+    const { authorName, authorEmail, body, website } = req.body;
+    /* Honeypot field: real people never fill it in. */
+    if (website) return res.redirect(back);
+
+    const name = sanitizePlainText(authorName, 120);
+    const text = sanitizePlainText(body, 2000);
+    if (name.length < 2 || text.length < 3) {
+      req.flash('error', 'Please add your name and a comment before posting.');
+      return res.redirect(back);
+    }
+
+    await db.ScorecardProjectComment.create({
+      projectId,
+      authorName: name,
+      authorEmail: validator.isEmail(String(authorEmail || '')) ? String(authorEmail).toLowerCase() : null,
+      body: text,
+      ipHash: hashIp(req.ip),
+    });
+    req.flash('success', 'Thank you — your comment has been posted.');
+    res.redirect(back);
   } catch (err) { next(err); }
 });
 
@@ -2418,6 +2560,16 @@ function scoreSiteEntry(text, terms) {
   return score;
 }
 
+/* Every citation the assistant prints must be a complete URL, never a bare
+   path such as /about — the model is told so and this helper enforces it. */
+function absoluteUrl(target, baseUrl) {
+  const value = String(target || '');
+  if (/^https?:\/\//i.test(value)) return value;
+  const base = String(baseUrl || APP_URL || '').replace(/\/+$/, '');
+  if (!base) return value;
+  return `${base}${value.startsWith('/') ? '' : '/'}${value}`;
+}
+
 /* How well the website answered the question — drives the web-search decision. */
 function siteHitStrength(bestScore, matchCount, termCount) {
   if (!matchCount || bestScore <= 0) return 'none';
@@ -2427,8 +2579,9 @@ function siteHitStrength(bestScore, matchCount, termCount) {
 /* --- end campaign-site search helpers --- */
 
 
-async function retrieveSiteContext(question) {
+async function retrieveSiteContext(question, options = {}) {
   const text = String(question || '').trim();
+  const baseUrl = options.baseUrl || APP_URL;
   const terms = extractSiteSearchTerms(text);
   const phrase = `%${text.slice(0, 160)}%`;
 
@@ -2481,13 +2634,13 @@ async function retrieveSiteContext(question) {
   about.forEach((row) => consider({
     type: 'About page',
     title: row.title || row.sectionKey,
-    url: `/about#section-${row.sectionKey}`,
+    url: absoluteUrl(`/about#section-${row.sectionKey}`, baseUrl),
     body: row.contentPlain || '',
   }));
   manifesto.forEach((row) => consider({
     type: 'Manifesto sector',
     title: row.name,
-    url: `/manifesto#sector-${row.slug}`,
+    url: absoluteUrl(`/manifesto#sector-${row.slug}`, baseUrl),
     body: [row.summary, row.contentPlain].filter(Boolean).join(' — '),
   }));
   publications.forEach((row) => {
@@ -2498,26 +2651,26 @@ async function retrieveSiteContext(question) {
     consider({
       type: 'Scorecard publication',
       title: row.title,
-      url: '/scorecard',
+      url: absoluteUrl('/scorecard', baseUrl),
       body: [row.description, pages].filter(Boolean).join(' '),
     });
   });
   news.forEach((row) => consider({
     type: 'News post',
     title: row.title,
-    url: '/media',
+    url: absoluteUrl('/media', baseUrl),
     body: [row.excerpt, row.contentPlain].filter(Boolean).join(' — '),
   }));
   media.forEach((row) => consider({
     type: 'Media library item',
     title: row.title,
-    url: '/media',
+    url: absoluteUrl('/media', baseUrl),
     body: [row.description, row.mediaType].filter(Boolean).join(' — '),
   }));
   events.forEach((row) => consider({
     type: 'Campaign event',
     title: row.title,
-    url: '/',
+    url: absoluteUrl('/', baseUrl),
     body: [row.description, row.location].filter(Boolean).join(' — '),
   }));
 
@@ -2563,10 +2716,11 @@ async function retrieveSiteContext(question) {
    campaign site before any external source is considered.
    ------------------------------------------------------------------------- */
 
-let _siteIndexCache = { at: 0, text: '' };
+let _siteIndexCache = { at: 0, baseUrl: '', text: '' };
 
-async function buildSiteIndex() {
-  if (_siteIndexCache.text && Date.now() - _siteIndexCache.at < 60000) return _siteIndexCache.text;
+async function buildSiteIndex(baseUrl) {
+  const base = String(baseUrl || APP_URL || '').replace(/\/+$/, '');
+  if (_siteIndexCache.text && _siteIndexCache.baseUrl === base && Date.now() - _siteIndexCache.at < 60000) return _siteIndexCache.text;
   try {
     const [aboutCount, sectors, news, mediaCount, events, publications] = await Promise.all([
       db.AboutContent.count({ where: { isPublished: true } }),
@@ -2576,23 +2730,23 @@ async function buildSiteIndex() {
       db.CampaignEvent.findAll({ where: { isPublished: true }, attributes: ['title', 'location', 'startsAt'], order: [['startsAt', 'ASC']], limit: 6 }),
       db.ScorecardPublication.findAll({ where: { isPublished: true }, attributes: ['title'], order: [['sortOrder', 'ASC']], limit: 8 }),
     ]);
-    const lines = ['Public pages: / (home), /about, /manifesto, /scorecard, /media, /live, /contact'];
-    if (aboutCount) lines.push(`About: ${aboutCount} published biography section(s) on /about`);
-    if (sectors.length) lines.push(`Manifesto sectors: ${sectors.map((s) => s.name).join('; ')}`);
-    if (publications.length) lines.push(`Scorecard publications: ${publications.map((p) => p.title).join('; ')}`);
-    if (news.length) lines.push(`Latest news headlines: ${news.map((n) => n.title).join('; ')}`);
-    if (mediaCount) lines.push(`Media library: ${mediaCount} published item(s) on /media`);
+    const lines = [`Public pages: ${absoluteUrl('/', base)} (home), ${absoluteUrl('/about', base)}, ${absoluteUrl('/manifesto', base)}, ${absoluteUrl('/scorecard', base)}, ${absoluteUrl('/media', base)}, ${absoluteUrl('/live', base)}, ${absoluteUrl('/contact', base)}`];
+    if (aboutCount) lines.push(`About: ${aboutCount} published biography section(s) on ${absoluteUrl('/about', base)}`);
+    if (sectors.length) lines.push(`Manifesto sectors on ${absoluteUrl('/manifesto', base)}: ${sectors.map((s) => s.name).join('; ')}`);
+    if (publications.length) lines.push(`Scorecard publications on ${absoluteUrl('/scorecard', base)}: ${publications.map((p) => p.title).join('; ')}`);
+    if (news.length) lines.push(`Latest news headlines on ${absoluteUrl('/media', base)}: ${news.map((n) => n.title).join('; ')}`);
+    if (mediaCount) lines.push(`Media library: ${mediaCount} published item(s) on ${absoluteUrl('/media', base)}`);
     if (events.length) {
       const list = events.map((e) => {
         const when = e.startsAt ? new Date(e.startsAt).toISOString().slice(0, 10) : '';
         return `${e.title}${e.location ? ` (${e.location})` : ''}${when ? ` on ${when}` : ''}`;
       });
-      lines.push(`Campaign events: ${list.join('; ')}`);
+      lines.push(`Campaign events (listed on ${absoluteUrl('/', base)}): ${list.join('; ')}`);
     }
-    _siteIndexCache = { at: Date.now(), text: lines.join('\n').slice(0, 2600) };
+    _siteIndexCache = { at: Date.now(), baseUrl: base, text: lines.join('\n').slice(0, 3200) };
   } catch (err) {
     console.warn('[AI] Site index unavailable:', err.message);
-    _siteIndexCache = { at: Date.now(), text: '' };
+    _siteIndexCache = { at: Date.now(), baseUrl: base, text: '' };
   }
   return _siteIndexCache.text;
 }
@@ -2610,14 +2764,16 @@ function shouldUseExternalSearch(question, site, config) {
 
 /* Builds the grounded user turn: campaign content and site map first, the
    optional external results last, plus the comparison rules. */
-function buildGroundedPrompt({ question, site, siteIndex, externalContext, externalAttempted }) {
+function buildGroundedPrompt({ question, site, siteIndex, externalContext, externalAttempted, baseUrl }) {
   const sections = [];
+  const exampleUrl = absoluteUrl('/about', baseUrl);
   sections.push(
     'SEARCH ORDER — follow it strictly:\n' +
       "1. CAMPAIGN WEBSITE CONTENT below was pulled from this campaign's own published pages. It is the authoritative record — answer from it first.\n" +
       '2. SITE MAP lists everything else published on the website; use it to point the user to the right page when the excerpts do not cover the question.\n' +
       '3. Only reach for EXTERNAL WEB RESULTS when the campaign content does not answer the question.\n' +
-      '4. If both cover the same point, compare them: say whether they agree, prefer the campaign version, and flag any difference with its source.'
+      '4. If both cover the same point, compare them: say whether they agree, prefer the campaign version, and flag any difference with its source.\n' +
+      `5. When you mention a campaign page, a project, a post or an external source, ALWAYS write the full URL including the scheme and domain (for example ${exampleUrl} — never a bare path such as /about). Copy the full URLs from the source lines and external results verbatim.`
   );
   const termList = site && site.terms && site.terms.length ? site.terms.join(', ') : 'the question text';
   sections.push(`CAMPAIGN WEBSITE CONTENT (matched on: ${termList}):\n${(site && site.text) || '(No published campaign page matched these keywords.)'}`);
@@ -2782,6 +2938,7 @@ function buildSystemPrompt(config) {
     '- Only use external or web results when the campaign website does not answer the question, or when the user explicitly asks for outside/latest information, and then compare the two.\n' +
     '- Clearly distinguish verified campaign information from external or unverified reports.\n' +
     '- When external information is used, include a source reference if available.\n' +
+    '- Always write complete URLs (https://host/path) when referring to a page, project or source — never a bare path such as /about.\n' +
     '- Politely decline abusive, harassing or misinformation requests.\n' +
     '- Answer in a professional, respectful and campaign-aligned tone.';
 }
@@ -2820,9 +2977,11 @@ app.post('/api/ai/chat', aiLimiter, async (req, res, next) => {
     const question = message.trim();
 
     /* Campaign website first: retrieve from our own published pages, then
-       decide whether an external search is warranted at all. */
-    const site = await retrieveSiteContext(question);
-    const siteIndex = await buildSiteIndex();
+       decide whether an external search is warranted at all. Citations are
+       absolute so the assistant can never print a bare "/about" path. */
+    const baseUrl = String(APP_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
+    const site = await retrieveSiteContext(question, { baseUrl });
+    const siteIndex = await buildSiteIndex(baseUrl);
     const searchWeb = shouldUseExternalSearch(question, site, config);
     let externalContext = '';
     if (searchWeb) externalContext = (await externalWebSearch(question)) || '';
@@ -2833,6 +2992,7 @@ app.post('/api/ai/chat', aiLimiter, async (req, res, next) => {
       siteIndex,
       externalContext,
       externalAttempted: searchWeb,
+      baseUrl,
     });
 
     console.log(`[AI] Context for "${question.slice(0, 60)}": site=${site.strength} (${site.matchCount} item(s)/${site.bestScore} term(s)), web=${searchWeb ? (externalContext ? 'used' : 'empty') : 'skipped'}`);
@@ -3332,25 +3492,99 @@ app.post('/admin/manifesto/:id/delete', requireAdmin, requirePermission('manifes
 });
 
 /* Scorecard */
+/* A project's media file (image/video/document) plus its generated thumbnail. */
+async function storeProjectMedia(file) {
+  if (!file || !file.filename) return null;
+  const mediaPath = `/uploads/scorecard/${file.filename}`;
+  let thumbnailPath = null;
+  if (String(file.mimetype || '').startsWith('image/')) {
+    const thumbName = `thumb-${file.filename.replace(/\.[^.]+$/, '')}.webp`;
+    await sharp(file.path).resize(600, 600, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 80 }).toFile(path.join(SCORECARD_UPLOAD_DIR, thumbName));
+    thumbnailPath = `/uploads/scorecard/${thumbName}`;
+  }
+  const mime = String(file.mimetype || '');
+  const mediaType = mime.startsWith('video/') ? 'video' : mime.startsWith('image/') ? 'image' : 'document';
+  return { mediaPath, thumbnailPath, mediaType };
+}
+
+/* Deletes a replaced project file (and its thumbnail) from /uploads/scorecard. */
+function removeScorecardFile(publicPath) {
+  if (!publicPath || !String(publicPath).startsWith('/uploads/scorecard/')) return;
+  const abs = path.join(SCORECARD_UPLOAD_DIR, path.basename(publicPath));
+  try { if (fs.existsSync(abs)) fs.unlinkSync(abs); } catch (_) { /* best effort */ }
+}
+
 app.get('/admin/scorecard', requireAdmin, requirePermission('scorecard.view'), async (req, res, next) => {
   try {
-    const publications = await db.ScorecardPublication.findAll({ include: [{ model: db.ScorecardPage, as: 'pages', required: false }], order: [['sortOrder', 'ASC']] });
+    const publications = await db.ScorecardPublication.findAll({
+      order: [['sortOrder', 'ASC'], ['id', 'ASC']],
+      include: [{
+        model: db.ScorecardPage,
+        as: 'pages',
+        required: false,
+        include: [{ model: db.ScorecardProjectComment, as: 'comments', required: false, order: [['createdAt', 'DESC']] }],
+        order: [['pageNumber', 'ASC']],
+      }],
+    });
     res.render('admin/scorecard-manager', { title: `Scorecard Manager — ${APP_NAME}`, layout: false, publications, activeModule: 'scorecard' });
   } catch (err) { next(err); }
 });
 
 app.post('/admin/scorecard/publication', requireAdmin, requirePermission('scorecard.create'), contentImageMiddleware, csrfAfterUpload, async (req, res, next) => {
   try {
-    const { title, edition, description, sortOrder, isPublished } = req.body;
+    const { title, description, sortOrder, isPublished, showOnTeaser } = req.body;
     if (!title) { req.flash('error', 'Publication title is required.'); return res.redirect('/admin/scorecard'); }
     const slug = slugify(title, { lower: true, strict: true }) + '-' + Date.now().toString(36);
     await db.ScorecardPublication.create({
-      title: sanitizePlainText(title, 220), slug, edition: sanitizePlainText(edition, 100),
+      title: sanitizePlainText(title, 220), slug,
       description: sanitizePlainText(description, 2000), sortOrder: parseInt(sortOrder, 10) || 0,
       coverImagePath: contentImagePath(req),
       isPublished: String(isPublished) === 'true' || isPublished === true,
+      showOnTeaser: String(showOnTeaser) === 'true' || showOnTeaser === true,
     });
     req.flash('success', 'Scorecard publication created.');
+    res.redirect('/admin/scorecard');
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/scorecard/publication/:id/edit', requireAdmin, requirePermission('scorecard.edit'), async (req, res, next) => {
+  try {
+    const pub = await db.ScorecardPublication.findByPk(req.params.id);
+    if (!pub) { req.flash('error', 'Publication not found.'); return res.redirect('/admin/scorecard'); }
+    const { title, description, sortOrder, showOnTeaser } = req.body;
+    if (!title) { req.flash('error', 'Publication title is required.'); return res.redirect('/admin/scorecard'); }
+    pub.title = sanitizePlainText(title, 220);
+    pub.description = sanitizePlainText(description, 2000);
+    pub.sortOrder = parseInt(sortOrder, 10) || 0;
+    pub.showOnTeaser = String(showOnTeaser) === 'true' || showOnTeaser === true;
+    await pub.save();
+    req.flash('success', 'Publication updated.');
+    res.redirect('/admin/scorecard');
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/scorecard/publication/:id/delete', requireAdmin, requirePermission('scorecard.delete'), async (req, res, next) => {
+  try {
+    const pub = await db.ScorecardPublication.findByPk(req.params.id);
+    if (!pub) { req.flash('error', 'Publication not found.'); return res.redirect('/admin/scorecard'); }
+    const projects = await db.ScorecardPage.findAll({ where: { publicationId: pub.id } });
+    await db.ScorecardProjectComment.destroy({ where: { projectId: { [Op.in]: projects.map((p) => p.id).concat([0]) } } });
+    projects.forEach((project) => { removeScorecardFile(project.mediaPath); removeScorecardFile(project.thumbnailPath); });
+    await db.ScorecardPage.destroy({ where: { publicationId: pub.id } });
+    removeContentImage(pub.coverImagePath);
+    await pub.destroy();
+    req.flash('success', `Publication "${pub.title}" and its ${projects.length} project(s) were deleted.`);
+    res.redirect('/admin/scorecard');
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/scorecard/publication/:id/toggle-teaser', requireAdmin, requirePermission('scorecard.edit'), async (req, res, next) => {
+  try {
+    const pub = await db.ScorecardPublication.findByPk(req.params.id);
+    if (!pub) { req.flash('error', 'Publication not found.'); return res.redirect('/admin/scorecard'); }
+    pub.showOnTeaser = !pub.showOnTeaser;
+    await pub.save();
+    req.flash('success', pub.showOnTeaser ? 'Publication will appear in the home teaser.' : 'Publication removed from the home teaser.');
     res.redirect('/admin/scorecard');
   } catch (err) { next(err); }
 });
@@ -3364,34 +3598,112 @@ app.post('/admin/scorecard/:id/page', requireAdmin, requirePermission('scorecard
     if (!publication) { req.flash('error', 'Publication not found.'); return res.redirect('/admin/scorecard'); }
     const maxPage = (await db.ScorecardPage.max('pageNumber', { where: { publicationId: publication.id } })) || 0;
     const pageNumber = parseInt(req.body.pageNumber, 10) || maxPage + 1;
-    let mediaPath = null; let thumbnailPath = null;
-    if (req.file) {
-      mediaPath = `/uploads/scorecard/${req.file.filename}`;
-      if (req.file.mimetype.startsWith('image/')) {
-        const thumbName = `thumb-${req.file.filename.replace(/\.[^.]+$/, '')}.webp`;
-        await sharp(req.file.path).resize(600, 600, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 80 }).toFile(path.join(SCORECARD_UPLOAD_DIR, thumbName));
-        thumbnailPath = `/uploads/scorecard/${thumbName}`;
-      }
-    }
+    const media = await storeProjectMedia(req.file);
     await db.ScorecardPage.create({
       publicationId: publication.id, pageNumber,
       title: sanitizePlainText(req.body.title, 220), caption: sanitizePlainText(req.body.caption, 1000),
       descriptionHtml: sanitizeHtmlBasic(req.body.descriptionHtml),
       sector: sanitizePlainText(req.body.sector, 160), projectLocation: sanitizePlainText(req.body.projectLocation, 200),
       projectDate: req.body.projectDate || null,
-      mediaType: req.file ? (req.file.mimetype.startsWith('video/') ? 'video' : req.file.mimetype.startsWith('image/') ? 'image' : 'document') : 'none',
-      mediaPath, thumbnailPath, isPublished: String(req.body.isPublished) === 'true' || req.body.isPublished === true,
+      mediaType: media ? media.mediaType : 'none',
+      mediaPath: media ? media.mediaPath : null,
+      thumbnailPath: media ? media.thumbnailPath : null,
+      isPublished: String(req.body.isPublished) === 'true' || req.body.isPublished === true,
+      showOnTeaser: String(req.body.showOnTeaser) === 'true' || req.body.showOnTeaser === true,
     });
-    req.flash('success', 'Scorecard page added.');
-    res.redirect('/admin/scorecard');
+    req.flash('success', 'Project added to the publication.');
+    res.redirect(`/admin/scorecard#pub-${publication.id}`);
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/scorecard/page/:pageId/edit', requireAdmin, requirePermission('scorecard.edit'), (req, res, next) => {
+  req.uploadTarget = 'scorecard';
+  upload.single('mediaFile')(req, res, next);
+}, csrfAfterUpload, async (req, res, next) => {
+  try {
+    const project = await db.ScorecardPage.findByPk(req.params.pageId);
+    if (!project) { req.flash('error', 'Project not found.'); return res.redirect('/admin/scorecard'); }
+    project.title = sanitizePlainText(req.body.title, 220);
+    project.caption = sanitizePlainText(req.body.caption, 1000);
+    project.descriptionHtml = sanitizeHtmlBasic(req.body.descriptionHtml);
+    project.sector = sanitizePlainText(req.body.sector, 160);
+    project.projectLocation = sanitizePlainText(req.body.projectLocation, 200);
+    project.projectDate = req.body.projectDate || null;
+    const order = parseInt(req.body.pageNumber, 10);
+    if (Number.isFinite(order) && order > 0) project.pageNumber = order;
+    project.isPublished = String(req.body.isPublished) === 'true' || req.body.isPublished === true;
+    project.showOnTeaser = String(req.body.showOnTeaser) === 'true' || req.body.showOnTeaser === true;
+    if (req.file) {
+      const media = await storeProjectMedia(req.file);
+      if (media) {
+        removeScorecardFile(project.mediaPath);
+        removeScorecardFile(project.thumbnailPath);
+        project.mediaPath = media.mediaPath;
+        project.thumbnailPath = media.thumbnailPath;
+        project.mediaType = media.mediaType;
+      }
+    }
+    await project.save();
+    req.flash('success', 'Project updated.');
+    res.redirect(`/admin/scorecard#project-${project.id}`);
   } catch (err) { next(err); }
 });
 
 app.post('/admin/scorecard/page/:pageId/delete', requireAdmin, requirePermission('scorecard.delete'), async (req, res, next) => {
   try {
-    await db.ScorecardPage.destroy({ where: { id: req.params.pageId } });
-    req.flash('success', 'Scorecard page deleted.');
+    const project = await db.ScorecardPage.findByPk(req.params.pageId);
+    if (!project) { req.flash('error', 'Project not found.'); return res.redirect('/admin/scorecard'); }
+    await db.ScorecardProjectComment.destroy({ where: { projectId: project.id } });
+    removeScorecardFile(project.mediaPath);
+    removeScorecardFile(project.thumbnailPath);
+    await project.destroy();
+    req.flash('success', 'Project deleted.');
     res.redirect('/admin/scorecard');
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/scorecard/page/:pageId/toggle-teaser', requireAdmin, requirePermission('scorecard.edit'), async (req, res, next) => {
+  try {
+    const project = await db.ScorecardPage.findByPk(req.params.pageId);
+    if (!project) { req.flash('error', 'Project not found.'); return res.redirect('/admin/scorecard'); }
+    project.showOnTeaser = !project.showOnTeaser;
+    await project.save();
+    req.flash('success', project.showOnTeaser ? 'Project will appear in the home teaser.' : 'Project removed from the home teaser.');
+    res.redirect(`/admin/scorecard#project-${project.id}`);
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/scorecard/page/:pageId/toggle-publish', requireAdmin, requirePermission('scorecard.publish'), async (req, res, next) => {
+  try {
+    const project = await db.ScorecardPage.findByPk(req.params.pageId);
+    if (!project) { req.flash('error', 'Project not found.'); return res.redirect('/admin/scorecard'); }
+    project.isPublished = !project.isPublished;
+    await project.save();
+    req.flash('success', `Project ${project.isPublished ? 'published' : 'unpublished'}.`);
+    res.redirect(`/admin/scorecard#project-${project.id}`);
+  } catch (err) { next(err); }
+});
+
+/* Comment moderation — hiding keeps the row (and the audit trail), delete is final. */
+app.post('/admin/scorecard/comment/:commentId/hide', requireAdmin, requirePermission('scorecard.edit'), async (req, res, next) => {
+  try {
+    const comment = await db.ScorecardProjectComment.findByPk(req.params.commentId);
+    if (!comment) { req.flash('error', 'Comment not found.'); return res.redirect('/admin/scorecard'); }
+    comment.isHidden = String(req.body.hidden) !== 'false';
+    await comment.save();
+    req.flash('success', comment.isHidden ? 'Comment hidden from the public scorecard.' : 'Comment visible again.');
+    res.redirect(`/admin/scorecard#project-${comment.projectId}`);
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/scorecard/comment/:commentId/delete', requireAdmin, requirePermission('scorecard.delete'), async (req, res, next) => {
+  try {
+    const comment = await db.ScorecardProjectComment.findByPk(req.params.commentId);
+    if (!comment) { req.flash('error', 'Comment not found.'); return res.redirect('/admin/scorecard'); }
+    const projectId = comment.projectId;
+    await comment.destroy();
+    req.flash('success', 'Comment deleted.');
+    res.redirect(`/admin/scorecard#project-${projectId}`);
   } catch (err) { next(err); }
 });
 

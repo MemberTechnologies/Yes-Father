@@ -1,0 +1,32 @@
+<%# Campaign credit line shown on every hero. Absolutely positioned inside the
+    hero so it never moves the title, lede or buttons that already live there;
+    the :has() rule only reserves extra room at the bottom of the hero. %>
+<div class="hero-credit" aria-label="Powered by Membertechnologies. Phone 08088198888">
+  <span class="hero-credit__by">Powered By: <strong>Membertechnologies</strong></span>
+  <a class="hero-credit__phone" href="tel:+2348088198888">08088198888</a>
+</div>
+<style>
+  .hero-credit{
+    position:absolute;left:0;right:0;bottom:.45rem;z-index:3;
+    display:flex;flex-direction:column;align-items:center;gap:.05rem;
+    padding:0 .75rem;text-align:center;pointer-events:none;
+    font-size:.7rem;line-height:1.2;color:rgba(255,255,255,.92);
+    text-shadow:0 1px 3px rgba(0,0,0,.6);
+  }
+  .hero-credit__by strong{font-weight:800;}
+  .hero-credit__phone{
+    pointer-events:auto;font-family:var(--font-display);font-weight:800;
+    font-size:.85rem;letter-spacing:.03em;color:#fff;
+    text-decoration:underline;text-underline-offset:2px;text-decoration-thickness:1.5px;
+  }
+  .hero-credit__phone:hover,.hero-credit__phone:focus-visible{color:#fff;text-decoration-thickness:2.5px;}
+  .hero-credit__phone:focus-visible{outline:2px solid #fff;outline-offset:3px;border-radius:4px;}
+  /* Reserve room below the hero's glass panel without touching its contents. */
+  :is(.hero,.page-hero):has(> .hero-credit){padding-bottom:3.1rem;}
+  @media(max-width:640px){
+    .hero-credit{bottom:.3rem;font-size:.64rem;}
+    .hero-credit__phone{font-size:.78rem;}
+    :is(.hero,.page-hero):has(> .hero-credit){padding-bottom:2.8rem;}
+  }
+  @media(prefers-reduced-motion:reduce){.hero-credit{transition:none;}}
+</style>
