@@ -126,6 +126,42 @@ Git is protecting a file that was **edited inside the deployment** (directly on 
 aborted update, or by an editor opened over FTP). The repository is fine — the server's copy simply differs
 from the commit being pulled, so `Update from Remote` refuses to overwrite it.
 
+#### Permanent fix — do this once, then the error cannot recur
+
+```bash
+cd ~/yes-father                       # the path shown in cPanel → Git™ Version Control → Manage
+bash scripts/safe-pull.sh --configure # merge.autoStash → cPanel's own pull stops aborting
+bash scripts/install-autopull.sh      # cron every 10 min: repair + pull + verify + restart
+```
+
+What each layer guarantees:
+
+| Layer | Effect |
+|---|---|
+| `--configure` | sets `merge.autoStash` / `rebase.autoStash` **on the repository**, so the *cPanel button itself* stashes the local edit instead of ending with “Aborting” |
+| cron job (`install-autopull.sh`) | every 10 minutes: backs up conflicting files (`*.server.bak`), restores them from the branch, pulls fast-forward, verifies `HEAD == origin/main`, **repairs conflict markers an auto-stash may have left**, installs dependencies when `package.json` changed and touches `tmp/restart.txt` so Passenger/LiteSpeed reloads the app |
+| `.gitattributes` + `core.autocrlf=false` | removes the whole “CRLF checkout looks like local edits” class of this error |
+
+Log: `~/safe-pull.log`. Undo with `bash scripts/install-autopull.sh --remove`.
+
+**Check before pulling** (read-only, exit code 0 = safe / 1 = blocked):
+
+```bash
+bash scripts/safe-pull.sh --check
+```
+
+**One-shot repair + deploy** (same code path the cron job uses):
+
+```bash
+bash scripts/safe-pull.sh            # backup → reset → pull → verify → restart
+bash scripts/safe-pull.sh --repair   # only repair a half-finished pull (conflict markers)
+```
+
+> An auto-stash that conflicts can leave `<<<<<<<` markers inside a file. `--repair` (or the next cron run)
+> restores that file from `origin/main` and keeps the server copy as `<file>.server.bak` — markers should
+> never be left in a view.
+
+
 **Step 0 — see what the server actually changed (10 seconds, worth it):**
 
 ```bash

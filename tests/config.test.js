@@ -97,8 +97,35 @@ test('the deployment helper recovers from the cPanel pull conflict', () => {
   assert.match(script, /\.server\.bak/, 'conflicting files are not backed up');
   assert.match(script, /git pull --ff-only/, 'not a fast-forward pull');
   assert.match(script, /ls-files --others/, 'untracked collisions are not handled');
-  assert.match(script, /rev-parse --short HEAD/, 'the result is not verified');
   assert.match(script, /npm install --omit=dev/, 'no dependency reminder');
+  assert.match(script, /tmp\/restart\.txt/, 'no restart hook');
+});
+
+test('the deployment helper prevents and repairs the conflict automatically', () => {
+  const script = fs.readFileSync(path.join(ROOT, 'scripts', 'safe-pull.sh'), 'utf8');
+  /* prevention: cPanel's own pull must stash instead of aborting */
+  assert.match(script, /git config --local merge\.autoStash true/, 'merge.autoStash is not configured');
+  assert.match(script, /git config --local rebase\.autoStash true/, 'rebase.autoStash is not configured');
+  assert.match(script, /--configure/, 'no --configure mode');
+  /* preflight + repair */
+  assert.match(script, /--check/, 'no --check preflight mode');
+  assert.match(script, /--repair/, 'no --repair mode');
+  assert.match(script, /repair_tree/, 'no tree repair routine');
+  assert.match(script, /<<<<<<< /, 'conflict markers are not detected');
+  assert.match(script, /backup_tracked\(\)/, 'tracked files are not backed up before resetting');
+  assert.match(script, /git checkout -- "\$f"/, 'tracked files are not restored from HEAD');
+  assert.match(script, /verify_tree/, 'the result is not verified');
+  assert.match(script, /git reset --hard "origin\/\$BRANCH"/, 'no last-resort reset');
+
+  const cron = fs.readFileSync(path.join(ROOT, 'scripts', 'install-autopull.sh'), 'utf8');
+  assert.match(cron, /crontab/, 'no crontab integration');
+  assert.match(cron, /--remove/, 'no removal mode');
+  assert.match(cron, /--print/, 'no dry-run mode');
+});
+
+test('line endings are normalised so deployments never see phantom edits', () => {
+  const attributes = fs.readFileSync(path.join(ROOT, '.gitattributes'), 'utf8');
+  assert.match(attributes, /\* text=auto eol=lf/, 'LF is not enforced on checkout');
 });
 
 test('the local mail monitor (Mailpit) used by the e2e suite is reachable', async () => {
