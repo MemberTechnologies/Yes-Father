@@ -366,11 +366,14 @@ immediately. Saving with `findOrCreate` also re-creates any key that was deleted
 - Dark panel at the left of a two-column grid; the biography (`.about-content`) is **always to the right
   of it** — the columns are `minmax(0,40%) minmax(0,1fr)` on phones and `minmax(0,260px) minmax(0,1fr)`
   above 900 px, so the aside is 40 % of the screen on mobile and never stacks above the text.
-- **Collapsed = compact pill at the top-left of the biography.** `is-collapsed` turns the panel into a
-  self-width pill that stays **in normal flow** (`position:static`, `width:fit-content`) and is therefore
-  rendered as the first item of the content column — the top-left of the about-content area — on desktop and
-  mobile alike (it used to be a `position:fixed` button pinned to the bottom-left of the viewport). The
-  biography then spans the full width (`.about-layout.is-toc-collapsed`). `▾` rotates to `▴` to reopen.
+- **Collapsed = sticky pill under the header.** `is-collapsed` turns the panel into a self-width pill
+  (`width:fit-content`) that sits at the **top-left of the about-content area** and is **`position:sticky;
+  top:92px`** (76 px below 900 px), so it follows the reader down the biography but never rides up over the
+  site header and is always visible. To make that possible the collapsed layout becomes `display:block`
+  (the sticky containing block is the whole biography). The biography spans the full width
+  (`.about-layout.is-toc-collapsed`) and `▾` rotates to `▴` to reopen.
+- **Justified copy.** `.about-block__body p` is `text-align:justify` with `text-align-last:left`, so every
+  biography paragraph reads as an even block (headings, lists and tables keep their own alignment).
 - **Closes on an outside click** (or `Esc`, or after following a section link), and the state is remembered
   in `localStorage` (`yf.aboutToc.collapsed`); phones start collapsed.
 - Both grid tracks are `minmax(0, …)`, children are `min-width:0; max-width:100%` and long words wrap
@@ -560,6 +563,8 @@ of the same card, so projects are never created outside a publication.
   in the table so existing rows keep loading, but nothing reads or writes it.
 - **Projects** carry title, caption, full description (rich text), sector, location, date, media
   (image/video/document — images get an automatic WebP thumbnail), publish state and the same teaser tick.
+  The project dialog’s description (`.proj-modal__desc`) is **justified** (`text-align:justify`,
+  `text-align-last:left`) so long copy reads as an even block next to the media.
 - New columns (`scorecard_publications.show_on_teaser`, `scorecard_pages.show_on_teaser`) are added on boot
   by `runSafeMigrations()`; the new `scorecard_project_comments` table is created by `sequelize.sync()`.
 
@@ -631,6 +636,27 @@ apply), with a sticky title bar and footer.
 - The inline submit/action rows (`.filter-inline-submit`, `.filter-inline-actions`) are hidden below 760 px
   only, so nothing is duplicated. Markup: `views/public/scorecard.ejs`, `media.ejs`, `leadership.ejs`;
   CSS + behaviour: `views/partials/public-footer.ejs`.
+- **Leadership level tabs** (State / Zonal / LGAs / Wards / Polling Agents) are *inside* the sheet on mobile —
+  the sheet is the single filter entry point there — and stay above the filter bar on desktop (the tab bar is
+  the first child of `.filter-sheet`, which is `display:contents` above 760 px).
+
+## Search suggestions (live dropdown)
+
+Every public search box (**/media**, **/leadership**, **/scorecard**) opens a dropdown of the closest matches
+while the visitor types; the existing submit/search behaviour is unchanged.
+
+- **Endpoint:** `GET /api/search/suggest?q=…` → `{ query, results: [{ type, title, meta, url }] }`, at most 8
+  results, ranked by token matches (a title that *starts with* the query wins over a body match). Queries
+  shorter than **two characters** return an empty list. `suggestLimiter` allows 90 requests/minute per IP on
+  top of the global limiter; the client debounces 280 ms, aborts superseded requests and caches answers per
+  query, so typing stays cheap.
+- **Sources (published rows only):** manifesto sectors → `/manifesto/<slug>`; leadership officials →
+  `/leadership?scope=<level>&q=<name>`; scorecard projects → `/scorecard#project-<id>` (opens the project
+  dialog); media items → `/media?q=<title>`; biography sections → `/about#section-<key>`.
+- **UI:** labelled with a type pill, title and a one-line meta; keyboard support (`↑`, `↓`, `Enter` to open
+  the highlighted match, `Esc` to close), `role="combobox"/"listbox"` + `aria-activedescendant`, closes on
+  outside click/blur, and shows “No matches for …” when nothing is found. The styles and script live in
+  `views/partials/public-footer.ejs` (`.suggest*`), so any new `input[type="search"]` is wired automatically.
 
 ## Browser console messages that do not come from this site
 
@@ -666,6 +692,8 @@ administration assigns.
   `/leadership?scope=ward&lga=Gboko&q=agent`. Unknown values simply return the empty state.
 - **Cards** show the portrait (or the official's initials on a green gradient), the hierarchy number, the
   designation pill, the full name, the zone/LGA/ward/polling-unit line and `tel:` / `mailto:` contact links.
+  The page hero is white-on-flag like every other page (`.page-hero h1{color:#fff}`), and below 760 px the
+  level tabs move inside the ⚙ Filters sheet so the page opens straight onto the cards.
 - **Admin → Leadership (`/admin/leadership`, `views/admin/leadership-manager.ejs`).** One create form plus a
   grouped list (State, Zonal, LGA, Ward, Polling Unit) where each official can be edited, hidden/shown or
   deleted; photos upload through the shared content-uploader and are removed with the record.

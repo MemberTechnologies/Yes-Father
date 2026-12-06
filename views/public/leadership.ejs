@@ -14,10 +14,19 @@
 %>
 
 <style>
+  /* ===== Page hero (white heading on the flag gradient) ===== */
+  .page-hero{color:#fff;padding:5rem 0 4rem;}
+  .page-hero h1{color:#fff;font-size:clamp(2rem,4vw,3rem);margin-bottom:.75rem;}
+  .page-hero__lede{color:rgba(255,255,255,.9);font-size:1.1rem;max-width:660px;margin:0 auto;text-align:center;}
+
   /* ===== Campaign leadership directory ===== */
   .lead-tabs{
     display:flex;flex-wrap:wrap;gap:.4rem;margin:0 0 1.1rem;padding:.35rem;
     background:var(--green-50);border:1px solid rgba(6,61,34,.08);border-radius:999px;
+  }
+  /* Inside the mobile filter sheet the tabs need no extra margin. */
+  @media(max-width:760px){
+    .filter-sheet .lead-tabs{margin:0;}
   }
   .lead-tab{
     display:inline-flex;align-items:center;gap:.45rem;padding:.55rem 1rem;border-radius:999px;
@@ -109,21 +118,22 @@
 
   <section class="section" id="officials">
     <div class="container">
-      <nav class="lead-tabs" aria-label="Leadership levels">
-        <% levels.forEach(([key, label]) => { %>
-          <a class="lead-tab<%= scope === key ? ' is-active' : '' %>" href="/leadership?<%= withQuery({ scope: key }) %>">
-            <span><%= label %></span>
-            <span class="lead-tab__count"><%= counts[key] || 0 %></span>
-          </a>
-        <% }); %>
-      </nav>
-
       <div class="filter-shell" data-filter-shell>
         <button type="button" class="filter-toggle" data-filter-toggle aria-controls="leadFilters" aria-expanded="false">
           <span aria-hidden="true">⚙</span> Filters
           <span class="filter-toggle__badge" data-filter-badge hidden></span>
         </button>
         <div class="filter-sheet" id="leadFilters" data-filter-sheet>
+          <%# Level tabs live inside the sheet on mobile and above the bar on desktop
+              (the shell/sheet are display:contents above 760 px). %>
+          <nav class="lead-tabs" aria-label="Leadership levels">
+            <% levels.forEach(([key, label]) => { %>
+              <a class="lead-tab<%= scope === key ? ' is-active' : '' %>" href="/leadership?<%= withQuery({ scope: key }) %>">
+                <span><%= label %></span>
+                <span class="lead-tab__count"><%= counts[key] || 0 %></span>
+              </a>
+            <% }); %>
+          </nav>
           <form class="lead-filters" method="GET" action="/leadership" role="search">
             <div class="filter-sheet__head">
               <strong>Filter officials</strong>

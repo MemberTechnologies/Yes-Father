@@ -58,7 +58,7 @@ const HOST = process.env.HOST || '0.0.0.0';
 const APP_URL = process.env.APP_URL || 'http://localhost:3000';
 /* Bumped with every release. Logged at startup and exposed by /healthz so a
    deployment can prove which build is actually running. */
-const APP_REVISION = process.env.APP_REVISION || '2026-12-06-r19';
+const APP_REVISION = process.env.APP_REVISION || '2026-12-06-r20';
 
 /* ---------------------------------------------------------------------------
    AI model defaults.
@@ -1737,6 +1737,15 @@ const aiLimiter = rateLimit({
   message: 'AI assistant rate limit reached. Please try again later.',
 });
 
+/* Search suggestions: read-only and debounced client-side, but still flood-proof. */
+const suggestLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: parseInt(process.env.SUGGEST_RATE_LIMIT_MAX, 10) || 90,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: 'Too many searches. Please slow down a little.',
+});
+
 app.use(globalLimiter);
 
 /* Static assets are already mounted above (before session/CSRF), so asset
@@ -2570,6 +2579,118 @@ app.get('/media', async (req, res, next) => {
 });
 
 /* -------- Public live streaming page -------- */
+/* ---------------------------------------------------------------------------
+   Search suggestions (JSON) — powers the live dropdown under every public
+   search box. Only published content is searched: manifesto sectors, campaign
+   leadership, scorecard projects, media items and biography sections.
+   ------------------------------------------------------------------------- */
+function suggestionTokens(value) {
+  return String(value || '').toLowerCase().split(/\s+/).filter(Boolean).slice(0, 5);
+}
+
+/* -1 = the row does not contain every token; higher = a better match. */
+function suggestionScore(tokens, label, haystack) {
+  const name = String(label || '').toLowerCase();
+  const text = `${name} ${String(haystack || '').toLowerCase()}`;
+  let score = 0;
+  for (const token of tokens) {
+    if (!text.includes(token)) return -1;
+    if (name.startsWith(token)) score += 8;
+    else if (name.includes(token)) score += 5;
+    else score += 1;
+  }
+  return score;
+}
+
+/* Every token must appear in one of the given columns. */
+function suggestionLike(tokens, columns) {
+  return {
+    [Op.and]: tokens.map((token) => ({
+      [Op.or]: columns.map((column) => ({ [column]: { [Op.like]: `%${token}%` } })),
+    })),
+  };
+}
+
+app.get('/api/search/suggest', suggestLimiter, async (req, res, next) => {
+  try {
+    const query = String(req.query.q || '').trim().slice(0, 60);
+    const tokens = suggestionTokens(query);
+    if (query.length < 2 || tokens.length === 0) return res.json({ query, results: [] });
+
+    const perSource = 25;
+    const [sectors, officials, projects, mediaItems, aboutRows] = await Promise.all([
+      db.ManifestoSector.findAll({
+        where: { isPublished: true, ...suggestionLike(tokens, ['name', 'summary']) },
+        attributes: ['name', 'slug', 'summary'],
+        limit: perSource,
+      }),
+      db.LeadershipOfficial.findAll({
+        where: { isPublished: true, ...suggestionLike(tokens, ['fullName', 'designation', 'zone', 'lga', 'ward', 'pollingUnit']) },
+        attributes: ['fullName', 'designation', 'scope', 'zone', 'lga', 'ward', 'pollingUnit'],
+        limit: perSource,
+      }),
+      db.ScorecardPage.findAll({
+        where: { isPublished: true, ...suggestionLike(tokens, ['title', 'caption', 'sector', 'projectLocation']) },
+        attributes: ['id', 'title', 'caption', 'sector', 'projectLocation'],
+        limit: perSource,
+      }),
+      db.MediaItem.findAll({
+        where: { isPublished: true, ...suggestionLike(tokens, ['title', 'description']) },
+        attributes: ['title', 'description', 'mediaType'],
+        limit: perSource,
+      }),
+      db.AboutContent.findAll({
+        where: { isPublished: true, ...suggestionLike(tokens, ['title', 'contentPlain']) },
+        attributes: ['sectionKey', 'title', 'contentPlain'],
+        limit: perSource,
+      }),
+    ]);
+
+    const scored = [];
+    const push = (type, title, meta, url, haystack) => {
+      const score = suggestionScore(tokens, title, haystack);
+      if (score < 0) return;
+      scored.push({ type, title: String(title || ''), meta: String(meta || '').slice(0, 120), url, score });
+    };
+
+    sectors.forEach((row) => push('Manifesto', row.name, row.summary, `/manifesto/${row.slug}`, row.summary));
+    officials.forEach((row) => {
+      const area = [row.zone, row.lga, row.ward, row.pollingUnit].filter(Boolean).join(' · ');
+      push(
+        'Leadership', row.fullName,
+        [row.designation, area].filter(Boolean).join(' — '),
+        `/leadership?scope=${encodeURIComponent(row.scope)}&q=${encodeURIComponent(row.fullName)}`,
+        [row.designation, area].join(' ')
+      );
+    });
+    projects.forEach((row) => push(
+      'Scorecard', row.title,
+      [row.sector, row.projectLocation].filter(Boolean).join(' — '),
+      `/scorecard#project-${row.id}`,
+      [row.caption, row.sector, row.projectLocation].join(' ')
+    ));
+    mediaItems.forEach((row) => push(
+      'Media', row.title,
+      String(row.mediaType || '').replace(/_/g, ' '),
+      `/media?q=${encodeURIComponent(row.title)}`,
+      row.description
+    ));
+    aboutRows.forEach((row) => push('About', row.title || row.sectionKey, '', `/about#section-${row.sectionKey}`, row.contentPlain));
+
+    scored.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title));
+    const results = [];
+    const seen = new Set();
+    for (const item of scored) {
+      const key = `${item.type}|${item.url}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      results.push({ type: item.type, title: item.title, meta: item.meta, url: item.url });
+      if (results.length >= 8) break;
+    }
+    return res.json({ query, results });
+  } catch (err) { return next(err); }
+});
+
 app.get('/live', async (req, res, next) => {
   try {
     const [liveNow, upcoming, archived] = await Promise.all([

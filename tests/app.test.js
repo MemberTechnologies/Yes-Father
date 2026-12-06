@@ -581,6 +581,10 @@ test('scorecard, media and leadership filters collapse into one button on mobile
     const leadership = await session.get('/leadership');
     assert.ok(leadership.html.includes('filter-inline-actions'), 'the leadership action row is not marked for mobile hiding');
     assert.ok(leadership.html.includes('Filter officials'), 'the leadership sheet title is missing');
+    /* the level tabs live inside the leadership sheet (above the bar on desktop) */
+    assert.match(leadership.html, /id="leadFilters" data-filter-sheet>[\s\S]{0,600}?class="lead-tabs"/, 'the level tabs are not inside the filter sheet');
+    assert.ok(leadership.html.indexOf('class="lead-tabs"') > leadership.html.indexOf('id="leadFilters"'), 'the level tabs still sit outside the sheet');
+    assert.match(leadership.html, /\.page-hero h1\{color:#fff/, 'the leadership heading is not white');
   } finally {
     await query('DELETE FROM scorecard_pages WHERE id = ?', [project.insertId]);
     await query('DELETE FROM scorecard_publications WHERE id = ?', [publication.insertId]);
@@ -596,11 +600,13 @@ test('the collapsed biography TOC sits at the top-left of the about content', as
   try {
     const { status, html } = await new Session().get('/about');
     assert.equal(status, 200);
-    assert.match(html, /\.about-toc\.is-collapsed\{\s*position:static;width:fit-content/, 'the collapsed TOC is not in flow');
+    /* collapsed = sticky pill under the header, in flow at the top-left of the content */
+    assert.match(html, /\.about-layout\.is-toc-collapsed\{display:block/, 'the collapsed layout is not a block container');
+    assert.match(html, /\.about-toc\.is-collapsed\{\s*position:sticky;top:92px/, 'the collapsed TOC is not sticky below the header');
     assert.ok(!/\.about-toc\.is-collapsed\{[^}]*position:fixed/.test(html), 'the collapsed TOC is still pinned to the viewport');
-    assert.match(html, /@media\(max-width:900px\)\{[\s\S]{0,1200}?\.about-toc\.is-collapsed\{position:static/, 'the mobile collapsed TOC still floats');
-    /* the pill is the first item of the (single-column) collapsed layout */
-    assert.match(html, /\.about-layout\.is-toc-collapsed\{grid-template-columns:minmax\(0,1fr\);\}/, 'the collapsed layout is not single-column');
+    assert.match(html, /@media\(max-width:900px\)\{[\s\S]{0,1600}?\.about-toc\.is-collapsed\{position:sticky;top:76px/, 'the mobile collapsed TOC is not sticky');
+    /* biography paragraphs are justified */
+    assert.match(html, /\.about-block__body p\{[^}]*text-align:justify/, 'biography paragraphs are not justified');
     const tocPos = html.indexOf('id="aboutToc"');
     const contentPos = html.indexOf('class="about-content"');
     assert.ok(tocPos > -1 && contentPos > -1, 'the biography layout did not render');
@@ -609,6 +615,39 @@ test('the collapsed biography TOC sits at the top-left of the about content', as
   } finally {
     await query('DELETE FROM about_content WHERE id = ?', [row.insertId]);
   }
+});
+
+test('search suggestions: the JSON API returns the closest published matches', async () => {
+  const res = await fetch(`${server.base}/api/search/suggest?q=${encodeURIComponent('education')}`);
+  assert.equal(res.status, 200, 'the suggestion endpoint is not reachable');
+  const body = await res.json();
+  assert.ok(Array.isArray(body.results), 'results must be an array');
+  assert.ok(body.results.length > 0, 'no suggestion returned for the seeded Education sector');
+  assert.ok(body.results.some((item) => item.url === '/manifesto/education'), 'the Education sector is missing from the suggestions');
+  body.results.forEach((item) => {
+    ['type', 'title', 'url'].forEach((key) => assert.ok(item[key], `a suggestion is missing ${key}`));
+  });
+
+  const short = await fetch(`${server.base}/api/search/suggest?q=a`);
+  assert.equal(short.status, 200);
+  assert.deepEqual((await short.json()).results, [], 'one-letter queries must not search');
+
+  const none = await fetch(`${server.base}/api/search/suggest?q=zzzznotarealword`);
+  assert.deepEqual((await none.json()).results, [], 'unmatched queries must return an empty list');
+});
+
+test('every public search box is wired to the suggestion dropdown', async () => {
+  const session = new Session();
+  for (const page of ['/media', '/leadership', '/scorecard']) {
+    const { status, html } = await session.get(page);
+    assert.equal(status, 200, `${page} returned ${status}`);
+    assert.ok(html.includes("querySelectorAll('input[type=\"search\"]')"), `${page} does not bind the suggestion dropdown`);
+    assert.ok(html.includes("'/api/search/suggest?q='"), `${page} does not call the suggestion API`);
+    assert.ok(html.includes('.suggest__item'), `${page} has no suggestion styles`);
+    assert.ok(html.includes('aria-autocomplete'), `${page} does not expose the combobox role`);
+  }
+  const scorecard = await session.get('/scorecard');
+  assert.match(scorecard.html, /\.proj-modal__desc\{[^}]*text-align:justify/, 'project descriptions are not justified');
 });
 
 test('only permitted admins can add, edit, publish and delete leadership officials', async () => {

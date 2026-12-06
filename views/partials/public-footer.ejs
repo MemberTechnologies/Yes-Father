@@ -25,7 +25,7 @@
   /* page titles sit flush under the header, over the shared flag artwork */
   .page-hero{padding:2.1rem 0 2rem;}
   .page-hero .eyebrow{margin-bottom:.4rem;}
-  .page-hero h1{font-size:clamp(1.45rem,3.4vw,2.05rem);margin:0 0 .3rem;text-align:center;}
+  .page-hero h1{color:#fff;font-size:clamp(1.45rem,3.4vw,2.05rem);margin:0 0 .3rem;text-align:center;}
   .page-hero__lede{font-size:.98rem;margin:0 auto;max-width:780px;text-align:center;}
   main{padding-top:0;}
   main > .section:first-of-type{padding-top:1rem;}
@@ -599,6 +599,33 @@
     .filter-sheet .form-input,.filter-sheet .form-select{width:100%;}
   }
 
+  /* =======================================================================
+     SEARCH SUGGESTIONS — a live dropdown of the closest matches under every
+     public search box (Manifesto, Leadership, Scorecard, Media, About).
+     ======================================================================= */
+  .suggest{
+    position:absolute;left:0;right:0;top:calc(100% + .35rem);z-index:1500;
+    background:#fff;border:1px solid rgba(6,61,34,.12);border-radius:14px;
+    box-shadow:0 20px 44px rgba(6,61,34,.2);text-align:left;
+    max-height:min(52vh,340px);overflow-y:auto;overscroll-behavior:contain;
+  }
+  .suggest[hidden]{display:none;}
+  .suggest__head{
+    margin:0;padding:.45rem .8rem;background:var(--green-50);
+    font-size:.64rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-500);
+  }
+  .suggest__item{display:block;padding:.55rem .8rem;border-bottom:1px solid rgba(6,61,34,.06);color:var(--ink-900);}
+  .suggest__item:last-child{border-bottom:none;}
+  .suggest__item:hover,.suggest__item:focus-visible,.suggest__item.is-active{background:var(--green-50);color:var(--ink-900);}
+  .suggest__type{
+    display:inline-block;padding:.08rem .45rem;border-radius:999px;
+    background:var(--green-100);color:var(--green-800);
+    font-size:.6rem;font-weight:800;letter-spacing:.07em;text-transform:uppercase;
+  }
+  .suggest__title{display:block;margin-top:.2rem;font-size:.9rem;font-weight:700;line-height:1.3;}
+  .suggest__meta{display:block;font-size:.76rem;color:var(--ink-500);line-height:1.35;}
+  .suggest__empty{margin:0;padding:.85rem;text-align:center;font-size:.85rem;color:var(--ink-500);}
+
 </style>
 <script>
 (function(){
@@ -668,6 +695,129 @@
     if (narrow.addEventListener) narrow.addEventListener('change', onWide);
     else if (narrow.addListener) narrow.addListener(onWide);
     countActive();
+  });
+})();
+</script>
+<script>
+/* Search suggestions: every public search box opens a live dropdown of the
+   closest matches while the visitor types (Manifesto, Leadership, Scorecard,
+   Media, About). Results come from /api/search/suggest — published rows only. */
+(function(){
+  var cache = Object.create(null);
+  document.querySelectorAll('input[type="search"]').forEach(function(input){
+    if (input.dataset.suggestBound === '1') return;
+    input.dataset.suggestBound = '1';
+    var host = input.parentElement;
+    if (!host) return;
+    if (window.getComputedStyle(host).position === 'static') host.style.position = 'relative';
+
+    var box = document.createElement('div');
+    box.className = 'suggest';
+    box.id = 'suggest-' + (input.id || Math.random().toString(36).slice(2, 8));
+    box.setAttribute('role', 'listbox');
+    box.hidden = true;
+    host.appendChild(box);
+    input.setAttribute('role', 'combobox');
+    input.setAttribute('aria-autocomplete', 'list');
+    input.setAttribute('aria-expanded', 'false');
+    input.setAttribute('aria-controls', box.id);
+
+    var items = [], active = -1, timer = null, controller = null, lastQuery = '';
+
+    function close(){
+      box.hidden = true;
+      box.textContent = '';
+      input.setAttribute('aria-expanded', 'false');
+      input.removeAttribute('aria-activedescendant');
+      items = []; active = -1;
+    }
+    function setActive(next){
+      if (!items.length) return;
+      active = (next + items.length) % items.length;
+      items.forEach(function(el, i){
+        el.classList.toggle('is-active', i === active);
+        el.setAttribute('aria-selected', i === active ? 'true' : 'false');
+      });
+      input.setAttribute('aria-activedescendant', items[active].id);
+      items[active].scrollIntoView({ block: 'nearest' });
+    }
+    function render(results, query){
+      box.textContent = '';
+      items = []; active = -1;
+      if (!results.length) {
+        var empty = document.createElement('p');
+        empty.className = 'suggest__empty';
+        empty.textContent = 'No matches for “' + query + '”';
+        box.appendChild(empty);
+      } else {
+        var head = document.createElement('p');
+        head.className = 'suggest__head';
+        head.textContent = 'Closest matches';
+        box.appendChild(head);
+        results.forEach(function(result, index){
+          var link = document.createElement('a');
+          link.className = 'suggest__item';
+          link.href = result.url;
+          link.id = box.id + '-item-' + index;
+          link.setAttribute('role', 'option');
+          link.setAttribute('aria-selected', 'false');
+          var type = document.createElement('span');
+          type.className = 'suggest__type';
+          type.textContent = result.type;
+          var title = document.createElement('span');
+          title.className = 'suggest__title';
+          title.textContent = result.title;
+          link.appendChild(type);
+          link.appendChild(title);
+          if (result.meta) {
+            var meta = document.createElement('span');
+            meta.className = 'suggest__meta';
+            meta.textContent = result.meta;
+            link.appendChild(meta);
+          }
+          box.appendChild(link);
+          items.push(link);
+        });
+      }
+      box.hidden = false;
+      input.setAttribute('aria-expanded', 'true');
+    }
+    function load(text){
+      if (cache[text]) return Promise.resolve(cache[text]);
+      if (controller) controller.abort();
+      controller = new AbortController();
+      return fetch('/api/search/suggest?q=' + encodeURIComponent(text), {
+        signal: controller.signal,
+        headers: { accept: 'application/json' },
+      })
+        .then(function(res){ return res.ok ? res.json() : { results: [] }; })
+        .then(function(data){ cache[text] = data.results || []; return cache[text]; });
+    }
+    function schedule(value){
+      clearTimeout(timer);
+      var text = String(value || '').trim();
+      if (text.length < 2) { lastQuery = ''; close(); return; }
+      if (text === lastQuery) return;
+      lastQuery = text;
+      timer = setTimeout(function(){
+        load(text).then(function(results){
+          if (input.value.trim() !== text) return;
+          render(results, text);
+        }).catch(function(){ /* aborted or offline — keep the box closed */ });
+      }, 280);
+    }
+
+    input.addEventListener('input', function(){ schedule(input.value); });
+    input.addEventListener('keydown', function(e){
+      if (box.hidden) return;
+      if (e.key === 'ArrowDown') { e.preventDefault(); setActive(active + 1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(active - 1); }
+      else if (e.key === 'Escape') { close(); }
+      else if (e.key === 'Enter' && active > -1) { e.preventDefault(); items[active].click(); }
+    });
+    input.addEventListener('blur', function(){ setTimeout(close, 160); });
+    input.addEventListener('search', function(){ if (!input.value) close(); });
+    document.addEventListener('click', function(e){ if (!host.contains(e.target)) close(); });
   });
 })();
 </script>

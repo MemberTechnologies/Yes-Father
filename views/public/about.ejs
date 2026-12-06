@@ -57,8 +57,9 @@
      layout can never be wider than the .container used by header and footer. */
   .about-layout{display:grid;grid-template-columns:minmax(0,260px) minmax(0,1fr);gap:3rem;align-items:start;width:100%;max-width:100%;}
   .about-content{grid-column:2;min-width:0;}
-  /* Collapsed aside = floating button, so the biography takes the whole width. */
-  .about-layout.is-toc-collapsed{grid-template-columns:minmax(0,1fr);}
+  /* Collapsed aside = sticky pill, so the biography takes the whole width and the
+     pill's containing block is the full layout (needed for position:sticky). */
+  .about-layout.is-toc-collapsed{display:block;grid-template-columns:minmax(0,1fr);}
   .about-layout.is-toc-collapsed .about-content{grid-column:1;}
   /* The aside is dark, sits at the left and collapses to its heading. */
   .about-toc{
@@ -79,14 +80,14 @@
   .about-toc__chevron{font-size:.9rem;transition:transform .2s ease;}
   .about-toc.is-collapsed .about-toc__chevron{transform:rotate(180deg);}
   .about-toc.is-collapsed ul{display:none;}
-  /* Collapsed: the pill moves to the TOP-LEFT of the content column and stays in
-     normal flow (no floating overlay), so it reads as the first thing in the
-     about-content area on both desktop and mobile. */
+  /* Collapsed: a compact pill at the TOP-LEFT of the about-content column. It is
+     sticky, so it follows the reader down the page but stops 92 px below the top
+     of the viewport — i.e. it never rides up over the site header. */
   .about-toc.is-collapsed{
-    position:static;width:fit-content;max-width:100%;
+    position:sticky;top:92px;z-index:870;width:fit-content;max-width:100%;
     margin:0 0 1rem;padding:.55rem .95rem;border-radius:999px;
     border-color:rgba(255,255,255,.22);
-    box-shadow:0 10px 24px rgba(4,35,26,.26);
+    box-shadow:0 10px 24px rgba(4,35,26,.32);
   }
   .about-toc.is-collapsed .about-toc__toggle{width:auto;justify-content:center;gap:.45rem;}
   .about-toc ul{list-style:none;padding:0;margin:.7rem 0 0;}
@@ -98,7 +99,7 @@
   .about-block h2{font-size:clamp(1.35rem,2.5vw,1.75rem);margin-bottom:1rem;}
   .about-block__body{color:var(--ink-700);font-size:1rem;line-height:1.75;}
   .about-block__body h3{margin-top:1.5rem;font-size:1.15rem;}
-  .about-block__body p{margin-bottom:1rem;}
+  .about-block__body p{margin-bottom:1rem;text-align:justify;text-justify:inter-word;text-align-last:left;}
   .about-block__body ul,.about-block__body ol{margin:0 0 1rem 1.25rem;padding:0;}
   .about-block__body li{margin-bottom:.35rem;}
   .about-block__body img{border-radius:var(--radius-lg);margin:1rem 0;}
@@ -118,7 +119,7 @@
     .about-toc ul{margin-top:.5rem;}
     .about-toc li{margin-bottom:.2rem;}
     .about-toc a{font-size:.78rem;padding:.32rem .4rem;line-height:1.25;}
-    .about-toc.is-collapsed{position:static;margin:0 0 .85rem;padding:.5rem .8rem;max-height:none;overflow:visible;}
+    .about-toc.is-collapsed{position:sticky;top:76px;margin:0 0 .85rem;padding:.5rem .8rem;max-height:none;overflow:visible;}
     .about-block{padding:1.4rem 0;}
     .about-block h2{font-size:1.15rem;}
     .about-block__body{font-size:.92rem;line-height:1.65;}
