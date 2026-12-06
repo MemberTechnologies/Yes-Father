@@ -4,7 +4,7 @@
   function canSee(module) {
     if (isSuper) return true;
     const roleModuleMap = {
-      'content-editor': ['dashboard','about','manifesto','scorecard','news','events'],
+      'content-editor': ['dashboard','about','manifesto','scorecard','news','events','leadership'],
       'media-manager': ['dashboard','media','live'],
       'communications-officer': ['dashboard','contact_messages','news','events'],
     };
@@ -18,6 +18,7 @@
       { module: 'about', href: '/admin/about', icon: '◉', label: 'About Fr. Alia' },
       { module: 'manifesto', href: '/admin/manifesto', icon: '◇', label: 'Manifesto' },
       { module: 'scorecard', href: '/admin/scorecard', icon: '▤', label: 'Scorecard' },
+      { module: 'leadership', href: '/admin/leadership', icon: '⚑', label: 'Leadership' },
       { module: 'news', href: '/admin/news', icon: '▦', label: 'News & Announcements' },
       { module: 'events', href: '/admin/events', icon: '◈', label: 'Campaign Events' }
     ]},

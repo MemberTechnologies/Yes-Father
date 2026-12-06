@@ -269,6 +269,10 @@ tables are dropped:
    configuration and the super admin are created with `findOrCreate`, so any row deleted by hand
    **comes back on the next restart**.
 
+The leadership directory (`leadership_officials`) and its five `leadership.*` permissions follow the same
+rules: the table is created on boot and missing permissions are re-created, while the officials themselves are
+never seeded — the administration adds them under **Admin → Leadership**.
+
 If no administrator exists and `SUPER_ADMIN_EMAIL` / `SUPER_ADMIN_PASSWORD` are not configured, a
 super admin is generated and the credentials are printed once to `stderr.log` — a wiped database can
 never leave you locked out. Change that password after signing in.
@@ -292,6 +296,12 @@ never leave you locked out. Change that password after signing in.
 - Layout, typography and colour polish live in one stylesheet at the end of
   `views/partials/public-footer.ejs`, which is loaded last on every public page and therefore wins
   the cascade over page-specific rules.
+- **Header call to action.** There is no separate *Sign In* button any more: a single
+  **Join the Movement** button (`<details class="nav-join" id="navJoin">`) drops down **Sign in** and
+  **Register**, closing on outside click, `Escape`, after choosing an option, and — like the mobile menu —
+  never staying open when the viewport returns to the desktop layout. Below 960 px the panel becomes a static
+  block inside the mobile menu so both options stay full-width and tappable.
+- **Leadership** sits between *Live* and *Contact* in the primary navigation (and in the mobile menu).
 
 ## Performance
 
@@ -601,13 +611,44 @@ The six “Vision for 2027–2031” cards on the home page are **not hard-coded
   (`aria-current="page"`), previous/next navigation, a contact CTA and a standard **404** for unknown or
   unpublished slugs. The AI assistant now cites these pages (`/manifesto/<slug>`) in its source lines.
 
+## Campaign leadership directory
+
+`/leadership` is a DB-driven directory of campaign officials, ordered by the **hierarchy position** the
+administration assigns.
+
+- **Model.** `LeadershipOfficial` → table `leadership_officials`: `fullName`, `designation`,
+  `scope` (`state` | `zonal` | `lga` | `ward` | `polling_unit`), `zone`, `lga`, `ward`, `pollingUnit`,
+  `phone`, `email`, `imagePath`, `sortOrder` (= hierarchy position, lower first) and `isPublished`.
+  The table is created by the normal `sequelize.sync()` boot; no manual migration is needed.
+- **Public page (`views/public/leadership.ejs`).** **State officials are shown by default.** Level tabs
+  (State / Zonal / LGAs / Wards / Polling Units, each with a live count) sit above a filter bar with a
+  free-text search (name, designation, zone, LGA, ward, polling unit, phone, e-mail — every token must match)
+  and `zone` / `lga` / `ward` / `polling_unit` selects built from the values actually stored. Filters are
+  plain GET parameters, so the page works without JavaScript, is linkable and is crawlable:
+  `/leadership?scope=ward&lga=Gboko&q=agent`. Unknown values simply return the empty state.
+- **Cards** show the portrait (or the official's initials on a green gradient), the hierarchy number, the
+  designation pill, the full name, the zone/LGA/ward/polling-unit line and `tel:` / `mailto:` contact links.
+- **Admin → Leadership (`/admin/leadership`, `views/admin/leadership-manager.ejs`).** One create form plus a
+  grouped list (State, Zonal, LGA, Ward, Polling Unit) where each official can be edited, hidden/shown or
+  deleted; photos upload through the shared content-uploader and are removed with the record.
+- **Permissions.** The `leadership` module ships `view`, `create`, `edit`, `delete` and `publish`; the Super
+  Admin role receives all five and Content Editor gets them too. The public page is open, every admin route is
+  guarded by `requireAdmin` + `requirePermission('leadership.*')`, and the sidebar/quick actions only show the
+  entry to roles that hold the module.
+
 ## Home hero layout
 
 - **Lede line breaks.** The hero copy is rendered as six deliberate lines:
   `Official campaign home` / `for the re-election of` / **`His Excellency,`** / **`Reverend Father Dr`** /
-  `Hyacinth Iormem Alia,` / `Executive Governor of Benue State.` The two middle lines live in
+  **`Hyacinth Iormem Alia`** / `Executive Governor of Benue State.` The two middle lines live in
   `<span class="hero__lede-accent">` and get their own style — 900 weight, uppercase, letter-spaced and
   **flag blue `#57C8FD`** with a soft glow — so the title stands out from the white body text.
+  The candidate’s name sits in `<span class="hero__lede-name">`: a **red flag panel**
+  (`linear-gradient(135deg,#ba0606,#ED1111)`), 900 weight at `1.14em`, white type and a red glow, so it is the
+  single heaviest element in the hero.
+- **Scale.** The copy is deliberately large and heavy: `.hero__brand` `clamp(2.2rem, 6.2vw, 3.6rem)`/900,
+  `.hero__title-sub` `clamp(1rem, 2vw, 1.22rem)`/800 and `.hero__lede` `1.2rem`/600 (mobile keeps
+  `.8rem`/600 so it stays bold but fits).
 - `.hero__lede` → `.hero__actions` → `.hero__meta` are stacked with **~0.2 rem** between them on screens
   ≤ 820 px. (The home page used to re-apply 2 rem / 2.5 rem desktop margins *after* the shared stylesheet,
   which is why the gaps survived on mobile; those rules now use tight values and the mobile block wins.)
@@ -625,12 +666,14 @@ The six “Vision for 2027–2031” cards on the home page are **not hard-coded
 - The stage is **taller than before** (`--hero-ratio:3/4` instead of the old `4/5`; desktop cap raised from
   420 px to **440 px**; mobile `4/3` with `max-height:34svh` instead of the old `16/9` / 29svh).
 - `home.ejs` measures each slide: a very tall picture grows the frame a little further (`--hero-ratio` is
-  clamped between `2/3` and `3/4`), landscape pictures keep the base shape, and `object-fit:cover` still
-  fills the frame exactly as before.
-- The slider’s `max-width` is set inline to `min(layout cap, natural image width)`, so the container is
-  **never wider than the image** it displays, while the width stays constant between slides. The layout cap
-  is re-measured (debounced) on resize and the values are recomputed on `load` / `loadedmetadata` /
-  slide change.
+  clamped between `2/3` and `3/4`), landscape pictures keep the base shape, and `object-fit:cover` fills the
+  frame exactly.
+- **The picture always fills the container.** The slider keeps the full column width (up to the 440 px cap)
+  and the media is `display:block; width:100%; height:100%; object-fit:cover`, with `#04231a` behind it. The
+  earlier `min(layout cap, natural image width)` `max-width` — which left an empty strip beside the picture
+  on devices whose photo was narrower than the column — has been removed, so there is no dead space on the
+  right (or anywhere else) at any screen size. The ratio is recomputed (debounced) on resize and on
+  `load` / `loadedmetadata` / slide change.
 
 ## Brand wordmark
 

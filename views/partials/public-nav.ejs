@@ -20,6 +20,7 @@
         <li><a href="/scorecard" class="<%= currentPath === '/scorecard' ? 'is-active' : '' %>">Scorecard</a></li>
         <li><a href="/media" class="<%= currentPath === '/media' ? 'is-active' : '' %>">Media</a></li>
         <li><a href="/live" class="<%= currentPath === '/live' ? 'is-active' : '' %>">Live</a></li>
+        <li><a href="/leadership" class="<%= currentPath === '/leadership' ? 'is-active' : '' %>">Leadership</a></li>
         <li><a href="/contact" class="<%= currentPath === '/contact' ? 'is-active' : '' %>">Contact</a></li>
       </ul>
       <div class="site-nav__cta">
@@ -30,8 +31,21 @@
             <button type="submit" class="btn btn--primary btn--sm">Sign Out</button>
           </form>
         <% } else { %>
-          <a href="/login" class="btn btn--outline btn--sm">Sign In</a>
-          <a href="/register" class="btn btn--primary btn--sm">Join the Movement</a>
+          <details class="nav-join" id="navJoin">
+            <summary class="btn btn--primary btn--sm nav-join__summary">
+              Join the Movement <span class="nav-join__caret" aria-hidden="true">▾</span>
+            </summary>
+            <div class="nav-join__menu">
+              <a href="/login" class="nav-join__link">
+                <span class="nav-join__icon" aria-hidden="true">→</span>
+                <span><strong>Sign in</strong><br><small>Already with the movement</small></span>
+              </a>
+              <a href="/register" class="nav-join__link">
+                <span class="nav-join__icon" aria-hidden="true">＋</span>
+                <span><strong>Register</strong><br><small>Join as a supporter</small></span>
+              </a>
+            </div>
+          </details>
         <% } %>
       </div>
     </nav>
@@ -55,6 +69,27 @@
   .site-nav__menu a:hover{color:var(--green-700);background:var(--green-50);}
   .site-nav__menu a.is-active{color:var(--green-800);background:var(--green-100);font-weight:600;}
   .site-nav__cta{display:flex;align-items:center;gap:.5rem;}
+  /* "Join the Movement" dropdown (Sign in / Register) */
+  .nav-join{position:relative;}
+  .nav-join__summary{list-style:none;cursor:pointer;gap:.4rem;}
+  .nav-join__summary::-webkit-details-marker{display:none;}
+  .nav-join__summary::marker{content:'';}
+  .nav-join__caret{font-size:.78em;line-height:1;transition:transform .2s ease;}
+  .nav-join[open] .nav-join__caret{transform:rotate(180deg);}
+  .nav-join__menu{
+    position:absolute;right:0;top:calc(100% + .55rem);z-index:960;min-width:230px;
+    display:flex;flex-direction:column;gap:.15rem;padding:.45rem;
+    background:#fff;border:1px solid rgba(6,61,34,.1);border-radius:var(--radius);
+    box-shadow:0 20px 44px rgba(6,61,34,.18);animation:navJoinIn .18s ease;
+  }
+  @keyframes navJoinIn{from{opacity:0;transform:translateY(-5px);}to{opacity:1;transform:translateY(0);}}
+  .nav-join__link{display:flex;align-items:center;gap:.6rem;padding:.6rem .7rem;border-radius:var(--radius-sm);color:var(--ink-700);}
+  .nav-join__link strong{font-size:.9rem;font-weight:700;color:var(--ink-900);}
+  .nav-join__link small{font-size:.74rem;color:var(--ink-500);}
+  .nav-join__link:hover,.nav-join__link:focus-visible{background:var(--green-50);}
+  .nav-join__link:hover strong,.nav-join__link:focus-visible strong{color:var(--green-800);}
+  .nav-join__icon{display:grid;place-items:center;width:26px;height:26px;flex:0 0 auto;border-radius:50%;background:var(--green-100);color:var(--green-800);font-size:.8rem;font-weight:800;}
+  .nav-join__link:focus-visible{outline:2px solid var(--green-600);outline-offset:2px;}
   .inline-form{display:inline;margin:0;}
   .site-nav__toggle{display:none;flex-direction:column;justify-content:center;align-items:center;gap:5px;width:42px;height:42px;background:none;border:none;border-radius:var(--radius-sm);cursor:pointer;padding:0;}
   .site-nav__toggle span{display:block;width:22px;height:2px;background:var(--ink-900);border-radius:2px;transition:transform .25s,opacity .25s;}
@@ -70,6 +105,9 @@
     .site-nav__menu a{display:block;padding:.7rem .55rem;font-size:.92rem;}
     .site-nav__cta{flex-direction:column;align-items:stretch;width:100%;margin-top:.85rem;gap:.45rem;}
     .site-nav__cta .btn,.site-nav__cta .inline-form,.site-nav__cta .inline-form .btn{width:100%;font-size:.8rem;padding:.6rem .5rem;line-height:1.2;text-align:center;white-space:normal;}
+    .nav-join{width:100%;}
+    .nav-join__summary{justify-content:center;}
+    .nav-join__menu{position:static;min-width:0;margin-top:.4rem;box-shadow:none;border-color:rgba(6,61,34,.08);}
     .site-nav__toggle{display:flex;}
   }
 </style>
@@ -108,6 +146,14 @@
     const onWideChange=(e)=>{ if(!e.matches)closeMenu(); };
     if(wide.addEventListener)wide.addEventListener('change',onWideChange);
     else if(wide.addListener)wide.addListener(onWideChange);
+  }
+
+  /* "Join the Movement" dropdown: close on outside click, Escape or after choosing. */
+  const navJoin=document.getElementById('navJoin');
+  if(navJoin){
+    document.addEventListener('click',(e)=>{ if(navJoin.open && !navJoin.contains(e.target)) navJoin.open=false; });
+    document.addEventListener('keydown',(e)=>{ if(e.key==='Escape') navJoin.open=false; });
+    navJoin.querySelectorAll('a').forEach(a=>a.addEventListener('click',()=>{ navJoin.open=false; }));
   }
 
   /* hide the brand image if it cannot be loaded (keeps the header tidy) */

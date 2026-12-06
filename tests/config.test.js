@@ -73,7 +73,7 @@ test('the schema is complete (migrations and the new scorecard comments table)',
   );
   const names = tables.map((row) => row.name);
   ['users', 'administrators', 'site_settings', 'scorecard_publications', 'scorecard_pages',
-    'scorecard_project_comments', 'contact_messages', 'email_templates', 'ai_configuration']
+    'scorecard_project_comments', 'contact_messages', 'email_templates', 'ai_configuration', 'leadership_officials']
     .forEach((table) => assert.ok(names.includes(table), `missing table: ${table}`));
 
   const columns = await query(
@@ -81,6 +81,31 @@ test('the schema is complete (migrations and the new scorecard comments table)',
     [process.env.DB_NAME, 'show_on_teaser']
   );
   assert.equal(columns.length, 2, 'show_on_teaser must exist on publications and projects');
+});
+
+test('the leadership module ships view/create/edit/delete/publish permissions', async () => {
+  const rows = await query('SELECT action FROM permissions WHERE module = ?', ['leadership']);
+  const actions = rows.map((row) => row.action);
+  ['create', 'delete', 'edit', 'publish', 'view']
+    .forEach((action) => assert.ok(actions.includes(action), `missing permission: leadership.${action}`));
+
+  const granted = await query(
+    'SELECT p.action AS action FROM permissions p '
+    + 'JOIN role_permissions rp ON rp.permission_id = p.id '
+    + 'JOIN roles r ON r.id = rp.role_id '
+    + 'WHERE p.module = ? AND r.slug = ?',
+    ['leadership', 'super-admin']
+  );
+  assert.equal(granted.length, 5, 'the super administrator does not hold every leadership permission');
+
+  const editors = await query(
+    'SELECT p.action AS action FROM permissions p '
+    + 'JOIN role_permissions rp ON rp.permission_id = p.id '
+    + 'JOIN roles r ON r.id = rp.role_id '
+    + 'WHERE p.module = ? AND r.slug = ?',
+    ['leadership', 'content-editor']
+  );
+  assert.ok(editors.length >= 3, 'the content editor role cannot manage the leadership directory');
 });
 
 test('the super administrator was seeded from .env', async () => {

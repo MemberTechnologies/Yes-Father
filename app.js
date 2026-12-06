@@ -58,7 +58,7 @@ const HOST = process.env.HOST || '0.0.0.0';
 const APP_URL = process.env.APP_URL || 'http://localhost:3000';
 /* Bumped with every release. Logged at startup and exposed by /healthz so a
    deployment can prove which build is actually running. */
-const APP_REVISION = process.env.APP_REVISION || '2026-12-06-r17';
+const APP_REVISION = process.env.APP_REVISION || '2026-12-06-r18';
 
 /* ---------------------------------------------------------------------------
    AI model defaults.
@@ -579,6 +579,28 @@ db.CampaignEvent = sequelize.define(
   { tableName: 'campaign_events' }
 );
 
+/* Campaign leadership directory: state → zonal → LGA → ward → polling unit.
+   `sortOrder` is the hierarchy position the administration assigns (lower = higher rank). */
+db.LeadershipOfficial = sequelize.define(
+  'LeadershipOfficial',
+  {
+    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+    fullName: { type: DataTypes.STRING(160), allowNull: false },
+    designation: { type: DataTypes.STRING(160), allowNull: false },
+    scope: { type: DataTypes.ENUM('state', 'zonal', 'lga', 'ward', 'polling_unit'), allowNull: false, defaultValue: 'state' },
+    zone: { type: DataTypes.STRING(120), allowNull: true },
+    lga: { type: DataTypes.STRING(160), allowNull: true },
+    ward: { type: DataTypes.STRING(160), allowNull: true },
+    pollingUnit: { type: DataTypes.STRING(160), allowNull: true },
+    phone: { type: DataTypes.STRING(40), allowNull: true },
+    email: { type: DataTypes.STRING(190), allowNull: true },
+    imagePath: { type: DataTypes.STRING(500), allowNull: true },
+    sortOrder: { type: DataTypes.INTEGER, defaultValue: 0 },
+    isPublished: { type: DataTypes.BOOLEAN, defaultValue: true },
+  },
+  { tableName: 'leadership_officials' }
+);
+
 db.Notification = sequelize.define(
   'Notification',
   {
@@ -842,6 +864,11 @@ async function seedPermissions() {
     { module: 'scorecard', action: 'edit', label: 'Edit scorecard' },
     { module: 'scorecard', action: 'publish', label: 'Publish scorecard' },
     { module: 'scorecard', action: 'delete', label: 'Delete scorecard content' },
+    { module: 'leadership', action: 'view', label: 'View leadership officials' },
+    { module: 'leadership', action: 'create', label: 'Add leadership officials' },
+    { module: 'leadership', action: 'edit', label: 'Edit leadership officials' },
+    { module: 'leadership', action: 'delete', label: 'Delete leadership officials' },
+    { module: 'leadership', action: 'publish', label: 'Publish leadership officials' },
     { module: 'media', action: 'view', label: 'View media library' },
     { module: 'media', action: 'create', label: 'Upload media' },
     { module: 'media', action: 'edit', label: 'Edit media' },
@@ -906,7 +933,7 @@ async function seedRoles() {
 
   const contentEditor = await db.Role.findOne({ where: { slug: 'content-editor' } });
   if (contentEditor) {
-    const perms = await db.Permission.findAll({ where: { module: { [Op.in]: ['dashboard', 'about', 'manifesto', 'scorecard', 'news', 'events', 'profile'] } } });
+    const perms = await db.Permission.findAll({ where: { module: { [Op.in]: ['dashboard', 'about', 'manifesto', 'scorecard', 'news', 'events', 'leadership', 'profile'] } } });
     await contentEditor.setPermissions(perms);
   }
 
@@ -1622,6 +1649,8 @@ const MULTIPART_UPLOAD_ROUTES = [
   /^\/admin\/scorecard\/publication\/\d+\/image$/,
   /^\/admin\/events$/,
   /^\/admin\/events\/\d+\/image$/,
+  /^\/admin\/leadership$/,
+  /^\/admin\/leadership\/\d+$/,
   /^\/admin\/site-config\/portrait$/,
   /^\/admin\/site-config\/hero$/,
 ];
@@ -2371,6 +2400,63 @@ app.get('/manifesto/:slug', async (req, res, next) => {
       sectors,
       previousSector: index > 0 ? sectors[index - 1] : null,
       nextSector: index < sectors.length - 1 ? sectors[index + 1] : null,
+    });
+  } catch (err) { next(err); }
+});
+
+/* Campaign leadership directory. State officials are shown by default; the page
+   also filters by level, zone, LGA, ward, polling unit and free-text search, and
+   every card is ordered by the hierarchy position set in the admin. */
+app.get('/leadership', async (req, res, next) => {
+  try {
+    const LEVELS = ['state', 'zonal', 'lga', 'ward', 'polling_unit'];
+    const scope = LEVELS.includes(String(req.query.scope)) ? String(req.query.scope) : 'state';
+    const pick = (value, max) => String(value || '').trim().slice(0, max);
+    const filters = {
+      q: pick(req.query.q, 80),
+      zone: pick(req.query.zone, 120),
+      lga: pick(req.query.lga, 160),
+      ward: pick(req.query.ward, 160),
+      pollingUnit: pick(req.query.polling_unit, 160),
+    };
+
+    const all = await db.LeadershipOfficial.findAll({
+      where: { isPublished: true },
+      order: [['sortOrder', 'ASC'], ['id', 'ASC']],
+    });
+
+    const unique = (values) => [...new Set(values.filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b)));
+    const options = {
+      zones: unique(all.map((row) => row.zone)),
+      lgas: unique(all.map((row) => row.lga)),
+      wards: unique(all.map((row) => row.ward)),
+      pollingUnits: unique(all.map((row) => row.pollingUnit)),
+    };
+
+    const counts = { state: 0, zonal: 0, lga: 0, ward: 0, polling_unit: 0 };
+    all.forEach((row) => { counts[row.scope] = (counts[row.scope] || 0) + 1; });
+
+    const tokens = filters.q.toLowerCase().split(/\s+/).filter(Boolean);
+    const officials = all.filter((row) => {
+      if (row.scope !== scope) return false;
+      if (filters.zone && row.zone !== filters.zone) return false;
+      if (filters.lga && row.lga !== filters.lga) return false;
+      if (filters.ward && row.ward !== filters.ward) return false;
+      if (filters.pollingUnit && row.pollingUnit !== filters.pollingUnit) return false;
+      if (!tokens.length) return true;
+      const haystack = [row.fullName, row.designation, row.zone, row.lga, row.ward, row.pollingUnit, row.phone, row.email]
+        .filter(Boolean).join(' ').toLowerCase();
+      return tokens.every((token) => haystack.includes(token));
+    });
+
+    res.render('public/leadership', {
+      title: `Campaign Leadership — ${APP_NAME}`,
+      officials,
+      scope,
+      filters,
+      options,
+      counts,
+      total: all.length,
     });
   } catch (err) { next(err); }
 });
@@ -3829,6 +3915,90 @@ app.post('/admin/manifesto/:id/delete', requireAdmin, requirePermission('manifes
     await db.ManifestoSector.destroy({ where: { id: req.params.id } });
     req.flash('success', 'Manifesto sector deleted.');
     res.redirect('/admin/manifesto');
+  } catch (err) { next(err); }
+});
+
+/* Leadership directory (state → zonal → LGA → ward → polling unit).
+   Every route is permission-guarded: only administrators holding
+   leadership.view / .create / .edit / .delete / .publish can manage officials. */
+function readOfficialForm(body = {}) {
+  const LEVELS = ['state', 'zonal', 'lga', 'ward', 'polling_unit'];
+  const values = {
+    fullName: sanitizePlainText(body.fullName, 160),
+    designation: sanitizePlainText(body.designation, 160),
+    scope: LEVELS.includes(String(body.scope)) ? String(body.scope) : 'state',
+    zone: sanitizePlainText(body.zone, 120) || null,
+    lga: sanitizePlainText(body.lga, 160) || null,
+    ward: sanitizePlainText(body.ward, 160) || null,
+    pollingUnit: sanitizePlainText(body.pollingUnit, 160) || null,
+    phone: sanitizePlainText(body.phone, 40) || null,
+    email: null,
+    sortOrder: parseInt(body.sortOrder, 10) || 0,
+    isPublished: String(body.isPublished) === 'true' || body.isPublished === true,
+  };
+  if (!values.fullName) return { error: 'Full name is required.' };
+  if (!values.designation) return { error: 'Designation is required.' };
+  const rawEmail = String(body.email || '').trim();
+  if (rawEmail && !validator.isEmail(rawEmail)) return { error: 'Please enter a valid email address.' };
+  values.email = rawEmail ? rawEmail.toLowerCase() : null;
+  return { values };
+}
+
+app.get('/admin/leadership', requireAdmin, requirePermission('leadership.view'), async (req, res, next) => {
+  try {
+    const officials = await db.LeadershipOfficial.findAll({ order: [['sortOrder', 'ASC'], ['id', 'ASC']] });
+    res.render('admin/leadership-manager', { title: `Leadership — ${APP_NAME}`, layout: false, officials, activeModule: 'leadership' });
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/leadership', requireAdmin, requirePermission('leadership.create'), contentImageMiddleware, csrfAfterUpload, async (req, res, next) => {
+  try {
+    const { values, error } = readOfficialForm(req.body);
+    if (error) { req.flash('error', error); return res.redirect('/admin/leadership'); }
+    const official = await db.LeadershipOfficial.create({ ...values, imagePath: contentImagePath(req) });
+    await db.ActivityLog.create({ actorType: 'admin', actorId: req.admin.id, action: 'leadership.create', module: 'leadership', targetId: String(official.id), ipHash: hashIp(req.ip) });
+    req.flash('success', `${official.fullName} added to the leadership directory.`);
+    res.redirect('/admin/leadership');
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/leadership/:id', requireAdmin, requirePermission('leadership.edit'), contentImageMiddleware, csrfAfterUpload, async (req, res, next) => {
+  try {
+    const official = await db.LeadershipOfficial.findByPk(req.params.id);
+    if (!official) { req.flash('error', 'Official not found.'); return res.redirect('/admin/leadership'); }
+    const { values, error } = readOfficialForm(req.body);
+    if (error) { req.flash('error', error); return res.redirect('/admin/leadership'); }
+    Object.assign(official, values);
+    const newImage = contentImagePath(req);
+    if (newImage) { removeContentImage(official.imagePath); official.imagePath = newImage; }
+    if (String(req.body.removeImage) === 'true' && !newImage) { removeContentImage(official.imagePath); official.imagePath = null; }
+    await official.save();
+    await db.ActivityLog.create({ actorType: 'admin', actorId: req.admin.id, action: 'leadership.edit', module: 'leadership', targetId: String(official.id), ipHash: hashIp(req.ip) });
+    req.flash('success', 'Official updated.');
+    res.redirect('/admin/leadership');
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/leadership/:id/toggle-publish', requireAdmin, requirePermission('leadership.publish'), async (req, res, next) => {
+  try {
+    const official = await db.LeadershipOfficial.findByPk(req.params.id);
+    if (!official) { req.flash('error', 'Official not found.'); return res.redirect('/admin/leadership'); }
+    official.isPublished = !official.isPublished;
+    await official.save();
+    req.flash('success', `${official.fullName} is now ${official.isPublished ? 'visible' : 'hidden'} on the public leadership page.`);
+    res.redirect('/admin/leadership');
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/leadership/:id/delete', requireAdmin, requirePermission('leadership.delete'), async (req, res, next) => {
+  try {
+    const official = await db.LeadershipOfficial.findByPk(req.params.id);
+    if (!official) { req.flash('error', 'Official not found.'); return res.redirect('/admin/leadership'); }
+    removeContentImage(official.imagePath);
+    await official.destroy();
+    await db.ActivityLog.create({ actorType: 'admin', actorId: req.admin.id, action: 'leadership.delete', module: 'leadership', targetId: String(req.params.id), ipHash: hashIp(req.ip) });
+    req.flash('success', 'Official removed from the leadership directory.');
+    res.redirect('/admin/leadership');
   } catch (err) { next(err); }
 });
 

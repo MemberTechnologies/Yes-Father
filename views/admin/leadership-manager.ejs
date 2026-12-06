@@ -1,0 +1,234 @@
+<%- include('../partials/admin-header', { title: title, activeModule: activeModule }) %>
+
+<% if (flash.success && flash.success.length) { %>
+  <div class="flash flash--success"><% flash.success.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+<% if (flash.error && flash.error.length) { %>
+  <div class="flash flash--error"><% flash.error.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+
+<%
+  const scopeLabels = { state: 'State', zonal: 'Zonal', lga: 'LGA', ward: 'Ward', polling_unit: 'Polling Unit' };
+  const grouped = ['state', 'zonal', 'lga', 'ward', 'polling_unit'].map((key) => ({
+    key,
+    label: scopeLabels[key],
+    rows: (officials || []).filter((row) => row.scope === key),
+  }));
+%>
+
+<section class="card">
+  <div class="card__head">
+    <div>
+      <h2 style="margin:0;">Add a leadership official</h2>
+      <p style="margin:.25rem 0 0;color:var(--ink-500);font-size:.85rem;">Full name and designation are required. The hierarchy position decides the order on the public leadership page.</p>
+    </div>
+  </div>
+  <form action="/admin/leadership" method="POST" enctype="multipart/form-data">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label" for="newFullName">Full name *</label>
+        <input id="newFullName" type="text" name="fullName" class="form-input" required maxlength="160" placeholder="e.g. Hon. Terwase Aondoakaa">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="newDesignation">Designation *</label>
+        <input id="newDesignation" type="text" name="designation" class="form-input" required maxlength="160" placeholder="e.g. State Coordinator">
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label" for="newScope">Level *</label>
+        <select id="newScope" name="scope" class="form-select" required>
+          <option value="state">State</option>
+          <option value="zonal">Zonal</option>
+          <option value="lga">LGA</option>
+          <option value="ward">Ward</option>
+          <option value="polling_unit">Polling Unit Agent</option>
+        </select>
+        <p class="form-help">The public page shows state officials by default; visitors switch levels with the tabs.</p>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="newZone">Zone</label>
+        <input id="newZone" type="text" name="zone" class="form-input" maxlength="120" placeholder="e.g. Zone A">
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label" for="newLga">LGA</label>
+        <input id="newLga" type="text" name="lga" class="form-input" maxlength="160" placeholder="e.g. Gboko">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="newWard">Ward</label>
+        <input id="newWard" type="text" name="ward" class="form-input" maxlength="160" placeholder="e.g. Ward 4">
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label" for="newPu">Polling unit</label>
+        <input id="newPu" type="text" name="pollingUnit" class="form-input" maxlength="160" placeholder="e.g. PU 012 — LGEA Primary School">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="newSort">Hierarchy position</label>
+        <input id="newSort" type="number" name="sortOrder" class="form-input" value="0" min="0" max="9999">
+        <p class="form-help">Lower numbers appear first. Leave gaps (10, 20, 30…) so officials can be inserted later.</p>
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label" for="newPhone">Contact number</label>
+        <input id="newPhone" type="tel" name="phone" class="form-input" maxlength="40" placeholder="e.g. 0803 000 0000">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="newEmail">Email address</label>
+        <input id="newEmail" type="email" name="email" class="form-input" maxlength="190" placeholder="e.g. official@yes-father.com">
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label" for="newImage">Photo <span style="color:var(--ink-500);font-weight:400;">(optional)</span></label>
+        <input id="newImage" type="file" name="imageFile" accept="image/*" class="form-input">
+        <p class="form-help">Portrait images look best. Without a photo the card shows the official's initials.</p>
+      </div>
+      <div class="form-group" style="display:flex;align-items:flex-end;">
+        <label class="form-check"><input type="checkbox" name="isPublished" value="true" checked> Show on the public leadership page</label>
+      </div>
+    </div>
+    <button type="submit" class="btn btn--primary">Add official</button>
+  </form>
+</section>
+
+<section class="card card--flat">
+  <div class="card__head" style="padding:1.15rem 1.5rem;margin:0;border-bottom:1px solid rgba(6,61,34,.08);">
+    <div>
+      <h2 style="margin:0;">Leadership directory</h2>
+      <p style="margin:.25rem 0 0;color:var(--ink-500);font-size:.85rem;"><%= officials.length %> official<%= officials.length === 1 ? '' : 's' %> — ordered by hierarchy position. <a href="/leadership" target="_blank" rel="noopener">View the public leadership page ↗</a></p>
+    </div>
+  </div>
+  <% if (!officials || officials.length === 0) { %>
+    <div class="empty-state"><p>No officials yet. Add the first one above.</p></div>
+  <% } else { %>
+    <% grouped.forEach((group) => { %>
+      <% if (group.rows.length) { %>
+        <div class="official-group">
+          <h3 class="official-group__title"><%= group.label %> <span><%= group.rows.length %></span></h3>
+          <div class="sector-list">
+            <% group.rows.forEach((o) => { %>
+              <details class="sector-item">
+                <summary>
+                  <div class="sector-item__head">
+                    <span class="sector-item__icon"><%= (o.fullName || '?').trim().charAt(0).toUpperCase() %></span>
+                    <strong><%= o.fullName %></strong>
+                    <span class="text-muted"><%= o.designation %></span>
+                    <span class="badge <%= o.isPublished ? 'badge--green' : 'badge--gray' %>"><%= o.isPublished ? 'Shown' : 'Hidden' %></span>
+                    <span class="text-muted">position: <%= o.sortOrder %></span>
+                  </div>
+                </summary>
+                <div class="sector-item__body">
+                  <form action="/admin/leadership/<%= o.id %>" method="POST" enctype="multipart/form-data" style="padding:1rem 1.25rem;">
+                    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                    <div class="form-row">
+                      <div class="form-group">
+                        <label class="form-label">Full name *</label>
+                        <input type="text" name="fullName" class="form-input" value="<%= o.fullName %>" maxlength="160" required>
+                      </div>
+                      <div class="form-group">
+                        <label class="form-label">Designation *</label>
+                        <input type="text" name="designation" class="form-input" value="<%= o.designation %>" maxlength="160" required>
+                      </div>
+                    </div>
+                    <div class="form-row">
+                      <div class="form-group">
+                        <label class="form-label">Level</label>
+                        <select name="scope" class="form-select">
+                          <option value="state" <%= o.scope === 'state' ? 'selected' : '' %>>State</option>
+                          <option value="zonal" <%= o.scope === 'zonal' ? 'selected' : '' %>>Zonal</option>
+                          <option value="lga" <%= o.scope === 'lga' ? 'selected' : '' %>>LGA</option>
+                          <option value="ward" <%= o.scope === 'ward' ? 'selected' : '' %>>Ward</option>
+                          <option value="polling_unit" <%= o.scope === 'polling_unit' ? 'selected' : '' %>>Polling Unit Agent</option>
+                        </select>
+                      </div>
+                      <div class="form-group">
+                        <label class="form-label">Zone</label>
+                        <input type="text" name="zone" class="form-input" value="<%= o.zone || '' %>" maxlength="120">
+                      </div>
+                    </div>
+                    <div class="form-row">
+                      <div class="form-group">
+                        <label class="form-label">LGA</label>
+                        <input type="text" name="lga" class="form-input" value="<%= o.lga || '' %>" maxlength="160">
+                      </div>
+                      <div class="form-group">
+                        <label class="form-label">Ward</label>
+                        <input type="text" name="ward" class="form-input" value="<%= o.ward || '' %>" maxlength="160">
+                      </div>
+                    </div>
+                    <div class="form-row">
+                      <div class="form-group">
+                        <label class="form-label">Polling unit</label>
+                        <input type="text" name="pollingUnit" class="form-input" value="<%= o.pollingUnit || '' %>" maxlength="160">
+                      </div>
+                      <div class="form-group">
+                        <label class="form-label">Hierarchy position</label>
+                        <input type="number" name="sortOrder" class="form-input" value="<%= o.sortOrder %>" min="0" max="9999">
+                      </div>
+                    </div>
+                    <div class="form-row">
+                      <div class="form-group">
+                        <label class="form-label">Contact number</label>
+                        <input type="tel" name="phone" class="form-input" value="<%= o.phone || '' %>" maxlength="40">
+                      </div>
+                      <div class="form-group">
+                        <label class="form-label">Email address</label>
+                        <input type="email" name="email" class="form-input" value="<%= o.email || '' %>" maxlength="190">
+                      </div>
+                    </div>
+                    <div class="form-row">
+                      <div class="form-group">
+                        <label class="form-label">Photo</label>
+                        <input type="file" name="imageFile" accept="image/*" class="form-input">
+                        <% if (o.imagePath) { %>
+                          <label class="form-check" style="margin-top:.4rem;"><input type="checkbox" name="removeImage" value="true"> Remove the current photo</label>
+                        <% } %>
+                      </div>
+                      <div class="form-group" style="display:flex;align-items:flex-end;">
+                        <label class="form-check"><input type="checkbox" name="isPublished" value="true" <%= o.isPublished ? 'checked' : '' %>> Show on the public leadership page</label>
+                      </div>
+                    </div>
+                    <button type="submit" class="btn btn--primary btn--sm">Save changes</button>
+                  </form>
+                  <div style="display:flex;flex-wrap:wrap;gap:.5rem;padding:0 1.25rem 1rem;">
+                    <form action="/admin/leadership/<%= o.id %>/toggle-publish" method="POST" class="inline-form">
+                      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                      <button type="submit" class="btn btn--outline btn--sm"><%= o.isPublished ? 'Hide from public page' : 'Show on public page' %></button>
+                    </form>
+                    <form action="/admin/leadership/<%= o.id %>/delete" method="POST" class="inline-form" onsubmit="return confirm('Remove this official from the leadership directory?');">
+                      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                      <button type="submit" class="btn btn--danger btn--sm">Delete</button>
+                    </form>
+                  </div>
+                </div>
+              </details>
+            <% }); %>
+          </div>
+        </div>
+      <% } %>
+    <% }); %>
+  <% } %>
+</section>
+
+<style>
+  .official-group{margin:0 0 .6rem;}
+  .official-group__title{display:flex;align-items:center;gap:.5rem;margin:1.1rem 1.5rem .55rem;font-family:var(--font-display);font-size:1rem;font-weight:800;color:var(--green-800);}
+  .official-group__title span{display:inline-grid;place-items:center;min-width:24px;height:22px;padding:0 .4rem;border-radius:999px;background:var(--green-100);color:var(--green-800);font-size:.75rem;}
+  .text-muted{color:var(--ink-500);font-size:.78rem;}
+  .sector-list{display:flex;flex-direction:column;}
+  .sector-item{border-bottom:1px solid rgba(6,61,34,.06);}
+  .sector-item:last-child{border-bottom:none;}
+  .sector-item>summary{padding:.85rem 1.5rem;cursor:pointer;list-style:none;}
+  .sector-item>summary::-webkit-details-marker{display:none;}
+  .sector-item__head{display:flex;align-items:center;gap:.65rem;font-size:.9rem;flex-wrap:wrap;}
+  .sector-item__icon{font-size:1.15rem;}
+  .sector-item[open]>summary{background:var(--green-50);}
+</style>
+
+<%- include('../partials/admin-footer') %>

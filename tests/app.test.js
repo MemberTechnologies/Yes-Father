@@ -20,7 +20,7 @@ test.after(async () => {
   await stopServer(server);
 });
 
-const PUBLIC_PAGES = ['/', '/about', '/manifesto', '/scorecard', '/media', '/live', '/contact', '/login', '/register'];
+const PUBLIC_PAGES = ['/', '/about', '/manifesto', '/scorecard', '/media', '/live', '/leadership', '/contact', '/login', '/register'];
 
 test('GET /healthz reports a connected, running instance', async () => {
   const res = await fetch(`${server.base}/healthz`);
@@ -125,11 +125,23 @@ test('home hero lede is broken into the requested lines with a distinct accent b
   assert.ok(start > -1, 'hero lede missing');
   const lede = html.slice(start, html.indexOf('</p>', start));
   ['Official campaign home', 'for the re-election of', 'His Excellency,', 'Reverend Father Dr',
-    'Hyacinth Iormem Alia,', 'Executive Governor of Benue State.']
+    'Hyacinth Iormem Alia', 'Executive Governor of Benue State.']
     .forEach((line) => assert.ok(lede.includes(line), `missing lede line: ${line}`));
   assert.equal((lede.match(/<br>/g) || []).length, 5, 'expected exactly five line breaks');
   assert.match(lede, /<span class="hero__lede-accent">His Excellency,<br>Reverend Father Dr<\/span>/, 'the two accent lines are not grouped');
   assert.match(html, /\.hero__lede-accent\{[^}]*font-weight:900[^}]*color:var\(--blue-400/, 'the accent block has no unique style');
+  /* the candidate's name lives in its own high-contrast container */
+  assert.match(lede, /<span class="hero__lede-name">Hyacinth Iormem Alia<\/span>/, 'the name is not in its own container');
+  assert.match(html, /\.hero__lede-name\{[^}]*background:linear-gradient\(135deg,var\(--red-500,#ba0606\),#ED1111\)/, 'the name container has no red panel');
+  assert.match(html, /\.hero__lede-name\{[^}]*font-weight:900/, 'the name container is not the heaviest weight');
+});
+
+test('the hero copy is larger and bolder than the original', async () => {
+  const { html } = await new Session().get('/');
+  assert.match(html, /\.hero__brand\{[^}]*font-size:clamp\(2\.2rem,6\.2vw,3\.6rem\)/, 'the brand line was not enlarged');
+  assert.match(html, /\.hero__title-sub\{[^}]*font-size:clamp\(1rem,2vw,1\.22rem\);font-weight:800/, 'the tagline was not enlarged/bolded');
+  assert.match(html, /\.hero__lede\{[^}]*font-size:1\.2rem;font-weight:600/, 'the lede was not enlarged/bolded');
+  assert.match(html, /@media\(max-width:820px\)\{[\s\S]{0,400}?\.hero__lede\{[^}]*font-weight:600/, 'the mobile lede lost its weight');
 });
 
 test('the wordmark reads "Yes, Father" everywhere and the header subtitle is red and heavy', async () => {
@@ -145,16 +157,20 @@ test('the wordmark reads "Yes, Father" everywhere and the header subtitle is red
   assert.ok(html.includes('Gov. H.I. Alia 2027–2031'), 'the header subtitle text is missing');
 });
 
-test('the hero media frame is taller, ratio-aware and never wider than the image', async () => {
+test('the hero media frame is taller and ratio-aware, and the picture always fills it', async () => {
   const { html } = await new Session().get('/');
   assert.match(html, /\.hero-slider\{--hero-ratio:3\/4/, 'the base frame ratio was not raised');
-  assert.match(html, /\.hero-slider__stage\{position:relative;aspect-ratio:var\(--hero-ratio,3\/4\)/, 'stage does not use the ratio variable');
+  assert.match(html, /\.hero-slider__stage\{position:relative;width:100%;background:#04231a;aspect-ratio:var\(--hero-ratio,3\/4\);\}/, 'stage does not use the ratio variable');
   assert.match(html, /\.hero-slider\{width:100%;max-width:440px;\}/, 'the desktop width cap was not increased');
   assert.match(html, /@media\(max-width:820px\)\{[\s\S]{0,900}?\.hero-slider\{--hero-ratio:4\/3/, 'no taller mobile ratio');
   assert.match(html, /--hero-ratio,4\/3\);max-height:34svh/, 'the mobile frame height was not increased');
   assert.match(html, /var MIN_RATIO = 2 \/ 3/, 'no clamp for very tall media');
   assert.match(html, /stage\.style\.setProperty\('--hero-ratio'/, 'the stage ratio is never updated');
-  assert.match(html, /slider\.style\.maxWidth = Math\.round\(Math\.min\(layoutCap, w\)\)/, 'the container is not capped at the image width');
+  /* The frame is never narrowed to the picture's own pixel width any more —
+     that is what left an empty strip beside the image on some devices. */
+  assert.ok(!/slider\.style\.maxWidth/.test(html), 'the container is still narrowed to the image width');
+  assert.ok(!/layoutCap/.test(html), 'the layout-cap measurement still narrows the frame');
+  assert.match(html, /\.hero-slide__media\{display:block;width:100%;height:100%;object-fit:cover;\}/, 'the media no longer covers the frame');
 });
 
 test('mobile hero action buttons are larger and bolder', async () => {
@@ -448,5 +464,176 @@ test('signup, sign-in, failed sign-in and a published event all send mail', asyn
   await query('DELETE FROM contact_messages WHERE email = ?', [email]);
   await query('DELETE FROM campaign_events WHERE title = ?', [eventTitle]);
   await query('DELETE FROM users WHERE email = ?', [email]);
+});
+
+test('the header drops the Sign In button and turns "Join the Movement" into a dropdown', async () => {
+  const session = new Session();
+  for (const page of ['/', '/about', '/manifesto', '/leadership', '/contact', '/login']) {
+    const { html } = await session.get(page);
+    assert.ok(!/>Sign In</.test(html), `${page} still renders a Sign In button`);
+    assert.ok(html.includes('id="navJoin"'), `${page} has no Join dropdown`);
+    assert.match(html, /<summary class="btn btn--primary btn--sm nav-join__summary">/, `${page} dropdown summary is not the primary button`);
+    assert.ok(html.includes('href="/login"'), `${page} dropdown is missing the sign-in option`);
+    assert.ok(html.includes('href="/register"'), `${page} dropdown is missing the register option`);
+    assert.ok(html.includes('href="/leadership"'), `${page} navigation is missing the Leadership link`);
+  }
+  const { html } = await session.get('/');
+  assert.match(html, /\.nav-join__menu\{[^}]*position:absolute[^}]*right:0/, 'the dropdown panel is not anchored under the button');
+  assert.match(html, /navJoin\.open=false/, 'the dropdown never closes on outside click');
+  assert.match(html, /@media\(max-width:960px\)\{[\s\S]{0,2000}?\.nav-join__menu\{position:static/, 'the dropdown does not collapse inside the mobile menu');
+});
+
+test('the leadership page defaults to state officials and filters by level, area and search', async () => {
+  const stamp = Date.now();
+  const stateId = (await query(
+    'INSERT INTO leadership_officials (full_name, designation, scope, zone, phone, email, sort_order, is_published, created_at, updated_at) VALUES (?,?,?,?,?,?,?,1,NOW(),NOW())',
+    [`QA State Official ${stamp}`, 'State Coordinator', 'state', 'Zone A', '08030000001', 'state@yes-father.test', 10]
+  )).insertId;
+  const wardId = (await query(
+    'INSERT INTO leadership_officials (full_name, designation, scope, zone, lga, ward, polling_unit, phone, email, sort_order, is_published, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,1,NOW(),NOW())',
+    [`QA Ward Official ${stamp}`, 'Ward Agent', 'ward', 'Zone A', 'Gboko', 'Ward 4', 'PU 012', '08030000002', 'ward@yes-father.test', 20]
+  )).insertId;
+
+  try {
+    const session = new Session();
+    const defaultView = await session.get('/leadership');
+    assert.equal(defaultView.status, 200);
+    assert.ok(defaultView.html.includes(`QA State Official ${stamp}`), 'state officials are not shown by default');
+    assert.ok(!defaultView.html.includes(`QA Ward Official ${stamp}`), 'ward officials must not appear in the default view');
+    assert.ok(defaultView.html.includes('lead-card__designation'), 'cards have no designation badge');
+    assert.ok(defaultView.html.includes('href="tel:08030000001"'), 'the contact number is not dialable');
+    assert.ok(defaultView.html.includes('href="mailto:state@yes-father.test"'), 'the e-mail address is not a mailto link');
+    assert.ok(defaultView.html.includes('lead-tab is-active'), 'no level tab is marked active');
+    ['All zones', 'All LGAs', 'All wards', 'All polling units']
+      .forEach((label) => assert.ok(defaultView.html.includes(label), `the ${label} filter is missing`));
+
+    const wardView = await session.get('/leadership?scope=ward&lga=Gboko&ward=Ward%204');
+    assert.ok(wardView.html.includes(`QA Ward Official ${stamp}`), 'the ward/LGA filters did not return the ward official');
+    assert.ok(!wardView.html.includes(`QA State Official ${stamp}`), 'the state official leaked into the ward view');
+
+    const search = await session.get(`/leadership?scope=ward&q=${encodeURIComponent('ward agent')}`);
+    assert.ok(search.html.includes(`QA Ward Official ${stamp}`), 'free-text search did not match the designation');
+
+    const empty = await session.get('/leadership?scope=state&q=zzz-no-such-official');
+    assert.ok(empty.html.includes('No officials match this view'), 'the empty state is missing');
+  } finally {
+    await query('DELETE FROM leadership_officials WHERE id IN (?,?)', [stateId, wardId]);
+  }
+});
+
+test('leadership officials follow the hierarchy position set in the admin', async () => {
+  const stamp = Date.now();
+  const lower = (await query(
+    'INSERT INTO leadership_officials (full_name, designation, scope, sort_order, is_published, created_at, updated_at) VALUES (?,?,?,?,1,NOW(),NOW())',
+    [`QA Junior Official ${stamp}`, 'Deputy Director', 'state', 90]
+  )).insertId;
+  const higher = (await query(
+    'INSERT INTO leadership_officials (full_name, designation, scope, sort_order, is_published, created_at, updated_at) VALUES (?,?,?,?,1,NOW(),NOW())',
+    [`QA Senior Official ${stamp}`, 'Director General', 'state', 1]
+  )).insertId;
+  const hidden = (await query(
+    'INSERT INTO leadership_officials (full_name, designation, scope, sort_order, is_published, created_at, updated_at) VALUES (?,?,?,?,0,NOW(),NOW())',
+    [`QA Hidden Official ${stamp}`, 'Adviser', 'state', 0]
+  )).insertId;
+
+  try {
+    const { html } = await new Session().get('/leadership');
+    const senior = html.indexOf(`QA Senior Official ${stamp}`);
+    const junior = html.indexOf(`QA Junior Official ${stamp}`);
+    assert.ok(senior > -1 && junior > -1, 'the hierarchy fixtures are missing from the page');
+    assert.ok(senior < junior, 'the lower hierarchy position was not rendered first');
+    assert.ok(!html.includes(`QA Hidden Official ${stamp}`), 'unpublished officials are shown publicly');
+  } finally {
+    await query('DELETE FROM leadership_officials WHERE id IN (?,?,?)', [lower, higher, hidden]);
+  }
+});
+
+test('only permitted admins can add, edit, publish and delete leadership officials', async () => {
+  /* anonymous visitors cannot even reach the manager */
+  const anonGet = await new Session().get('/admin/leadership');
+  assert.equal(anonGet.status, 302, 'the leadership manager is reachable without signing in');
+  assert.match(String(anonGet.location), /\/admin\/login$/);
+  const anonPost = await new Session().post('/admin/leadership', { fullName: 'Anonymous', designation: 'Intruder' });
+  assert.ok([302, 403].includes(anonPost.status), `an anonymous create answered ${anonPost.status}`);
+  assert.equal((await query('SELECT id FROM leadership_officials WHERE full_name = ?', ['Anonymous'])).length, 0, 'an anonymous create reached the database');
+
+  const session = new Session();
+  const loginPage = await session.get('/admin/login');
+  const signIn = await session.post('/admin/login', {
+    _csrf: extractCsrf(loginPage.html),
+    email: process.env.SUPER_ADMIN_EMAIL,
+    password: process.env.SUPER_ADMIN_PASSWORD,
+  });
+  assert.equal(signIn.status, 302, 'the administrator could not sign in');
+
+  const manager = await session.get('/admin/leadership');
+  assert.equal(manager.status, 200, 'the leadership manager does not render');
+  assert.ok(manager.html.includes('Add a leadership official'), 'the create form is missing');
+  assert.ok(manager.html.includes('Hierarchy position'), 'the hierarchy field is missing');
+  assert.ok(manager.html.includes('/leadership'), 'the manager does not link to the public page');
+
+  const stamp = Date.now();
+  const created = await session.post('/admin/leadership', {
+    _csrf: extractCsrf(manager.html),
+    fullName: `QA Managed Official ${stamp}`,
+    designation: 'LGA Coordinator',
+    scope: 'lga',
+    zone: 'Zone B',
+    lga: 'Otukpo',
+    ward: 'Ward 2',
+    pollingUnit: 'PU 7',
+    phone: '08039998888',
+    email: 'managed@yes-father.test',
+    sortOrder: '12',
+    isPublished: 'true',
+  });
+  assert.equal(created.status, 302, 'creating an official did not redirect');
+
+  const stored = await query('SELECT * FROM leadership_officials WHERE full_name = ?', [`QA Managed Official ${stamp}`]);
+  assert.equal(stored.length, 1, 'the official was not stored');
+  const id = stored[0].id;
+  assert.equal(stored[0].scope, 'lga');
+  assert.equal(stored[0].is_published, 1);
+
+  try {
+    const publicPage = await new Session().get('/leadership?scope=lga&lga=Otukpo');
+    assert.ok(publicPage.html.includes(`QA Managed Official ${stamp}`), 'the new official is not on the public page');
+    assert.ok(publicPage.html.includes('href="mailto:managed@yes-father.test"'), 'the official e-mail is missing publicly');
+
+    const refreshed = await session.get('/admin/leadership');
+    const edited = await session.post(`/admin/leadership/${id}`, {
+      _csrf: extractCsrf(refreshed.html),
+      fullName: `QA Managed Official ${stamp} II`,
+      designation: 'Zonal Coordinator',
+      scope: 'zonal',
+      zone: 'Zone B',
+      lga: 'Otukpo',
+      ward: '',
+      pollingUnit: '',
+      phone: '08039998888',
+      email: 'managed@yes-father.test',
+      sortOrder: '3',
+      isPublished: 'true',
+    });
+    assert.equal(edited.status, 302, 'editing an official did not redirect');
+    const afterEdit = await query('SELECT full_name, scope, designation, sort_order FROM leadership_officials WHERE id = ?', [id]);
+    assert.equal(afterEdit[0].full_name, `QA Managed Official ${stamp} II`, 'the name edit was not saved');
+    assert.equal(afterEdit[0].scope, 'zonal', 'the level edit was not saved');
+    assert.equal(afterEdit[0].sort_order, 3, 'the hierarchy position was not saved');
+
+    const toggle = await session.post(`/admin/leadership/${id}/toggle-publish`, { _csrf: extractCsrf(refreshed.html) });
+    assert.equal(toggle.status, 302, 'the publish toggle did not redirect');
+    const hidden = await query('SELECT is_published FROM leadership_officials WHERE id = ?', [id]);
+    assert.equal(hidden[0].is_published, 0, 'the publish toggle did not hide the official');
+    const publicAfterHide = await new Session().get('/leadership?scope=zonal');
+    assert.ok(!publicAfterHide.html.includes(`QA Managed Official ${stamp} II`), 'a hidden official is still public');
+
+    const removed = await session.post(`/admin/leadership/${id}/delete`, { _csrf: extractCsrf(refreshed.html) });
+    assert.equal(removed.status, 302, 'deleting an official did not redirect');
+    const gone = await query('SELECT id FROM leadership_officials WHERE id = ?', [id]);
+    assert.equal(gone.length, 0, 'the official was not deleted');
+  } finally {
+    await query('DELETE FROM leadership_officials WHERE id = ?', [id]);
+  }
 });
 
