@@ -1,13 +1,18 @@
 <%
   const roleSlugs = (currentAdmin && currentAdmin.roles) ? currentAdmin.roles.map(r => r.slug) : [];
   const isSuper = currentAdmin && currentAdmin.isSuperAdmin;
+  const moduleAccess = (typeof adminModuleAccess !== 'undefined' && adminModuleAccess) ? adminModuleAccess : null;
   function canSee(module) {
     if (isSuper) return true;
+    /* The links a role may see come from its permissions (`<module>.view`), so a
+       permitted administrator only gets the modules their role(s) grant. */
+    if (moduleAccess) return moduleAccess.has(module);
     const roleModuleMap = {
       'content-editor': ['dashboard','about','manifesto','scorecard','news','events','leadership'],
       'media-manager': ['dashboard','media','live'],
       'communications-officer': ['dashboard','contact_messages','news','events'],
       'election-officer': ['dashboard','election','profile'],
+      'electoral-agent': ['dashboard','election','profile'],
     };
     return roleSlugs.some(r => (roleModuleMap[r] || []).includes(module));
   }
@@ -25,7 +30,9 @@
     ]},
     { group: 'Election', links: [
       { module: 'election', href: '/admin/election', icon: '◎', label: 'Election Dashboard' },
+      { module: 'election', href: '/admin/election/settings', icon: '✎', label: 'Election Settings' },
       { module: 'election', href: '/admin/election/results', icon: '▥', label: 'Results & Publishing' },
+      { module: 'election', href: '/admin/election/results/compare', icon: '⇄', label: 'Compare Submissions' },
       { module: 'election', href: '/admin/election/upload', icon: '⇧', label: 'Upload Result' },
       { module: 'election', href: '/admin/election/agents', icon: '⚑', label: 'Agents & Assignments' },
       { module: 'election', href: '/admin/election/incidents', icon: '⚠', label: 'Situation Room' },

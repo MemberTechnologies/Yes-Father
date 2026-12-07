@@ -11,7 +11,10 @@
   <div class="card__head" style="padding:1.15rem 1.5rem;margin:0;border-bottom:1px solid rgba(6,61,34,.08);">
     <div>
       <h2 style="margin:0;">Registered users</h2>
-      <p style="margin:.25rem 0 0;color:var(--ink-500);font-size:.85rem;"><%= users.length %> supporter account<%= users.length === 1 ? '' : 's' %>. Showing up to 500 most recent.</p>
+      <p style="margin:.25rem 0 0;color:var(--ink-500);font-size:.85rem;">
+        <%= users.length %> supporter account<%= users.length === 1 ? '' : 's' %>. Showing up to 500 most recent.
+        <% if (canAssignRoles) { %>Edit a user to grant admin-dashboard roles — an Electoral Agent must be tied to the area they cover.<% } %>
+      </p>
     </div>
   </div>
 
@@ -29,13 +32,26 @@
             <th>Email</th>
             <th>Phone</th>
             <th>Verified</th>
+            <th>Admin access</th>
             <th>Status</th>
             <th>Registered</th>
             <th class="actions">Actions</th>
           </tr>
         </thead>
         <tbody>
-          <% users.forEach(u => { %>
+          <% users.forEach(u => {
+               const access = adminByEmail ? adminByEmail.get(String(u.email).toLowerCase()) : null;
+               const payload = {
+                 id: u.id,
+                 fullName: u.fullName,
+                 email: u.email,
+                 phone: u.phone || '',
+                 gender: u.gender || '',
+                 isActive: !!u.isActive,
+                 roleIds: access ? access.roleIds : [],
+                 chain: access ? access.chain : {},
+                 assignedName: access ? access.assignedName : '',
+               }; %>
             <tr>
               <td><strong><%= u.fullName %></strong><br><span class="text-muted"><%= u.gender || '—' %></span></td>
               <td><%= u.email %></td>
@@ -44,16 +60,29 @@
                 <% if (u.isEmailVerified) { %><span class="badge badge--green">Verified</span><% } else { %><span class="badge badge--gray">Unverified</span><% } %>
               </td>
               <td>
+                <% if (access && access.roleNames.length) { %>
+                  <span class="badge badge--gold"><%= access.roleNames.join(', ') %></span>
+                  <% if (access.assignedName) { %><br><span class="text-muted"><%= access.assignedName %></span><% } %>
+                <% } else { %>
+                  <span class="text-muted">Supporter only</span>
+                <% } %>
+              </td>
+              <td>
                 <% if (u.isActive) { %><span class="badge badge--green">Active</span><% } else { %><span class="badge badge--red">Disabled</span><% } %>
               </td>
               <td><span class="text-muted"><%= new Date(u.createdAt).toLocaleDateString('en-GB') %></span></td>
               <td class="actions">
+                <button type="button" class="btn btn--xs btn--outline" data-user-edit="<%= JSON.stringify(payload) %>">Edit</button>
                 <form action="/admin/users/<%= u.id %>/toggle-active" method="POST" style="display:inline;">
                   <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-                  <button type="submit" class="btn btn--xs <%= u.isActive ? 'btn--danger' : 'btn--primary' %>">
-                    <%= u.isActive ? 'Disable' : 'Enable' %>
-                  </button>
+                  <button type="submit" class="btn btn--xs <%= u.isActive ? 'btn--danger' : 'btn--primary' %>"><%= u.isActive ? 'Disable' : 'Enable' %></button>
                 </form>
+                <% if (canDelete) { %>
+                  <form action="/admin/users/<%= u.id %>/delete" method="POST" style="display:inline;" onsubmit="return confirm('Delete this user and any admin access they hold? This cannot be undone.');">
+                    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                    <button type="submit" class="btn btn--xs btn--danger">Delete</button>
+                  </form>
+                <% } %>
               </td>
             </tr>
           <% }); %>
@@ -63,8 +92,176 @@
   <% } %>
 </section>
 
+
+<div class="user-modal" id="userModal" hidden>
+  <div class="user-modal__backdrop" data-user-close></div>
+  <div class="user-modal__panel" role="dialog" aria-modal="true" aria-labelledby="userModalTitle">
+    <div class="user-modal__head">
+      <h3 id="userModalTitle">Edit user</h3>
+      <button type="button" class="user-modal__close" data-user-close aria-label="Close">✕</button>
+    </div>
+    <form method="POST" id="userForm" action="/admin/users">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Full name *</label>
+          <input type="text" name="fullName" id="uf-name" class="form-input" maxlength="160" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Email *</label>
+          <input type="email" name="email" id="uf-email" class="form-input" maxlength="160" required>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Phone</label>
+          <input type="text" name="phone" id="uf-phone" class="form-input" maxlength="40">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Gender</label>
+          <select name="gender" id="uf-gender" class="form-select">
+            <option value="">Not specified</option>
+            <option value="male">Male</option>
+            <option value="female">Female</option>
+          </select>
+        </div>
+        <div class="form-group" style="display:flex;align-items:flex-end;">
+          <label class="form-check"><input type="checkbox" name="isActive" value="true" id="uf-active"> Account active</label>
+        </div>
+      </div>
+
+      <% if (canAssignRoles) { %>
+        <fieldset class="user-roles">
+          <legend>Admin dashboard roles</legend>
+          <p class="form-help">Leave every role unticked to keep this user a supporter with no admin access.</p>
+          <% roles.forEach(function (role) { %>
+            <label class="form-check">
+              <input type="checkbox" name="roleIds" value="<%= role.id %>" data-role-id="<%= role.id %>" data-role-slug="<%= role.slug %>">
+              <span><strong><%= role.name %></strong><% if (role.description) { %> <span class="text-muted">— <%= role.description %></span><% } %></span>
+            </label>
+          <% }); %>
+        </fieldset>
+
+        <div class="user-area" id="userArea" hidden>
+          <p class="form-help" style="margin-top:0;">Choose the area this agent covers — the deepest level you pick is the assignment.</p>
+          <div class="form-row">
+            <% levels.forEach(function (lvl) {
+                 const parent = parentLevel[lvl]; %>
+              <div class="form-group">
+                <label class="form-label"><%= levelLabels[lvl] %></label>
+                <select name="<%= lvl %>" id="ue-<%= lvl %>" class="form-select"
+                        data-cascade-level="<%= lvl %>" data-cascade-parent="<%= parent ? 'ue-' + parent : '' %>"
+                        data-cascade-label="<%= levelLabels[lvl] %>" data-cascade-plural="<%= levelLabels[lvl] %>s"
+                        <%= lvl === 'state' ? '' : 'disabled' %>>
+                  <option value=""><%= lvl === 'state' ? 'Choose a state' : 'Choose…' %></option>
+                  <% if (lvl === 'state') { (options.state || []).forEach(function (item) { %>
+                    <option value="<%= item.id %>"><%= item.name %></option>
+                  <% }); } %>
+                </select>
+              </div>
+            <% }); %>
+          </div>
+        </div>
+      <% } %>
+
+      <div class="user-modal__foot">
+        <button type="button" class="btn btn--outline" data-user-close>Cancel</button>
+        <button type="submit" class="btn btn--primary">Save user</button>
+      </div>
+    </form>
+  </div>
+
 <style>
   .text-muted{color:var(--ink-500);font-size:.78rem;}
+  .user-modal{position:fixed;inset:0;z-index:1500;display:grid;place-items:center;}
+  .user-modal[hidden]{display:none;}
+  .user-modal__backdrop{position:absolute;inset:0;background:rgba(4,26,18,.55);}
+  .user-modal__panel{position:relative;width:min(860px,94vw);max-height:90vh;overflow-y:auto;background:#fff;border-radius:20px;box-shadow:0 30px 70px rgba(4,26,18,.35);padding:1.15rem 1.3rem 1.3rem;}
+  .user-modal__head{display:flex;align-items:center;justify-content:space-between;margin-bottom:.85rem;}
+  .user-modal__head h3{margin:0;}
+  .user-modal__close{background:var(--green-50);border:none;width:32px;height:32px;border-radius:50%;cursor:pointer;font-size:.9rem;color:var(--green-800);}
+  .user-modal__foot{display:flex;justify-content:flex-end;gap:.6rem;margin-top:1.1rem;border-top:1px solid rgba(6,61,34,.08);padding-top:.9rem;}
+  .user-roles{border:1px solid rgba(6,61,34,.12);border-radius:12px;padding:.75rem .9rem;margin:.5rem 0 .75rem;display:grid;gap:.35rem;}
+  .user-roles legend{font-size:.7rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-500);padding:0 .35rem;}
+  .user-area{border-top:1px dashed rgba(6,61,34,.16);padding-top:.75rem;}
 </style>
 
+<script>
+/* One shared edit modal: each row carries its own JSON payload, so the page has
+   a single set of cascade <select>s and no duplicate ids. */
+(function () {
+  var modal = document.getElementById('userModal');
+  if (!modal) return;
+  var form = document.getElementById('userForm');
+  var area = document.getElementById('userArea');
+  var agentSlug = '<%= electoralAgentRole ? electoralAgentRole.slug : "electoral-agent" %>';
+  var chainLevels = ['state', 'zone', 'federal', 'lga', 'state_constituency', 'ward', 'polling_unit'];
+
+  function applyChain(chain) {
+    chainLevels.forEach(function (level) {
+      var select = document.getElementById('ue-' + level);
+      if (!select || level === 'state') return;
+      select.innerHTML = '';
+      var blank = document.createElement('option');
+      blank.value = '';
+      blank.textContent = 'Choose…';
+      select.appendChild(blank);
+      if (chain && chain[level]) {
+        var option = document.createElement('option');
+        option.value = String(chain[level].id);
+        option.textContent = chain[level].name;
+        option.selected = true;
+        select.appendChild(option);
+        select.disabled = false;
+      } else {
+        select.disabled = true;
+      }
+    });
+    var stateSelect = document.getElementById('ue-state');
+    if (stateSelect) stateSelect.value = (chain && chain.state) ? String(chain.state.id) : '';
+  }
+
+  function syncArea() {
+    if (!area) return;
+    area.hidden = !Array.prototype.slice
+      .call(document.querySelectorAll('[data-role-slug="' + agentSlug + '"]'))
+      .some(function (box) { return box.checked; });
+  }
+
+  function openModal(payload) {
+    form.action = '/admin/users/' + payload.id;
+    document.getElementById('uf-name').value = payload.fullName || '';
+    document.getElementById('uf-email').value = payload.email || '';
+    document.getElementById('uf-phone').value = payload.phone || '';
+    document.getElementById('uf-gender').value = payload.gender || '';
+    document.getElementById('uf-active').checked = !!payload.isActive;
+    var selected = (payload.roleIds || []).map(String);
+    document.querySelectorAll('[data-role-id]').forEach(function (box) {
+      box.checked = selected.indexOf(box.getAttribute('data-role-id')) !== -1;
+    });
+    applyChain(payload.chain || {});
+    syncArea();
+    modal.hidden = false;
+  }
+
+  document.querySelectorAll('[data-user-edit]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      try { openModal(JSON.parse(button.getAttribute('data-user-edit'))); } catch (_) { /* ignore */ }
+    });
+  });
+  document.querySelectorAll('[data-user-close]').forEach(function (button) {
+    button.addEventListener('click', function () { modal.hidden = true; });
+  });
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape' && !modal.hidden) modal.hidden = true;
+  });
+  document.querySelectorAll('[data-role-slug]').forEach(function (box) {
+    box.addEventListener('change', syncArea);
+  });
+})();
+</script>
+
+<%- include('../partials/election-cascade') %>
 <%- include('../partials/admin-footer') %>
+
+</div>

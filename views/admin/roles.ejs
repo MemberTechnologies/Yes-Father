@@ -7,6 +7,49 @@
   <div class="flash flash--error"><% flash.error.forEach(m => { %><div><%= m %></div><% }); %></div>
 <% } %>
 
+<% if (canCreate) { %>
+  <section class="card">
+    <div class="card__head">
+      <div>
+        <h2 style="margin:0;">Add role</h2>
+        <p style="margin:.25rem 0 0;color:var(--ink-500);font-size:.85rem;">
+          Create the role here, then tick exactly which modules and actions it may use with “Edit permissions”.
+        </p>
+      </div>
+    </div>
+    <form action="/admin/roles" method="POST" style="padding:0 1.25rem 1.25rem;">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Role name *</label>
+          <input type="text" name="name" class="form-input" required maxlength="80" placeholder="e.g. Ward Results Officer">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Description</label>
+          <input type="text" name="description" class="form-input" maxlength="300" placeholder="What this role is allowed to do">
+        </div>
+      </div>
+      <details class="role-card__edit">
+        <summary class="btn btn--xs btn--outline">Pick starting permissions (optional)</summary>
+        <div class="role-card__perms">
+          <% Object.keys(groupedPermissions).forEach(moduleName => { %>
+            <div class="perm-group">
+              <h4><%= moduleName.replace(/_/g,' ') %></h4>
+              <% groupedPermissions[moduleName].forEach(p => { %>
+                <label class="form-check">
+                  <input type="checkbox" name="permissionIds" value="<%= p.id %>">
+                  <span><%= p.action %> <span class="form-help" style="display:inline;font-size:.72rem;">— <%= p.label %></span></span>
+                </label>
+              <% }); %>
+            </div>
+          <% }); %>
+        </div>
+      </details>
+      <button type="submit" class="btn btn--primary">Add role</button>
+    </form>
+  </section>
+<% } %>
+
 <section class="card">
   <div class="card__head">
     <div>
@@ -24,6 +67,7 @@
             <h3><%= role.name %> <% if (role.isSystem) { %><span class="badge badge--gray" style="font-size:.65rem;">System</span><% } %></h3>
             <% if (role.description) { %><p class="role-card__desc"><%= role.description %></p><% } %>
             <span class="role-card__count"><%= (role.permissions || []).length %> permission<%= (role.permissions || []).length === 1 ? '' : 's' %> granted</span>
+            <% if (usage[role.id]) { %><span class="role-card__count"> · assigned to <%= usage[role.id] %> administrator<%= usage[role.id] === 1 ? '' : 's' %></span><% } %>
           </div>
           <% if (role.slug === 'super-admin') { %>
             <span class="badge badge--gold">Full access</span>
@@ -50,6 +94,23 @@
                 </div>
               </details>
             </form>
+            <details class="role-card__edit">
+              <summary class="btn btn--xs btn--outline">Rename</summary>
+              <form action="/admin/roles/<%= role.id %>" method="POST" class="role-card__rename">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <label class="form-label">Role name</label>
+                <input type="text" name="name" class="form-input" value="<%= role.name %>" maxlength="80" required>
+                <label class="form-label" style="margin-top:.5rem;">Description</label>
+                <input type="text" name="description" class="form-input" value="<%= role.description || '' %>" maxlength="300">
+                <button type="submit" class="btn btn--primary btn--sm" style="margin-top:.5rem;">Save name</button>
+              </form>
+            </details>
+            <% if (canDelete && !role.isSystem) { %>
+              <form action="/admin/roles/<%= role.id %>/delete" method="POST" onsubmit="return confirm('Delete this role? Administrators still assigned to it block the deletion.');">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <button type="submit" class="btn btn--xs btn--danger">Delete role</button>
+              </form>
+            <% } %>
           <% } %>
         </div>
       </div>

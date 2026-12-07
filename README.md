@@ -10,6 +10,9 @@ It is a single Express application (`app.js`) with server-rendered EJS views and
 - **Admin console** (`/admin`) — dashboard, users, administrators, roles & permissions, news, events,
   media library, manifesto, scorecard, live streams, contact messages, email settings, AI configuration,
   social/site/security settings, activity logs, reports and profile.
+- **Election management** — per-election settings (contested parties, registered voters), agent uploads with an
+  auto-selected place, verification/publishing, cross-level discrepancy comparison, situation room and the public
+  Live/Past results tabs.
 - **"Yes Fada" AI assistant** — Google Gemini (primary) with Groq fallback and optional live web search.
 - **Live streaming** — YouTube embeds via `youtubeVideoId`; the legacy MediaMTX columns
   (`streamKey`, `playbackUrl`, `recordingUrl`) are kept for backward compatibility.
@@ -384,6 +387,58 @@ immediately. Saving with `findOrCreate` also re-creates any key that was deleted
 - Multipart uploads validate CSRF after the file is parsed (`csrfAfterUpload`) and the endpoints are
   registered in `MULTIPART_UPLOAD_ROUTES`, so the earlier “403 invalid csrf token” class of bug cannot
   return.
+
+## Election management, roles and users (r26)
+
+**Election Settings** (`/admin/election/settings`, permission `election.settings`)
+
+- Every election of the day is its own row (`elections` table): name, date, description, sort order, active flag
+  and its **own list of contested parties** (JSON on the row, editable from the checkboxes). Several elections can
+  be active at the same time; inactive ones disappear from the public results page.
+- **Registered voters per polling unit** are edited in bulk below the list: pick a ward in the cascade, type the
+  number for each polling unit and save (`POST /admin/election/settings/voters`). The same number is also editable
+  on the polling-unit row in Constituency Settings and is prefilled for the agent's ballot accounting.
+- Results are now unique per **(election, polling unit)** — `ensureElectionResultIndexes()` drops the legacy
+  single-column unique index at boot and creates `election_results(election_id, polling_unit_id)`. Rows uploaded
+  before elections existed are attached to the seeded **General Election**.
+
+**Agents upload per election** (`/admin/election/upload`)
+
+- Pick the election in the first field; the page reloads with exactly that election's parties, so the agent only
+  types the figures on the real ballot.
+- An agent **never chooses their place**: when they cover one polling unit it is preselected, otherwise the
+  polling-unit list is limited to the units under their assigned ward/LGA (`pollingUnitsWithin()`), and the
+  server still re-checks the jurisdiction on POST.
+- Every upload also writes an immutable row to `election_result_submissions` (level = the agent's assignment
+  level).
+
+**Results comparison** (`/admin/election/results/compare`, permission `election.verify`)
+
+- Groups the submissions of one election by polling unit, keeps the latest submission of each level/agent and
+  diffs the ballot accounting and every party's votes. Units reported differently by two sources are flagged with
+  the spread per figure.
+
+**Roles, users and admin access**
+
+- **Add Role** (`POST /admin/roles`, permission `roles.create`): name → slug, description and optional starting
+  permissions; custom roles can be renamed (`POST /admin/roles/:id`) and deleted (`roles.delete`) once no
+  administrator holds them. System roles stay read-only.
+- **Users tab** now has Edit and Delete for every supporter. The edit modal (one shared dialog) changes the
+  profile and assigns **admin dashboard roles**. Granting any role creates/updates a linked `administrators` row
+  with the same email and password hash, so the supporter signs in at `/admin` with their existing password.
+  Removing every role clears the links and deactivates that administrator.
+- Choosing **Electoral Agent** requires an area: the modal shows the full State → Zone → Federal → LGA → State
+  Constituency → Ward → Polling Unit cascade, and the deepest value picked becomes the `constituency_agents`
+  assignment. Saving without an area is refused.
+- The sidebar is **permission-driven** (`res.locals.adminModuleAccess`): each link is shown only when the
+  administrator holds `<module>.view`, so a user sees exactly the features their role(s) permit.
+
+**Public results**
+
+- The Live/Past results page resolves one election (explicit `?election=`, else the single active one) and shows
+  its name; an election selector appears when more than one is active.
+- All filters (cascade + search) sit behind a single **Filters** button that opens a modal on the public results page,
+  at every screen width (`.filter-shell--always`); the admin settings and comparison screens keep the cascade inline.
 
 ## Admin layout, collapsible asides and mobile ordering
 

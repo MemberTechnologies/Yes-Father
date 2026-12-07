@@ -14,6 +14,9 @@
       <p style="margin:.25rem 0 0;color:var(--ink-500);font-size:.85rem;">
         <% if (unrestricted) { %>
           You can upload for any polling unit.
+        <% } else if (assignedPlace) { %>
+          Your assigned jurisdiction is <strong><%= assignedPlace %></strong> (<%= assignedLevelLabel %>) — the polling units below are limited to it,
+          so you only need to choose the one you are reporting.
         <% } else { %>
           The dropdowns only show your assigned jurisdiction (<%= jurisdictionSize %> constituent<%= jurisdictionSize === 1 ? 'y' : 'ies' %>).
         <% } %>
@@ -29,25 +32,68 @@
   <form action="/admin/election/upload" method="POST" enctype="multipart/form-data" style="padding:0 1.25rem 1.25rem;">
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
 
-    <h3 class="up-h3">1. Where was this result recorded?</h3>
+    <h3 class="up-h3">1. Which election is this result for?</h3>
     <div class="up-grid">
-      <% levels.forEach(function (lvl) {
-           var parent = parentLevel[lvl];
-      %>
-        <label class="up-field">
-          <span><%= levelLabels[lvl] %><%= lvl === 'polling_unit' ? ' *' : '' %></span>
-          <select name="<%= lvl %>" id="up-<%= lvl %>" data-cascade-level="<%= lvl %>"
-                  data-cascade-parent="<%= parent ? 'up-' + parent : '' %>"
-                  data-cascade-label="<%= levelLabels[lvl] %>" data-cascade-plural="<%= levelLabels[lvl] %>s">
-            <option value="">All <%= levelLabels[lvl] %>s</option>
+      <label class="up-field up-field--wide">
+        <span>Election</span>
+        <select name="election" id="up-election" onchange="if (this.value) { window.location.href = '/admin/election/upload?election=' + encodeURIComponent(this.value); }">
+          <% if (!elections.length) { %><option value="">No election configured yet</option><% } %>
+          <% elections.forEach(function (item) { %>
+            <option value="<%= item.id %>" <%= election && election.id === item.id ? 'selected' : '' %>><%= item.name %><%= item.electionDate ? ' — ' + item.electionDate : '' %></option>
+          <% }); %>
+        </select>
+      </label>
+    </div>
+    <% if (!election) { %>
+      <p class="up-note">No election is active yet. A permitted administrator must add one in <a href="/admin/election/settings">Election Settings</a> before results can be uploaded.</p>
+    <% } else { %>
+      <p class="up-note">
+        <strong><%= parties.length %></strong> contested part<%= parties.length === 1 ? 'y' : 'ies' %> for this election:
+        <%= parties.map(function (party) { return party.code; }).join(' · ') %>
+      </p>
+    <% } %>
+
+    <h3 class="up-h3">2. Where was this result recorded?</h3>
+    <% if (puOptions) { %>
+      <div class="up-grid">
+        <label class="up-field up-field--wide">
+          <span>Polling unit *</span>
+          <select name="polling_unit" id="up-polling_unit" required>
+            <option value="">Choose the polling unit…</option>
+            <% puOptions.forEach(function (unit) { %>
+              <option value="<%= unit.id %>" <%= puOptions.length === 1 ? 'selected' : '' %>>
+                <%= unit.name %><%= unit.code ? ' — ' + unit.code : '' %><%= unit.registeredVoters ? ' · ' + unit.registeredVoters + ' registered' : '' %>
+              </option>
+            <% }); %>
           </select>
         </label>
-      <% }); %>
-    </div>
+      </div>
+      <% if (puOptions.length === 1) { %>
+        <p class="up-note">Your assigned polling unit is preselected — nothing else to choose.</p>
+      <% } %>
+    <% } else { %>
+      <div class="up-grid">
+        <% levels.forEach(function (lvl) {
+             var parent = parentLevel[lvl];
+        %>
+          <label class="up-field">
+            <span><%= levelLabels[lvl] %><%= lvl === 'polling_unit' ? ' *' : '' %></span>
+            <select name="<%= lvl %>" id="up-<%= lvl %>" data-cascade-level="<%= lvl %>"
+                    data-cascade-parent="<%= parent ? 'up-' + parent : '' %>"
+                    data-cascade-label="<%= levelLabels[lvl] %>" data-cascade-plural="<%= levelLabels[lvl] %>s">
+              <option value="">All <%= levelLabels[lvl] %>s</option>
+              <% if (lvl === 'state') { (options.state || []).forEach(function (item) { %>
+                <option value="<%= item.id %>"><%= item.code ? item.name + ' — ' + item.code : item.name %></option>
+              <% }); } %>
+            </select>
+          </label>
+        <% }); %>
+      </div>
+    <% } %>
 
     <h3 class="up-h3">2. Ballot accounting</h3>
     <div class="up-grid">
-      <label class="up-field"><span>Registered voters</span><input type="number" name="registeredVoters" min="0" max="5000000" value="0"></label>
+      <label class="up-field"><span>Registered voters</span><input type="number" name="registeredVoters" min="0" max="5000000" value="<%= (puOptions && puOptions.length === 1) ? (puOptions[0].registeredVoters || 0) : 0 %>"></label>
       <label class="up-field"><span>Accredited voters</span><input type="number" name="accreditedVoters" min="0" max="5000000" value="0"></label>
       <label class="up-field"><span>Valid votes</span><input type="number" name="validVotes" min="0" max="5000000" value="0"></label>
       <label class="up-field"><span>Rejected ballots</span><input type="number" name="rejectedVotes" min="0" max="5000000" value="0"></label>
@@ -88,10 +134,11 @@
     <p class="empty-state" style="margin:0;padding:1.5rem;">You have not uploaded any result yet.</p>
   <% } else { %>
     <table class="up-table">
-      <thead><tr><th>Polling unit</th><th>Ward · LGA</th><th class="num">Votes</th><th>Status</th><th>Uploaded</th></tr></thead>
+      <thead><tr><th>Election</th><th>Polling unit</th><th>Ward · LGA</th><th class="num">Votes</th><th>Status</th><th>Uploaded</th></tr></thead>
       <tbody>
         <% recent.forEach(function (row) { %>
           <tr>
+            <td><%= row.election %></td>
             <td><strong><%= row.pollingUnit %></strong></td>
             <td><%= row.ward %> · <%= row.lga %></td>
             <td class="num"><%= row.total.toLocaleString('en-GB') %></td>
@@ -109,6 +156,8 @@
 
 <style>
   .up-h3{margin:1.2rem 0 .6rem;font-size:.95rem;}
+  .up-note{margin:.4rem 0 0;font-size:.8rem;color:var(--ink-500);}
+  .up-note strong{color:var(--green-800);}
   .up-grid{display:grid;gap:.6rem;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));}
   .up-grid--parties{grid-template-columns:repeat(auto-fit,minmax(120px,1fr));}
   .up-field{display:grid;gap:.25rem;font-size:.72rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-500);}

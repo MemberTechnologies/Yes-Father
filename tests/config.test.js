@@ -74,8 +74,17 @@ test('the schema is complete (migrations and the new scorecard comments table)',
   const names = tables.map((row) => row.name);
   ['users', 'administrators', 'site_settings', 'scorecard_publications', 'scorecard_pages',
     'scorecard_project_comments', 'contact_messages', 'email_templates', 'ai_configuration', 'leadership_officials',
-    'constituencies', 'constituency_agents', 'election_results', 'election_incidents']
+    'constituencies', 'constituency_agents', 'election_results', 'election_incidents',
+    'elections', 'election_result_submissions']
     .forEach((table) => assert.ok(names.includes(table), `missing table: ${table}`));
+
+  /* r26: per-election results and the registered-voters column on polling units. */
+  const r26Columns = await query(
+    'SELECT TABLE_NAME AS t, COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ? AND COLUMN_NAME IN (?, ?)',
+    [process.env.DB_NAME, 'election_id', 'registered_voters']
+  );
+  assert.ok(r26Columns.some((row) => row.t === 'election_results' && row.c === 'election_id'), 'election_results.election_id is missing');
+  assert.ok(r26Columns.some((row) => row.t === 'constituencies' && row.c === 'registered_voters'), 'constituencies.registered_voters is missing');
 
   const columns = await query(
     'SELECT TABLE_NAME AS t, COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ? AND COLUMN_NAME = ?',
@@ -112,7 +121,7 @@ test('the leadership module ships view/create/edit/delete/publish permissions', 
 test('the election module ships its permissions and the Election Officer role', async () => {
   const rows = await query("SELECT action FROM permissions WHERE module = 'election'");
   const actions = rows.map((row) => row.action);
-  ['view', 'constituencies', 'agents', 'upload', 'verify', 'publish', 'incidents']
+  ['view', 'constituencies', 'agents', 'upload', 'verify', 'publish', 'incidents', 'settings']
     .forEach((action) => assert.ok(actions.includes(action), `missing permission: election.${action}`));
 
   const role = await query('SELECT id FROM roles WHERE slug = ?', ['election-officer']);
@@ -125,6 +134,19 @@ test('the election module ships its permissions and the Election Officer role', 
 
   const root = await query("SELECT COUNT(*) AS total FROM constituencies WHERE level = 'state'");
   assert.ok(Number(root[0].total) >= 1, 'the root state was not seeded');
+
+  /* r26: the Electoral Agent role (upload only) and the seeded default election. */
+  const agentRole = await query('SELECT id FROM roles WHERE slug = ?', ['electoral-agent']);
+  assert.equal(agentRole.length, 1, 'the Electoral Agent role is missing');
+  const agentPerms = await query(
+    'SELECT p.key AS k FROM permissions p JOIN role_permissions rp ON rp.permission_id = p.id WHERE rp.role_id = ?',
+    [agentRole[0].id]
+  );
+  const agentKeys = agentPerms.map((row) => row.k);
+  assert.ok(agentKeys.includes('election.upload') && agentKeys.includes('election.view'), 'the agent cannot upload results');
+  assert.ok(!agentKeys.includes('election.publish'), 'an agent must never be able to publish results');
+  const seededElection = await query("SELECT id FROM elections WHERE name = 'General Election'");
+  assert.equal(seededElection.length, 1, 'the default election was not seeded');
 });
 
 test('the super administrator was seeded from .env', async () => {

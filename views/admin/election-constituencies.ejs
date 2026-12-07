@@ -66,6 +66,15 @@
         <input type="number" name="sortOrder" class="form-input" min="0" max="9999" value="0">
       </div>
     </div>
+    <% if (level === 'polling_unit') { %>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Registered voters</label>
+          <input type="number" name="registeredVoters" class="form-input" min="0" max="5000000" value="0">
+          <p class="form-help">Used on the election settings screens and prefilled for the agent's ballot accounting.</p>
+        </div>
+      </div>
+    <% } %>
     <button type="submit" class="btn btn--primary">Add <%= levelLabels[level] %></button>
   </form>
 </section>
@@ -86,9 +95,14 @@
             <% if (row.code) { %><span class="badge badge--gray"><%= row.code %></span><% } %>
             <% if (!row.isActive) { %><span class="badge badge--gray">Hidden</span><% } %>
             <span class="cs-muted">order <%= row.sortOrder %></span>
+            <% if (row.level === 'polling_unit' && row.registeredVoters) { %><span class="badge badge--gray"><%= row.registeredVoters %> voters</span><% } %>
             <% if (childLevels[level]) { %>
               <a class="cs-item__link" href="/admin/election/constituencies?level=<%= childLevels[level][0] %>&parentId=<%= row.id %>">View <%= levelLabels[childLevels[level][0]] %>s →</a>
             <% } %>
+            <span class="cs-item__actions">
+              <button type="button" class="btn btn--xs btn--outline" data-cs-edit>Edit</button>
+              <button type="button" class="btn btn--xs btn--danger" data-cs-delete data-cs-name="<%= row.name %>">Delete</button>
+            </span>
           </summary>
           <div class="cs-item__body">
             <form action="/admin/election/constituencies/<%= row.id %>" method="POST">
@@ -97,11 +111,14 @@
                 <div class="form-group"><label class="form-label">Name</label><input type="text" name="name" class="form-input" value="<%= row.name %>" maxlength="160"></div>
                 <div class="form-group"><label class="form-label">Code</label><input type="text" name="code" class="form-input" value="<%= row.code || '' %>" maxlength="60"></div>
                 <div class="form-group"><label class="form-label">Sort order</label><input type="number" name="sortOrder" class="form-input" value="<%= row.sortOrder %>" min="0" max="9999"></div>
+                <% if (row.level === 'polling_unit') { %>
+                  <div class="form-group"><label class="form-label">Registered voters</label><input type="number" name="registeredVoters" class="form-input" value="<%= row.registeredVoters || 0 %>" min="0" max="5000000"></div>
+                <% } %>
                 <div class="form-group" style="display:flex;align-items:flex-end;"><label class="form-check"><input type="checkbox" name="isActive" value="true" <%= row.isActive ? 'checked' : '' %>> Active</label></div>
               </div>
               <button type="submit" class="btn btn--primary btn--sm">Save</button>
             </form>
-            <form action="/admin/election/constituencies/<%= row.id %>/delete" method="POST" onsubmit="return confirm('Delete this constituency? This cannot be undone.');" style="margin-top:.5rem;">
+            <form action="/admin/election/constituencies/<%= row.id %>/delete" method="POST" data-delete-form onsubmit="return confirm('Delete this constituency? This cannot be undone.');" style="margin-top:.5rem;">
               <input type="hidden" name="_csrf" value="<%= csrfToken %>">
               <button type="submit" class="btn btn--danger btn--sm">Delete</button>
             </form>
@@ -126,8 +143,34 @@
   .cs-item[open]>summary{background:var(--green-50);}
   .cs-item__name{font-weight:700;}
   .cs-item__link{margin-left:auto;font-size:.76rem;font-weight:700;color:var(--green-700);}
+  .cs-item__actions{display:inline-flex;gap:.35rem;}
+  .cs-item[open] .cs-item__actions{opacity:.55;}
   .cs-item__body{padding:.9rem 1.25rem 1.1rem;background:#fbfdfc;}
   .cs-muted{color:var(--ink-500);font-size:.76rem;}
 </style>
+
+<script>
+/* Explicit Edit / Delete buttons on every row (states included): Edit opens the
+   inline form, Delete submits the guarded form in the row body. */
+document.querySelectorAll('[data-cs-edit]').forEach(function (button) {
+  button.addEventListener('click', function () {
+    var details = button.closest('details');
+    if (!details) return;
+    details.open = true;
+    var field = details.querySelector('input[name="name"]');
+    if (field) { field.focus(); field.select(); }
+  });
+});
+document.querySelectorAll('[data-cs-delete]').forEach(function (button) {
+  button.addEventListener('click', function () {
+    var details = button.closest('details');
+    var form = details ? details.querySelector('form[data-delete-form]') : null;
+    if (!form) return;
+    if (window.confirm('Delete “' + (button.getAttribute('data-cs-name') || 'this constituency') + '”? This cannot be undone.')) {
+      form.submit();
+    }
+  });
+});
+</script>
 
 <%- include('../partials/admin-footer') %>

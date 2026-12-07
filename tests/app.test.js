@@ -1250,3 +1250,261 @@ test('SEO: the sector page carries Article, BreadcrumbList, Organization and Per
   assert.match(html, /<link rel="canonical" href="[^"]*\/manifesto\/education"/, 'wrong canonical');
 });
 
+test('election settings: elections carry their own contested parties and only those parties are uploaded', async () => {
+  const stamp = Date.now();
+  const tag = `ES${stamp}`;
+  const ids = {};
+  try {
+    const owner = new Session();
+    const ownerLogin = await owner.get('/admin/login');
+    await owner.post('/admin/login', {
+      _csrf: extractCsrf(ownerLogin.html),
+      email: process.env.SUPER_ADMIN_EMAIL,
+      password: process.env.SUPER_ADMIN_PASSWORD,
+    });
+
+    const settingsPage = await owner.get('/admin/election/settings');
+    assert.equal(settingsPage.status, 200, 'the election settings page did not load');
+    assert.ok(settingsPage.html.includes('Add an election'), 'the settings page has no add-election form');
+    assert.ok(settingsPage.html.includes('Registered voters per polling unit'), 'the registered-voters editor is missing');
+
+    const created = await owner.post('/admin/election/settings', {
+      _csrf: extractCsrf(settingsPage.html),
+      name: `QA Election ${tag}`,
+      electionDate: '2027-02-20',
+      description: 'QA test election',
+      isActive: 'true',
+      sortOrder: '5',
+      parties: ['APC', 'PDP'],
+    });
+    assert.equal(created.status, 302, 'creating an election did not redirect');
+
+    const electionRows = await query('SELECT id, parties, is_active FROM elections WHERE name = ?', [`QA Election ${tag}`]);
+    assert.equal(electionRows.length, 1, 'the election was not stored');
+    ids.election = electionRows[0].id;
+    assert.equal(Number(electionRows[0].is_active), 1);
+    const codes = JSON.parse(electionRows[0].parties).map((party) => party.code).sort();
+    assert.deepEqual(codes, ['APC', 'PDP'], 'the configured parties were not stored');
+
+    ids.state = (await query("SELECT id FROM constituencies WHERE level = 'state' ORDER BY id ASC LIMIT 1"))[0].id;
+    ids.ward = (await query(
+      'INSERT INTO constituencies (level, parent_id, name, sort_order, is_active, created_at, updated_at) VALUES (?,?,?,0,1,NOW(),NOW())',
+      ['ward', ids.state, `QA Settings Ward ${tag}`]
+    )).insertId;
+    ids.pu = (await query(
+      'INSERT INTO constituencies (level, parent_id, name, sort_order, is_active, created_at, updated_at) VALUES (?,?,?,0,1,NOW(),NOW())',
+      ['polling_unit', ids.ward, `QA Settings PU ${tag}`]
+    )).insertId;
+
+    const uploadPage = await owner.get(`/admin/election/upload?election=${ids.election}`);
+    assert.equal(uploadPage.status, 200, 'the upload page did not load for the new election');
+    assert.ok(uploadPage.html.includes(`QA Election ${tag}`), 'the upload page does not name the election');
+    assert.ok(uploadPage.html.includes('party_APC') && uploadPage.html.includes('party_PDP'), 'the contested parties are missing from the upload form');
+    assert.ok(!uploadPage.html.includes('party_LP'), 'a party that did not contest is offered on the upload form');
+
+    const uploaded = await owner.post('/admin/election/upload', {
+      _csrf: extractCsrf(uploadPage.html),
+      election: String(ids.election),
+      state: ids.state, ward: ids.ward, polling_unit: ids.pu,
+      registeredVoters: '120', accreditedVoters: '90', validVotes: '80', rejectedVotes: '2', totalVotesCast: '82',
+      party_APC: '50', party_PDP: '30',
+    });
+    assert.equal(uploaded.status, 302, 'the per-election upload did not redirect');
+    const stored = await query('SELECT id, election_id, party_votes FROM election_results WHERE polling_unit_id = ?', [ids.pu]);
+    assert.equal(stored.length, 1, 'the result was not stored');
+    assert.equal(Number(stored[0].election_id), Number(ids.election), 'the result is not tied to its election');
+    const votes = JSON.parse(stored[0].party_votes).map((vote) => vote.party).sort();
+    assert.deepEqual(votes, ['APC', 'PDP'], 'the result kept parties that did not contest');
+    const submissions = await query('SELECT id FROM election_result_submissions WHERE polling_unit_id = ?', [ids.pu]);
+    assert.equal(submissions.length, 1, 'the upload was not kept as a submission for comparison');
+  } finally {
+    await query('DELETE FROM election_result_submissions WHERE polling_unit_id IN (SELECT id FROM constituencies WHERE name LIKE ?)', [`%${tag}%`]);
+    await query('DELETE FROM election_results WHERE polling_unit_id IN (SELECT id FROM constituencies WHERE name LIKE ?)', [`%${tag}%`]);
+    await query('DELETE FROM constituency_agents WHERE constituency_id IN (SELECT id FROM constituencies WHERE name LIKE ?)', [`%${tag}%`]);
+    await query('DELETE FROM constituencies WHERE name LIKE ?', [`%${tag}%`]);
+    await query('DELETE FROM elections WHERE name = ?', [`QA Election ${tag}`]);
+  }
+});
+
+
+test('results comparison: submissions from different agents are diffed and discrepancies are flagged', async () => {
+  const stamp = Date.now();
+  const tag = `CMP${stamp}`;
+  const ids = {};
+  const agentEmail = `qa-compare-${stamp}@yes-father.test`;
+  try {
+    ids.state = (await query("SELECT id FROM constituencies WHERE level = 'state' ORDER BY id ASC LIMIT 1"))[0].id;
+    ids.ward = (await query(
+      'INSERT INTO constituencies (level, parent_id, name, sort_order, is_active, created_at, updated_at) VALUES (?,?,?,0,1,NOW(),NOW())',
+      ['ward', ids.state, `QA Compare Ward ${tag}`]
+    )).insertId;
+    ids.pu = (await query(
+      'INSERT INTO constituencies (level, parent_id, name, sort_order, is_active, created_at, updated_at) VALUES (?,?,?,0,1,NOW(),NOW())',
+      ['polling_unit', ids.ward, `QA Compare PU ${tag}`]
+    )).insertId;
+
+    const owner = new Session();
+    const ownerLogin = await owner.get('/admin/login');
+    await owner.post('/admin/login', {
+      _csrf: extractCsrf(ownerLogin.html),
+      email: process.env.SUPER_ADMIN_EMAIL,
+      password: process.env.SUPER_ADMIN_PASSWORD,
+    });
+
+    /* an agent limited to the ward above */
+    const adminsPage = await owner.get('/admin/administrators');
+    await owner.post('/admin/administrators', {
+      _csrf: extractCsrf(adminsPage.html),
+      fullName: `QA Compare Agent ${tag}`,
+      email: agentEmail,
+      password: 'QaAgent!2026',
+    });
+    ids.agent = (await query('SELECT id FROM administrators WHERE email = ?', [agentEmail]))[0].id;
+    const perms = await query("SELECT id FROM permissions WHERE `key` IN ('election.view','election.upload')");
+    for (const perm of perms) {
+      await query('INSERT INTO administrator_permissions (administrator_id, permission_id, created_at, updated_at) VALUES (?,?,NOW(),NOW())', [ids.agent, perm.id]);
+    }
+    await query('INSERT INTO constituency_agents (constituency_id, administrator_id, created_at, updated_at) VALUES (?,?,NOW(),NOW())', [ids.ward, ids.agent]);
+
+    const agent = new Session();
+    const agentLogin = await agent.get('/admin/login');
+    await agent.post('/admin/login', { _csrf: extractCsrf(agentLogin.html), email: agentEmail, password: 'QaAgent!2026' });
+    const agentUpload = await agent.get('/admin/election/upload');
+    const agentPost = await agent.post('/admin/election/upload', {
+      _csrf: extractCsrf(agentUpload.html),
+      polling_unit: ids.pu,
+      registeredVoters: '100', accreditedVoters: '60', validVotes: '55', rejectedVotes: '2', totalVotesCast: '57',
+      party_APC: '35', party_PDP: '20',
+    });
+    assert.equal(agentPost.status, 302, 'the agent upload failed');
+
+    /* the collation team reports different figures for the same unit */
+    const ownerUpload = await owner.get('/admin/election/upload');
+    const ownerPost = await owner.post('/admin/election/upload', {
+      _csrf: extractCsrf(ownerUpload.html),
+      state: ids.state, ward: ids.ward, polling_unit: ids.pu,
+      registeredVoters: '100', accreditedVoters: '64', validVotes: '58', rejectedVotes: '1', totalVotesCast: '59',
+      party_APC: '38', party_PDP: '20',
+    });
+    assert.equal(ownerPost.status, 302, 'the administrator upload failed');
+
+    const comparePage = await owner.get('/admin/election/results/compare');
+    assert.equal(comparePage.status, 200, 'the comparison page did not load');
+    assert.ok(comparePage.html.includes(`QA Compare PU ${tag}`), 'the polling unit is missing from the comparison');
+    assert.ok(comparePage.html.includes('discrepanc'), 'the difference between submissions was not flagged');
+    assert.ok(comparePage.html.includes('Administrator'), 'the administrator submission is missing');
+    assert.ok(comparePage.html.includes(`QA Compare Agent ${tag}`), 'the agent submission is missing');
+  } finally {
+    await query('DELETE FROM election_result_submissions WHERE polling_unit_id IN (SELECT id FROM constituencies WHERE name LIKE ?)', [`%${tag}%`]);
+    await query('DELETE FROM election_results WHERE polling_unit_id IN (SELECT id FROM constituencies WHERE name LIKE ?)', [`%${tag}%`]);
+    await query('DELETE FROM constituency_agents WHERE constituency_id IN (SELECT id FROM constituencies WHERE name LIKE ?)', [`%${tag}%`]);
+    await query('DELETE FROM constituencies WHERE name LIKE ?', [`%${tag}%`]);
+    await query('DELETE FROM administrator_permissions WHERE administrator_id IN (SELECT id FROM administrators WHERE email = ?)', [agentEmail]);
+    await query('DELETE FROM administrators WHERE email = ?', [agentEmail]);
+  }
+});
+
+
+
+
+test('roles and users: a permitted admin adds roles, and granting the agent role binds the user to an area', async () => {
+  const stamp = Date.now();
+  const tag = `RU${stamp}`;
+  const emails = { user: `qa-user-${stamp}@yes-father.test` };
+  const ids = {};
+  try {
+    const owner = new Session();
+    const ownerLogin = await owner.get('/admin/login');
+    await owner.post('/admin/login', {
+      _csrf: extractCsrf(ownerLogin.html),
+      email: process.env.SUPER_ADMIN_EMAIL,
+      password: process.env.SUPER_ADMIN_PASSWORD,
+    });
+
+    const rolesPage = await owner.get('/admin/roles');
+    assert.equal(rolesPage.status, 200, 'the roles page did not load');
+    assert.ok(rolesPage.html.includes('Add role'), 'the Add Role form is missing');
+    const createdRole = await owner.post('/admin/roles', {
+      _csrf: extractCsrf(rolesPage.html),
+      name: `QA Role ${tag}`,
+      description: 'QA only',
+    });
+    assert.equal(createdRole.status, 302, 'role creation did not redirect');
+    const roleRows = await query('SELECT id, slug FROM roles WHERE name = ?', [`QA Role ${tag}`]);
+    assert.equal(roleRows.length, 1, 'the role was not created');
+    ids.role = roleRows[0].id;
+    assert.equal(roleRows[0].slug, `qa-role-ru${stamp}`, 'the role slug is not derived from its name');
+
+    const permRow = await query("SELECT id FROM permissions WHERE `key` = 'users.view'");
+    await owner.post(`/admin/roles/${ids.role}/permissions`, {
+      _csrf: extractCsrf(rolesPage.html),
+      permissionIds: [String(permRow[0].id)],
+    });
+    const granted = await query('SELECT permission_id FROM role_permissions WHERE role_id = ?', [ids.role]);
+    assert.equal(granted.length, 1, 'the new role did not keep its permission');
+
+    const systemRole = await query("SELECT id FROM roles WHERE slug = 'content-editor'");
+    await owner.post(`/admin/roles/${systemRole[0].id}/delete`, { _csrf: extractCsrf(rolesPage.html) });
+    assert.equal((await query('SELECT id FROM roles WHERE id = ?', [systemRole[0].id])).length, 1, 'a system role was deleted');
+
+    ids.state = (await query("SELECT id FROM constituencies WHERE level = 'state' ORDER BY id ASC LIMIT 1"))[0].id;
+    ids.ward = (await query(
+      'INSERT INTO constituencies (level, parent_id, name, sort_order, is_active, created_at, updated_at) VALUES (?,?,?,0,1,NOW(),NOW())',
+      ['ward', ids.state, `QA Role Ward ${tag}`]
+    )).insertId;
+    ids.user = (await query(
+      'INSERT INTO users (uuid, full_name, email, password_hash, is_active, created_at, updated_at) VALUES (UUID(),?,?,?,1,NOW(),NOW())',
+      [`QA User ${tag}`, emails.user, '$2b$12$placeholderplaceholderplaceholderplaceholderplaceholder']
+    )).insertId;
+
+    const usersPage = await owner.get('/admin/users');
+    assert.equal(usersPage.status, 200, 'the users page did not load');
+    assert.ok(usersPage.html.includes(`QA User ${tag}`), 'the user is missing from the list');
+    assert.ok(usersPage.html.includes('data-user-edit'), 'the edit-user control is missing');
+    assert.ok(usersPage.html.includes('userModal'), 'the edit-user modal is missing');
+    ids.agentRole = (await query("SELECT id FROM roles WHERE slug = 'electoral-agent'"))[0].id;
+
+    /* an agent role without an area is refused */
+    const missingArea = await owner.post(`/admin/users/${ids.user}`, {
+      _csrf: extractCsrf(usersPage.html),
+      fullName: `QA User ${tag}`,
+      email: emails.user,
+      isActive: 'true',
+      roleIds: [String(ids.agentRole)],
+    });
+    assert.equal(missingArea.status, 302);
+    assert.equal((await query('SELECT id FROM administrators WHERE email = ?', [emails.user])).length, 0, 'an agent role was granted without an area');
+
+    const withArea = await owner.post(`/admin/users/${ids.user}`, {
+      _csrf: extractCsrf(usersPage.html),
+      fullName: `QA User ${tag}`,
+      email: emails.user,
+      isActive: 'true',
+      roleIds: [String(ids.agentRole)],
+      ward: String(ids.ward),
+    });
+    assert.equal(withArea.status, 302, 'saving the user did not redirect');
+    const linked = await query('SELECT id FROM administrators WHERE email = ?', [emails.user]);
+    assert.equal(linked.length, 1, 'no administrator access was created for the user');
+    ids.linkedAdmin = linked[0].id;
+    const assigned = await query('SELECT constituency_id FROM constituency_agents WHERE administrator_id = ?', [ids.linkedAdmin]);
+    assert.equal(assigned.length, 1, 'the agent was not tied to an area');
+    assert.equal(Number(assigned[0].constituency_id), Number(ids.ward), 'the agent was tied to the wrong area');
+
+    /* deleting the user also removes the admin access they were granted */
+    await owner.post(`/admin/users/${ids.user}/delete`, { _csrf: extractCsrf(usersPage.html) });
+    assert.equal((await query('SELECT id FROM users WHERE id = ?', [ids.user])).length, 0, 'the user was not deleted');
+    assert.equal((await query('SELECT id FROM administrators WHERE email = ?', [emails.user])).length, 0, 'the linked admin access survived the deletion');
+
+    /* the custom role can now be removed */
+    await owner.post(`/admin/roles/${ids.role}/delete`, { _csrf: extractCsrf(rolesPage.html) });
+    assert.equal((await query('SELECT id FROM roles WHERE id = ?', [ids.role])).length, 0, 'the custom role was not deleted');
+  } finally {
+    await query('DELETE FROM constituency_agents WHERE constituency_id IN (SELECT id FROM constituencies WHERE name LIKE ?)', [`%${tag}%`]);
+    await query('DELETE FROM constituencies WHERE name LIKE ?', [`%${tag}%`]);
+    await query('DELETE FROM users WHERE email = ?', [emails.user]);
+    await query('DELETE FROM administrators WHERE email = ?', [emails.user]);
+    await query('DELETE FROM role_permissions WHERE role_id IN (SELECT id FROM roles WHERE name = ?)', [`QA Role ${tag}`]);
+    await query('DELETE FROM roles WHERE name = ?', [`QA Role ${tag}`]);
+  }
+});

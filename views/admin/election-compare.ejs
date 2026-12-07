@@ -1,0 +1,120 @@
+<%- include('../partials/admin-header', { title: title, activeModule: activeModule }) %>
+
+<% if (flash.success && flash.success.length) { %>
+  <div class="flash flash--success"><% flash.success.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+<% if (flash.error && flash.error.length) { %>
+  <div class="flash flash--error"><% flash.error.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+
+<section class="card">
+  <div class="card__head">
+    <div>
+      <h2 style="margin:0;">Compare submissions across agent levels</h2>
+      <p style="margin:.25rem 0 0;color:var(--ink-500);font-size:.85rem;">
+        Every upload is kept, so the same polling unit reported by a ward agent, an LGA agent and the collation team can be
+        compared side by side. Any difference is flagged as a possible discrepancy.
+      </p>
+    </div>
+    <a href="/admin/election/results" class="btn btn--outline btn--sm">Back to results</a>
+  </div>
+
+  <div style="padding:1rem 1.25rem .25rem;" id="cmp-filters">
+    <%- include('../partials/election-filters', {
+          options: options,
+          filters: filters,
+          search: '',
+          levelLabels: levelLabels,
+          parentLevel: parentLevel,
+          filterAction: '/admin/election/results/compare',
+          filterTab: '',
+          elections: elections,
+          election: election
+        }) %>
+  </div>
+
+  <div class="cmp-summary">
+    <span><strong><%= multiLevel %></strong> polling unit<%= multiLevel === 1 ? '' : 's' %> with submissions from more than one source</span>
+    <span class="<%= discrepancies ? 'cmp-summary__alert' : 'cmp-summary__ok' %>"><strong><%= discrepancies %></strong> with discrepancies</span>
+  </div>
+
+  <% if (!comparisons.length) { %>
+    <p class="empty-state" style="margin:0;padding:1.5rem;">
+      Nothing to compare yet — a polling unit appears here once two different agents (or agent levels) submit figures for it.
+    </p>
+  <% } else { %>
+    <div class="cmp-list">
+      <% comparisons.forEach(function (item) { %>
+        <details class="cmp-item">
+          <summary>
+            <span class="cmp-item__name"><%= item.pollingUnit %></span>
+            <span class="cmp-item__meta"><%= item.ward %> · <%= item.lga %></span>
+            <span class="cmp-item__meta"><%= item.rows %> submission<%= item.rows === 1 ? '' : 's' %></span>
+            <% if (item.hasDiscrepancy) { %>
+              <span class="badge badge--red"><%= item.diffs.length %> discrepanc<%= item.diffs.length === 1 ? 'y' : 'ies' %></span>
+            <% } else { %>
+              <span class="badge badge--green">Agrees</span>
+            <% } %>
+          </summary>
+          <div class="cmp-item__body">
+            <div class="table-wrap">
+              <table class="table cmp-table">
+                <thead>
+                  <tr>
+                    <th>Figure</th>
+                    <% item.figures.forEach(function (figure) { %>
+                      <th><%= figure.label %><br><span class="cmp-time"><%= new Date(figure.createdAt).toLocaleString('en-GB') %></span></th>
+                    <% }); %>
+                    <th>Spread</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <% ['registeredVoters', 'accreditedVoters', 'validVotes', 'rejectedVotes', 'totalVotesCast'].forEach(function (field) { %>
+                    <% var diff = item.diffs.find(function (entry) { return entry.field === field; }); %>
+                    <tr class="<%= diff ? 'cmp-row--diff' : '' %>">
+                      <th><%= field.replace(/([A-Z])/g, ' $1').replace(/^./, function (c) { return c.toUpperCase(); }) %></th>
+                      <% item.figures.forEach(function (figure) { %><td><%= figure[field].toLocaleString('en-GB') %></td><% }); %>
+                      <td><%= diff ? diff.spread.toLocaleString('en-GB') : '—' %></td>
+                    </tr>
+                  <% }); %>
+                  <% parties.forEach(function (code) { %>
+                    <% var diff = item.diffs.find(function (entry) { return entry.field === 'party ' + code; }); %>
+                    <tr class="<%= diff ? 'cmp-row--diff' : '' %>">
+                      <th><%= code %></th>
+                      <% item.figures.forEach(function (figure) { %>
+                        <% var vote = figure.votes.find(function (entry) { return entry.party === code; }) || { votes: 0 }; %>
+                        <td><%= vote.votes.toLocaleString('en-GB') %></td>
+                      <% }); %>
+                      <td><%= diff ? diff.spread.toLocaleString('en-GB') : '—' %></td>
+                    </tr>
+                  <% }); %>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </details>
+      <% }); %>
+    </div>
+  <% } %>
+</section>
+
+<style>
+  #cmp-filters .ef__actions input[type="search"]{display:none;}
+  .cmp-summary{display:flex;flex-wrap:wrap;gap:1rem;align-items:center;padding:.6rem 1.25rem 1rem;font-size:.82rem;color:var(--ink-500);}
+  .cmp-summary__alert{color:#b91c1c;font-weight:700;}
+  .cmp-summary__ok{color:var(--green-700);font-weight:700;}
+  .cmp-list{display:flex;flex-direction:column;}
+  .cmp-item{border-top:1px solid rgba(6,61,34,.06);}
+  .cmp-item>summary{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem;padding:.7rem 1.25rem;cursor:pointer;list-style:none;font-size:.9rem;}
+  .cmp-item>summary::-webkit-details-marker{display:none;}
+  .cmp-item[open]>summary{background:var(--green-50);}
+  .cmp-item__name{font-weight:700;}
+  .cmp-item__meta{color:var(--ink-500);font-size:.78rem;}
+  .cmp-item__body{padding:.9rem 1.25rem 1.1rem;background:#fbfdfc;}
+  .cmp-table th,.cmp-table td{font-size:.82rem;}
+  .cmp-time{font-weight:400;color:var(--ink-500);font-size:.7rem;}
+  .cmp-row--diff{background:rgba(185,28,28,.06);}
+</style>
+
+<%- include('../partials/election-cascade') %>
+<%- include('../partials/admin-footer') %>

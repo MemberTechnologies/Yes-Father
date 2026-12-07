@@ -15,6 +15,9 @@
   var actionPath = (typeof filterAction !== 'undefined' && filterAction) ? filterAction : '/live';
   var hiddenTab = (typeof filterTab !== 'undefined' && filterTab) ? filterTab : '';
   var searchValue = (typeof search !== 'undefined' && search) ? search : '';
+  var collapsible = (typeof filterCollapsible !== 'undefined' && filterCollapsible);
+  var electionList = (typeof elections !== 'undefined' && elections) ? elections : [];
+  var activeElection = (typeof election !== 'undefined' && election) ? election : null;
   var cascadeSets = [
     ['state', 'State', 'States'],
     ['zone', 'Senatorial Zone', 'Senatorial zones'],
@@ -25,9 +28,33 @@
     ['polling_unit', 'Polling Unit', 'Polling Units'],
   ];
 %>
+<% if (collapsible) { %>
+<div class="filter-shell filter-shell--always" data-filter-shell>
+  <button type="button" class="filter-toggle" data-filter-toggle aria-controls="electionFilters" aria-expanded="false">
+    <span aria-hidden="true">⚙</span> Filters
+    <span class="filter-toggle__badge" data-filter-badge hidden></span>
+  </button>
+  <div class="filter-sheet" id="electionFilters" data-filter-sheet>
+    <div class="filter-sheet__head">
+      <strong>Filter <%= activeElection ? activeElection.name : 'results' %></strong>
+      <button type="button" class="filter-sheet__close" data-filter-close aria-label="Close filters">✕</button>
+    </div>
+<% } %>
 <form class="ef" method="GET" action="<%= actionPath %>" role="search">
   <% if (hiddenTab) { %><input type="hidden" name="tab" value="<%= hiddenTab %>"><% } %>
   <div class="ef__grid">
+    <% if (electionList.length > 1) { %>
+      <label class="ef__field" for="ef-election">
+        <span>Election</span>
+        <select id="ef-election" name="election">
+          <% electionList.forEach(function (item) { %>
+            <option value="<%= item.id %>" <%= activeElection && activeElection.id === item.id ? 'selected' : '' %>><%= item.name %></option>
+          <% }); %>
+        </select>
+      </label>
+    <% } else if (activeElection) { %>
+      <input type="hidden" name="election" value="<%= activeElection.id %>">
+    <% } %>
     <% cascadeSets.forEach(function (set) {
          var level = set[0];
          var parent = parentMap[level];
@@ -53,3 +80,11 @@
     <a class="btn btn--outline btn--sm" href="<%= actionPath %><%= hiddenTab ? '?tab=' + hiddenTab : '' %>">Reset</a>
   </div>
 </form>
+<% if (collapsible) { %>
+    <div class="filter-sheet__foot">
+      <button type="button" class="btn btn--primary btn--sm" data-filter-close>Show results</button>
+    </div>
+  </div>
+  <div class="filter-sheet__backdrop" data-filter-close hidden></div>
+</div>
+<% } %>

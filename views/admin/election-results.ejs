@@ -20,11 +20,12 @@
         Verify what agents upload, then publish — only published results appear on the public Live Results / Past Results tabs.
       </p>
     </div>
+    <a href="/admin/election/results/compare<%= election ? '?election=' + election.id : '' %>" class="btn btn--outline btn--sm">Compare submissions</a>
     <a href="<%= csvUrl %>" class="btn btn--outline btn--sm">Export CSV</a>
   </div>
 
   <div style="padding:0 1.25rem 1rem;">
-    <%- include('../partials/election-filters', { options: options, filters: filters, search: '', levelLabels: levelLabels, parentLevel: parentLevel, filterAction: '/admin/election/results', filterTab: '' }) %>
+    <%- include('../partials/election-filters', { options: options, filters: filters, search: '', levelLabels: levelLabels, parentLevel: parentLevel, filterAction: '/admin/election/results', filterTab: '', elections: elections, election: election }) %>
   </div>
 
   <div style="padding:0 1.25rem 1.25rem;display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;">
@@ -60,13 +61,14 @@
       <table class="el-table">
         <thead>
           <tr>
-            <th>Polling unit</th><th>Ward · LGA</th><th class="num">Party votes</th><th>Leading</th>
+            <th>Election</th><th>Polling unit</th><th>Ward · LGA</th><th class="num">Party votes</th><th>Leading</th>
             <th class="num">Registered</th><th>Status</th><th>Sheet</th><th></th>
           </tr>
         </thead>
         <tbody>
           <% rows.forEach(function (row) { %>
             <tr>
+              <td><small><%= row.election %></small></td>
               <td><strong><%= row.pollingUnit %></strong><br><small><%= row.zone %></small></td>
               <td><%= row.ward %><br><small><%= row.lga %></small></td>
               <td class="num"><%= row.total.toLocaleString('en-GB') %></td>

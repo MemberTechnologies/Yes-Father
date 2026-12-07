@@ -16,7 +16,22 @@
 %>
 <div class="res" data-election-results data-updated-at="<%= res.updatedAt || '' %>" data-api="<%= apiUrl %>">
 
-  <%- include('election-filters', { options: options, filters: filters, search: search, levelLabels: levelLabels, parentLevel: parentLevel, filterAction: '/live', filterTab: tab }) %>
+  <%- include('election-filters', {
+        options: options,
+        filters: filters,
+        search: search,
+        levelLabels: levelLabels,
+        parentLevel: parentLevel,
+        filterAction: '/live',
+        filterTab: tab,
+        filterCollapsible: true,
+        elections: (typeof elections !== 'undefined' ? elections : []),
+        election: (typeof election !== 'undefined' ? election : null)
+      }) %>
+
+  <% if (typeof election !== 'undefined' && election) { %>
+    <p class="res-scope"><strong><%= election.name %></strong><%= election.electionDate ? ' · ' + election.electionDate : '' %> · polling-unit collation</p>
+  <% } %>
 
   <div class="res__stats">
     <article class="res-card res-card--leader">
@@ -198,4 +213,30 @@
   .res-table tbody tr:last-child td{border-bottom:none;}
   .res-table .num{text-align:right;}
   .res-chip{display:inline-block;padding:.16rem .5rem;border-radius:999px;background:var(--green-100);color:var(--green-800);font-size:.72rem;font-weight:800;}
+  .res-scope{margin:0 0 1rem;font-size:.84rem;color:var(--ink-500);}
+  .res-scope strong{color:var(--green-800);}
+
+  /* ===== Filters collapsed into one button + modal (every screen width) ===== */
+  .filter-shell--always{display:block;position:relative;margin:0 0 1rem;}
+  .filter-shell--always .filter-toggle{display:inline-flex;}
+  .filter-shell--always .filter-sheet{
+    display:none;position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);
+    width:min(760px,94vw);max-height:88vh;overflow-y:auto;overscroll-behavior:contain;
+    z-index:1410;flex-direction:column;gap:.85rem;padding:1.1rem 1.2rem;
+    background:#fff;border-radius:20px;box-shadow:0 30px 70px rgba(4,26,18,.35);
+  }
+  .filter-shell--always .filter-sheet.is-open{display:flex;animation:resSheetIn .18s ease;}
+  @keyframes resSheetIn{from{opacity:.4;transform:translate(-50%,-46%);}to{opacity:1;transform:translate(-50%,-50%);}}
+  .filter-shell--always .filter-sheet__head,
+  .filter-shell--always .filter-sheet__foot{display:flex;}
+  .filter-shell--always .filter-sheet__head{position:static;margin:0;padding:0 0 .5rem;}
+  .filter-shell--always .filter-sheet__foot{position:static;margin:0;padding:.6rem 0 0;justify-content:flex-end;}
+  .filter-shell--always .filter-sheet__backdrop{display:block;position:fixed;inset:0;z-index:1400;background:rgba(4,26,18,.55);}
+  .filter-shell--always .filter-sheet__backdrop[hidden]{display:none;}
+  .filter-shell--always .ef{margin:0;border:none;box-shadow:none;padding:0;}
+  body.is-filter-open{overflow:hidden;}
+  @media(max-width:760px){
+    .filter-shell--always .filter-sheet{left:0;top:auto;bottom:0;transform:none;width:100%;border-radius:20px 20px 0 0;max-height:86vh;}
+    .filter-shell--always .filter-sheet.is-open{animation:none;}
+  }
 </style>

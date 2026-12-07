@@ -16,7 +16,16 @@
         <span class="el-live"><span class="dot"></span><span data-el-updated>just now</span></span>
       </p>
     </div>
-    <div style="display:flex;gap:.5rem;flex-wrap:wrap;">
+    <div style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;">
+      <% if (typeof elections !== 'undefined' && elections && elections.length > 1) { %>
+        <select id="el-election" class="form-select" style="max-width:220px;" aria-label="Election">
+          <% elections.forEach(function (item) { %>
+            <option value="<%= item.id %>" <%= election && election.id === item.id ? 'selected' : '' %>><%= item.name %></option>
+          <% }); %>
+        </select>
+      <% } else if (typeof election !== 'undefined' && election) { %>
+        <span class="badge badge--green"><%= election.name %></span>
+      <% } %>
       <a href="/admin/election/upload" class="btn btn--primary btn--sm">Upload result</a>
       <a href="/admin/election/incidents/new" class="btn btn--outline btn--sm">File incident</a>
     </div>
@@ -123,12 +132,19 @@
 /* Auto-refresh the counters (never reloads the page). */
 (function () {
   var updated = document.querySelector('[data-el-updated]');
+  var electionSelect = document.getElementById('el-election');
+  if (electionSelect) {
+    electionSelect.addEventListener('change', function () {
+      window.location.href = '/admin/election?election=' + encodeURIComponent(electionSelect.value);
+    });
+  }
+  var summaryUrl = '/admin/api/election/summary' + (electionSelect ? '?election=' + encodeURIComponent(electionSelect.value) : '');
   function set(name, value) {
     var el = document.querySelector('[data-el="' + name + '"]');
     if (el) el.textContent = value;
   }
   function poll() {
-    fetch('/admin/api/election/summary', { headers: { accept: 'application/json' } })
+    fetch(summaryUrl, { headers: { accept: 'application/json' } })
       .then(function (res) { return res.ok ? res.json() : null; })
       .then(function (data) {
         if (!data) return;
