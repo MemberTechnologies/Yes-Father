@@ -18,13 +18,23 @@
     </div>
   </div>
 
-  <nav class="cs-levels" aria-label="Constituency levels">
-    <% levels.forEach(function (lvl) { %>
-      <a class="cs-level<%= level === lvl ? ' is-active' : '' %>" href="/admin/election/constituencies?level=<%= lvl %>">
-        <%= levelLabels[lvl] %><span><%= counts[lvl] || 0 %></span>
-      </a>
-    <% }); %>
-  </nav>
+  <div class="cs-levels-wrap">
+    <label class="cs-levels-mobile">
+      <span class="visually-hidden">Constituency level</span>
+      <select class="form-select" data-cs-level-select aria-label="Constituency level">
+        <% levels.forEach(function (lvl) { %>
+          <option value="<%= lvl %>" <%= level === lvl ? 'selected' : '' %>><%= levelLabels[lvl] %> (<%= counts[lvl] || 0 %>)</option>
+        <% }); %>
+      </select>
+    </label>
+    <nav class="cs-levels" aria-label="Constituency levels">
+      <% levels.forEach(function (lvl) { %>
+        <a class="cs-level<%= level === lvl ? ' is-active' : '' %>" href="/admin/election/constituencies?level=<%= lvl %>">
+          <%= levelLabels[lvl] %><span><%= counts[lvl] || 0 %></span>
+        </a>
+      <% }); %>
+    </nav>
+  </div>
 
   <form action="/admin/election/constituencies" method="POST" style="padding:0 1.25rem 1.25rem;">
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
@@ -131,6 +141,14 @@
 
 <style>
   .cs-levels{display:flex;flex-wrap:wrap;gap:.35rem;padding:0 1.25rem 1rem;}
+  /* On phones the level pills become one dropdown, so they never overflow. */
+  .cs-levels-wrap{padding:0;}
+  .cs-levels-mobile{display:none;padding:0 1.25rem 1rem;}
+  .cs-levels-mobile .form-select{width:100%;}
+  @media(max-width:760px){
+    .cs-levels{display:none;}
+    .cs-levels-mobile{display:block;}
+  }
   .cs-level{display:inline-flex;align-items:center;gap:.4rem;padding:.45rem .8rem;border-radius:999px;background:var(--green-50);color:var(--green-800);font-size:.78rem;font-weight:800;}
   .cs-level span{display:inline-grid;place-items:center;min-width:20px;height:18px;padding:0 .3rem;border-radius:999px;background:rgba(6,61,34,.1);font-size:.66rem;}
   .cs-level.is-active{background:linear-gradient(135deg,var(--green-700),var(--green-800));color:#fff;}
@@ -152,6 +170,13 @@
 <script>
 /* Explicit Edit / Delete buttons on every row (states included): Edit opens the
    inline form, Delete submits the guarded form in the row body. */
+document.querySelectorAll('[data-cs-level-select]').forEach(function (select) {
+  select.addEventListener('change', function () {
+    if (select.value) {
+      window.location.href = '/admin/election/constituencies?level=' + encodeURIComponent(select.value);
+    }
+  });
+});
 document.querySelectorAll('[data-cs-edit]').forEach(function (button) {
   button.addEventListener('click', function () {
     var details = button.closest('details');

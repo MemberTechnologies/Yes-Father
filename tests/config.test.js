@@ -75,7 +75,7 @@ test('the schema is complete (migrations and the new scorecard comments table)',
   ['users', 'administrators', 'site_settings', 'scorecard_publications', 'scorecard_pages',
     'scorecard_project_comments', 'contact_messages', 'email_templates', 'ai_configuration', 'leadership_officials',
     'constituencies', 'constituency_agents', 'election_results', 'election_incidents',
-    'elections', 'election_result_submissions']
+    'elections', 'election_result_submissions', 'political_parties']
     .forEach((table) => assert.ok(names.includes(table), `missing table: ${table}`));
 
   /* r26: per-election results and the registered-voters column on polling units. */
@@ -121,7 +121,7 @@ test('the leadership module ships view/create/edit/delete/publish permissions', 
 test('the election module ships its permissions and the Election Officer role', async () => {
   const rows = await query("SELECT action FROM permissions WHERE module = 'election'");
   const actions = rows.map((row) => row.action);
-  ['view', 'constituencies', 'agents', 'upload', 'verify', 'publish', 'incidents', 'settings']
+  ['view', 'constituencies', 'agents', 'upload', 'verify', 'publish', 'incidents', 'settings', 'parties']
     .forEach((action) => assert.ok(actions.includes(action), `missing permission: election.${action}`));
 
   const role = await query('SELECT id FROM roles WHERE slug = ?', ['election-officer']);

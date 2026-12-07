@@ -336,8 +336,9 @@
                 <div class="card-media"><img src="<%= post.featuredImagePath %>" alt="<%= post.title %>" loading="lazy"></div>
               <% } %>
               <div class="news-card__meta"><time><%= post.publishedAt ? new Date(post.publishedAt).toLocaleDateString('en-GB', { day:'numeric', month:'long', year:'numeric' }) : '' %></time></div>
-              <h3 class="news-card__title"><%= post.title %></h3>
+              <h3 class="news-card__title"><a href="/news/<%= post.slug %>"><%= post.title %></a></h3>
               <% if (post.excerpt) { %><p class="news-card__excerpt"><%= post.excerpt %></p><% } %>
+              <a class="news-card__more" href="/news/<%= post.slug %>">Read the story →</a>
             </article>
           <% }); %>
         </div>

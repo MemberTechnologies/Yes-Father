@@ -10,7 +10,10 @@
   function partyCodesOf(election) {
     try {
       var parsed = JSON.parse(election.parties || '[]');
-      return Array.isArray(parsed) ? parsed.map(function (item) { return String(item.code || '').toUpperCase(); }) : [];
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .map(function (item) { return String((item && item.code) || item || '').toUpperCase(); })
+        .filter(Boolean);
     } catch (_) { return []; }
   }
 %>
@@ -24,7 +27,10 @@
         separate result for each election. Inactive elections are hidden from the public results page.
       </p>
     </div>
-    <a href="/admin/election/results" class="btn btn--outline btn--sm">Results &amp; Publishing</a>
+    <div style="display:flex;gap:.5rem;flex-wrap:wrap;">
+      <a href="/admin/election/parties" class="btn btn--outline btn--sm">Political Parties</a>
+      <a href="/admin/election/results" class="btn btn--outline btn--sm">Results &amp; Publishing</a>
+    </div>
   </div>
 
   <% if (!elections.length) { %>
@@ -55,16 +61,27 @@
                 <label class="form-label">Description</label>
                 <input type="text" name="description" class="form-input" value="<%= election.description || '' %>" maxlength="500" placeholder="e.g. Benue South senatorial by-election">
               </div>
-              <fieldset class="es-parties">
-                <legend>Contested parties</legend>
-                <% parties.forEach(function (party) { %>
-                  <label class="form-check">
-                    <input type="checkbox" name="parties" value="<%= party.code %>" <%= codes.indexOf(party.code) >= 0 ? 'checked' : '' %>>
-                    <span><i class="es-dot" style="background:<%= party.color %>"></i><%= party.code %> — <%= party.name %></span>
-                  </label>
-                <% }); %>
-              </fieldset>
-              <p class="form-help">The agent's upload form shows exactly these parties (tick at least one — the full list is used if none are ticked).</p>
+              <div class="es-party-picker" data-party-picker data-selected="<%= JSON.stringify(codes) %>">
+                <span class="form-label">Contested parties</span>
+                <div class="es-party-chips" data-party-chips></div>
+                <div class="es-party-add">
+                  <select class="form-select" data-party-select aria-label="Political parties">
+                    <option value="">Choose a political party…</option>
+                    <% parties.forEach(function (party) { %>
+                      <option value="<%= party.code %>" data-name="<%= party.name %>" data-color="<%= party.color %>" data-active="<%= party.isActive ? '1' : '0' %>"><%= party.code %> — <%= party.name %><%= party.isActive ? '' : ' (inactive)' %></option>
+                    <% }); %>
+                  </select>
+                  <button type="button" class="btn btn--outline btn--sm" data-party-add>Add party</button>
+                </div>
+                <noscript>
+                  <select name="parties" multiple class="form-select" size="6" aria-label="Contested parties">
+                    <% parties.forEach(function (party) { %>
+                      <option value="<%= party.code %>" <%= codes.indexOf(party.code) >= 0 ? 'selected' : '' %>><%= party.code %> — <%= party.name %></option>
+                    <% }); %>
+                  </select>
+                </noscript>
+              </div>
+              <p class="form-help">Add the parties contesting this election from the register (remove one with its ✕). The agent's upload form shows exactly these parties — the full list is used if none are added.</p>
               <div class="es-item__actions">
                 <button type="submit" class="btn btn--primary btn--sm">Save election</button>
                 <button type="submit" class="btn btn--outline btn--sm" formaction="/admin/election/settings/<%= election.id %>/toggle"><%= election.isActive ? 'Deactivate' : 'Activate' %></button>
@@ -108,15 +125,26 @@
       <label class="form-label">Description</label>
       <input type="text" name="description" class="form-input" maxlength="500" placeholder="Optional note shown on the results page">
     </div>
-    <fieldset class="es-parties">
-      <legend>Contested parties</legend>
-      <% parties.forEach(function (party) { %>
-        <label class="form-check">
-          <input type="checkbox" name="parties" value="<%= party.code %>" checked>
-          <span><i class="es-dot" style="background:<%= party.color %>"></i><%= party.code %> — <%= party.name %></span>
-        </label>
-      <% }); %>
-    </fieldset>
+    <div class="es-party-picker" data-party-picker data-selected="<%= JSON.stringify(parties.filter(function (p) { return p.isActive; }).map(function (p) { return p.code; })) %>">
+      <span class="form-label">Contested parties</span>
+      <div class="es-party-chips" data-party-chips></div>
+      <div class="es-party-add">
+        <select class="form-select" data-party-select aria-label="Political parties">
+          <option value="">Choose a political party…</option>
+          <% parties.forEach(function (party) { %>
+            <option value="<%= party.code %>" data-name="<%= party.name %>" data-color="<%= party.color %>" data-active="<%= party.isActive ? '1' : '0' %>"><%= party.code %> — <%= party.name %><%= party.isActive ? '' : ' (inactive)' %></option>
+          <% }); %>
+        </select>
+        <button type="button" class="btn btn--outline btn--sm" data-party-add>Add party</button>
+      </div>
+      <noscript>
+        <select name="parties" multiple class="form-select" size="6" aria-label="Contested parties">
+          <% parties.forEach(function (party) { %>
+            <option value="<%= party.code %>" <%= party.isActive ? 'selected' : '' %>><%= party.code %> — <%= party.name %></option>
+          <% }); %>
+        </select>
+      </noscript>
+    </div>
     <button type="submit" class="btn btn--primary">Add election</button>
   </form>
 </section>
@@ -140,7 +168,9 @@
           levelLabels: levelLabels,
           parentLevel: parentLevel,
           filterAction: '/admin/election/settings',
-          filterTab: ''
+          filterTab: '',
+          filterCollapsible: true,
+          filterToggleLabel: 'Find polling units'
         }) %>
   </div>
 
@@ -183,7 +213,80 @@
   .es-parties{border:1px solid rgba(6,61,34,.12);border-radius:12px;padding:.75rem .9rem;margin:.35rem 0 .5rem;display:grid;gap:.35rem;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));}
   .es-parties legend{font-size:.7rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-500);padding:0 .35rem;}
   .es-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:.35rem;}
+  /* Contested parties: add/remove them from a dropdown of the register. */
+  .es-party-picker{display:grid;gap:.5rem;margin:.35rem 0 .5rem;}
+  .es-party-picker>.form-label{margin:0;}
+  .es-party-chips{display:flex;flex-wrap:wrap;gap:.4rem;min-height:0;}
+  .es-party-chip{display:inline-flex;align-items:center;gap:.45rem;padding:.35rem .45rem .35rem .7rem;border-radius:999px;background:var(--green-50);border:1px solid rgba(6,61,34,.12);font-size:.8rem;font-weight:700;color:var(--green-900);}
+  .es-party-chip__dot{width:9px;height:9px;border-radius:50%;flex:0 0 auto;}
+  .es-party-chip button{border:0;background:rgba(6,61,34,.1);color:var(--green-900);width:20px;height:20px;border-radius:50%;cursor:pointer;font-size:.72rem;line-height:1;}
+  .es-party-chip button:hover{background:var(--danger-bg);color:#991b1b;}
+  .es-party-add{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;}
+  .es-party-add select{flex:1;min-width:220px;}
   .cs-muted{color:var(--ink-500);font-size:.76rem;}
 </style>
+
+<script>
+/* Contested parties: a dropdown from the party register plus removable chips.
+   Each chip carries a hidden `parties` field, so the form posts exactly the
+   codes on screen. Without JavaScript the <noscript> multi-select posts them. */
+(function () {
+  var pickers = Array.prototype.slice.call(document.querySelectorAll('[data-party-picker]'));
+  if (!pickers.length) return;
+
+  pickers.forEach(function (picker) {
+    var chips = picker.querySelector('[data-party-chips]');
+    var select = picker.querySelector('[data-party-select]');
+    var addButton = picker.querySelector('[data-party-add]');
+    var selected = [];
+    try { selected = JSON.parse(picker.getAttribute('data-selected') || '[]'); } catch (_) { selected = []; }
+    selected = selected.map(String);
+
+    function render() {
+      chips.innerHTML = '';
+      selected.forEach(function (code) {
+        var option = select.querySelector('option[value="' + code + '"]');
+        var name = option ? option.getAttribute('data-name') : code;
+        var color = option ? option.getAttribute('data-color') : '#78909c';
+        var chip = document.createElement('span');
+        chip.className = 'es-party-chip';
+        var dot = document.createElement('i');
+        dot.className = 'es-party-chip__dot';
+        dot.style.background = color || '#78909c';
+        var label = document.createElement('span');
+        label.textContent = code + ' — ' + name;
+        var hidden = document.createElement('input');
+        hidden.type = 'hidden';
+        hidden.name = 'parties';
+        hidden.value = code;
+        var remove = document.createElement('button');
+        remove.type = 'button';
+        remove.setAttribute('aria-label', 'Remove ' + code);
+        remove.textContent = '✕';
+        remove.addEventListener('click', function () {
+          selected = selected.filter(function (item) { return item !== code; });
+          render();
+        });
+        chip.appendChild(dot); chip.appendChild(label); chip.appendChild(hidden); chip.appendChild(remove);
+        chips.appendChild(chip);
+      });
+    }
+
+    function addSelected() {
+      var code = select.value;
+      if (!code) return;
+      if (selected.indexOf(code) === -1) { selected.push(code); render(); }
+      select.value = '';
+      select.focus();
+    }
+
+    if (addButton) addButton.addEventListener('click', addSelected);
+    if (select) {
+      select.addEventListener('change', addSelected);
+    }
+    render();
+  });
+})();
+</script>
 
 <%- include('../partials/admin-footer') %>

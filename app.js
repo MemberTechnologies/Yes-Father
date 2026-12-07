@@ -58,7 +58,7 @@ const HOST = process.env.HOST || '0.0.0.0';
 const APP_URL = (process.env.APP_URL || 'http://localhost:3000').replace(/\/+$/, '');
 /* Bumped with every release. Logged at startup and exposed by /healthz so a
    deployment can prove which build is actually running. */
-const APP_REVISION = process.env.APP_REVISION || '2026-12-06-r27';
+const APP_REVISION = process.env.APP_REVISION || '2026-12-06-r28';
 
 /* ---------------------------------------------------------------------------
    AI model defaults.
@@ -757,6 +757,22 @@ db.Election = sequelize.define(
   { tableName: 'elections' }
 );
 
+/* The register of political parties. Elections pick from this list, so a party's
+   name and colour are edited once and every result page follows. */
+db.PoliticalParty = sequelize.define(
+  'PoliticalParty',
+  {
+    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+    name: { type: DataTypes.STRING(160), allowNull: false },
+    code: { type: DataTypes.STRING(20), allowNull: false, unique: true },
+    color: { type: DataTypes.STRING(20), allowNull: true },
+    logoPath: { type: DataTypes.STRING(500), allowNull: true },
+    sortOrder: { type: DataTypes.INTEGER, defaultValue: 0 },
+    isActive: { type: DataTypes.BOOLEAN, defaultValue: true },
+  },
+  { tableName: 'political_parties' }
+);
+
 /* Every upload is kept as an immutable submission (the comparison view diffs the
    submissions made by different agents/levels for the same polling unit). */
 db.ElectionResultSubmission = sequelize.define(
@@ -1072,6 +1088,7 @@ async function seedPermissions() {
     { module: 'election', action: 'publish', label: 'Publish election results' },
     { module: 'election', action: 'incidents', label: 'Manage the situation room' },
     { module: 'election', action: 'settings', label: 'Configure elections, parties and registered voters' },
+    { module: 'election', action: 'parties', label: 'Manage the political parties register' },
     { module: 'media', action: 'view', label: 'View media library' },
     { module: 'media', action: 'create', label: 'Upload media' },
     { module: 'media', action: 'edit', label: 'Edit media' },
@@ -1770,7 +1787,20 @@ async function seedElectionBaseline() {
   });
   await db.ElectionResult.update({ electionId: election.id }, { where: { electionId: null } }).catch(() => 0);
   await db.ElectionResultSubmission.update({ electionId: election.id }, { where: { electionId: null } }).catch(() => 0);
+  await seedPoliticalParties();
   console.log('[SEED] Election constituency tree and the default election are ready.');
+}
+
+/* The party register is seeded from the built-in list once, then maintained in
+   the Political Parties tab. */
+async function seedPoliticalParties() {
+  for (const party of ELECTION_PARTIES) {
+    await db.PoliticalParty.findOrCreate({
+      where: { code: party.code },
+      defaults: { code: party.code, name: party.name, color: party.color, sortOrder: ELECTION_PARTIES.indexOf(party), isActive: true },
+    });
+  }
+  await loadPoliticalParties({ force: true });
 }
 
 /* election_results used to be unique per polling unit. It is now unique per
@@ -2615,22 +2645,67 @@ async function resolveElection(requested, { allowFallback = true } = {}) {
   return any.length ? any[0] : null;
 }
 
-/* Contested parties of one election (falls back to the built-in list). */
+/* Contested parties of one election, resolved against the party register so a
+   renamed party or a new colour shows up everywhere immediately. */
+let _politicalPartyCache = { at: 0, rows: [] };
+
+async function loadPoliticalParties({ force = false } = {}) {
+  if (!force && _politicalPartyCache.rows.length && Date.now() - _politicalPartyCache.at < 60000) {
+    return _politicalPartyCache.rows;
+  }
+  try {
+    const rows = await db.PoliticalParty.findAll({ order: [['sortOrder', 'ASC'], ['name', 'ASC']] });
+    _politicalPartyCache = { at: Date.now(), rows };
+    return rows;
+  } catch (err) {
+    console.warn('[AI] Could not load the political parties:', err.message);
+    return _politicalPartyCache.rows || [];
+  }
+}
+
+function politicalPartyByCode(code) {
+  const wanted = String(code || '').toUpperCase();
+  return (_politicalPartyCache.rows || []).find((row) => String(row.code).toUpperCase() === wanted) || null;
+}
+
+/* Every party the administration has registered (active ones first). */
+function allElectionParties({ includeInactive = false } = {}) {
+  const rows = (_politicalPartyCache.rows || []).filter((row) => includeInactive || row.isActive);
+  if (!rows.length) return ELECTION_PARTIES.map((party) => ({ ...party }));
+  return rows.map((row) => ({
+    code: String(row.code).toUpperCase(),
+    name: row.name,
+    color: /^#[0-9a-f]{6}$/i.test(String(row.color || '')) ? row.color : '#78909c',
+    logoPath: row.logoPath || null,
+  }));
+}
+
 function electionParties(election) {
-  const fallback = ELECTION_PARTIES.map((party) => ({ ...party }));
-  if (!election || !election.parties) return fallback;
+  if (!election || !election.parties) return allElectionParties();
+  let stored = [];
   try {
     const parsed = JSON.parse(election.parties);
-    if (Array.isArray(parsed) && parsed.length) {
-      const list = parsed.map((party) => ({
-        code: String(party.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10),
-        name: String(party.name || party.code || '').slice(0, 120),
-        color: /^#[0-9a-f]{6}$/i.test(String(party.color || '')) ? party.color : '#78909c',
-      })).filter((party) => party.code);
-      if (list.length) return list;
+    if (Array.isArray(parsed)) {
+      stored = parsed
+        .map((party) => (typeof party === 'string' ? party : party && party.code))
+        .filter(Boolean)
+        .map((code) => String(code).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10));
     }
-  } catch (_) { /* fall through to the built-in list */ }
-  return fallback;
+  } catch (_) { stored = []; }
+  stored = [...new Set(stored)].filter(Boolean);
+  if (!stored.length) return allElectionParties();
+  return stored.map((code) => {
+    const row = politicalPartyByCode(code);
+    if (row) {
+      return {
+        code: String(row.code).toUpperCase(),
+        name: row.name,
+        color: /^#[0-9a-f]{6}$/i.test(String(row.color || '')) ? row.color : '#78909c',
+      };
+    }
+    const builtin = ELECTION_PARTIES.find((party) => party.code === code);
+    return builtin ? { ...builtin } : { code, name: code, color: '#78909c' };
+  });
 }
 
 /* The deepest constituency an agent covers (used to preselect their place). */
@@ -3732,9 +3807,15 @@ app.get('/robots.txt', (req, res) => {
 
 app.get('/sitemap.xml', async (req, res, next) => {
   try {
-    const [sectors, publications] = await Promise.all([
+    const [sectors, publications, newsPosts] = await Promise.all([
       db.ManifestoSector.findAll({ where: { isPublished: true }, order: [['sortOrder', 'ASC'], ['id', 'ASC']] }),
       db.ScorecardPublication.findAll({ where: { isPublished: true }, attributes: ['id', 'updatedAt'], order: [['updatedAt', 'DESC']], limit: 1 }),
+      db.NewsPost.findAll({
+        where: { isPublished: true },
+        attributes: ['slug', 'updatedAt', 'featuredImagePath'],
+        order: [['publishedAt', 'DESC']],
+        limit: 500,
+      }),
     ]);
     const today = new Date().toISOString().slice(0, 10);
     const day = (date) => {
@@ -3761,6 +3842,15 @@ app.get('/sitemap.xml', async (req, res, next) => {
         changefreq: 'monthly',
         priority: '0.7',
         images: sector.imagePath ? [seoAbsolute(sector.imagePath)] : [],
+      });
+    });
+    newsPosts.forEach((post) => {
+      entries.push({
+        loc: `${APP_URL}/news/${post.slug}`,
+        lastmod: day(post.updatedAt),
+        changefreq: 'monthly',
+        priority: '0.6',
+        images: post.featuredImagePath ? [seoAbsolute(post.featuredImagePath)] : [],
       });
     });
 
@@ -4081,11 +4171,16 @@ app.post('/scorecard/project/:id/comment', commentLimiter, async (req, res, next
   } catch (err) { next(err); }
 });
 
+/* Media Centre: one page with three views — a curated mix of everything (the
+   landing view), media files only, and published news only. */
 app.get('/media', async (req, res, next) => {
   try {
     const { category, type, q, page = 1 } = req.query;
-    const limit = 12;
-    const offset = (Math.max(parseInt(page, 10) || 1, 1) - 1) * limit;
+    const tab = ['media', 'news'].includes(String(req.query.tab || '')) ? String(req.query.tab) : 'all';
+    const currentPage = Math.max(parseInt(page, 10) || 1, 1);
+    const mediaLimit = tab === 'news' ? 6 : 12;
+    const mediaOffset = (currentPage - 1) * mediaLimit;
+
     const where = { isPublished: true };
     if (category) {
       const cat = await db.MediaCategory.findOne({ where: { slug: category } });
@@ -4095,19 +4190,47 @@ app.get('/media', async (req, res, next) => {
     if (q) {
       where[Op.or] = [{ title: { [Op.like]: `%${q}%` } }, { description: { [Op.like]: `%${q}%` } }];
     }
-    const { rows, count } = await db.MediaItem.findAndCountAll({
-      where,
-      include: [{ model: db.MediaCategory, as: 'category' }],
-      order: [['createdAt', 'DESC']],
-      limit,
-      offset,
-    });
-    const categories = await db.MediaCategory.findAll({ order: [['name', 'ASC']] });
+
+    /* Published news, searched with the same box as the media files. */
+    const newsWhere = { isPublished: true };
+    if (q) {
+      newsWhere[Op.or] = [
+        { title: { [Op.like]: `%${q}%` } },
+        { excerpt: { [Op.like]: `%${q}%` } },
+        { contentPlain: { [Op.like]: `%${q}%` } },
+      ];
+    }
+    const newsLimit = tab === 'news' ? 9 : 4;
+    const newsOffset = tab === 'news' ? (currentPage - 1) * newsLimit : 0;
+
+    const [mediaResult, newsResult, categories, newsCount, mediaCount] = await Promise.all([
+      db.MediaItem.findAndCountAll({
+        where,
+        include: [{ model: db.MediaCategory, as: 'category' }],
+        order: [['createdAt', 'DESC']],
+        limit: mediaLimit,
+        offset: mediaOffset,
+      }),
+      db.NewsPost.findAndCountAll({
+        where: newsWhere,
+        order: [['publishedAt', 'DESC'], ['id', 'DESC']],
+        limit: newsLimit,
+        offset: newsOffset,
+      }),
+      db.MediaCategory.findAll({ order: [['name', 'ASC']] }),
+      db.NewsPost.count({ where: { isPublished: true } }),
+      db.MediaItem.count({ where: { isPublished: true } }),
+    ]);
+
+    const totalPages = tab === 'news'
+      ? Math.ceil(newsResult.count / newsLimit)
+      : Math.ceil(mediaResult.count / mediaLimit);
+
     applySeo(res, {
-      title: 'Media Centre — Campaign Photos, Videos & Publications | Yes, Father',
+      title: 'Media Centre — Campaign News, Photos, Videos & Publications | Yes, Father',
       description:
-        'Official campaign photos, videos, speeches and press publications from the Yes, Father movement across Benue State.',
-      keywords: ['Benue campaign photos', 'Benue campaign videos', 'Hyacinth Alia speeches', 'Yes Father media'],
+        'Official campaign news, photos, videos, speeches and press publications from the Yes, Father movement across Benue State.',
+      keywords: ['Benue campaign photos', 'Benue campaign videos', 'Hyacinth Alia speeches', 'Yes Father media', 'Benue campaign news'],
       jsonLd: [{
         '@context': 'https://schema.org',
         '@type': 'CollectionPage',
@@ -4118,12 +4241,53 @@ app.get('/media', async (req, res, next) => {
     });
     res.render('public/media', {
       title: `Media Centre — ${APP_NAME}`,
-      items: rows,
+      tab,
+      items: mediaResult.rows,
+      news: newsResult.rows,
+      newsTotal: newsResult.count,
+      total: mediaResult.count,
       categories,
-      total: count,
-      currentPage: Math.ceil(offset / limit) + 1,
-      totalPages: Math.ceil(count / limit),
-      query: { category: category || '', type: type || '', q: q || '' },
+      newsCount,
+      mediaCount,
+      currentPage,
+      totalPages,
+      query: { category: category || '', type: type || '', q: q || '', tab },
+    });
+  } catch (err) { next(err); }
+});
+
+/* -------- Public news article (linked from the news tab) -------- */
+app.get('/news/:slug', async (req, res, next) => {
+  try {
+    const slug = String(req.params.slug || '').trim();
+    if (!slug) return next();
+    const post = await db.NewsPost.findOne({ where: { slug, isPublished: true } });
+    if (!post) return next();
+    const related = await db.NewsPost.findAll({
+      where: { isPublished: true, id: { [Op.ne]: post.id } },
+      order: [['publishedAt', 'DESC']],
+      limit: 3,
+    });
+    applySeo(res, {
+      title: `${post.title} — ${APP_NAME}`,
+      description: post.excerpt || post.contentPlain || post.title,
+      image: post.featuredImagePath || undefined,
+      type: 'article',
+      keywords: ['Benue campaign news', 'Hyacinth Alia', 'Yes Father news'],
+      jsonLd: [{
+        '@context': 'https://schema.org',
+        '@type': 'NewsArticle',
+        headline: post.title,
+        datePublished: post.publishedAt ? new Date(post.publishedAt).toISOString() : undefined,
+        image: post.featuredImagePath ? seoAbsolute(post.featuredImagePath) : undefined,
+        publisher: { '@type': 'Organization', name: APP_NAME, url: APP_URL },
+        mainEntityOfPage: `${APP_URL}/news/${post.slug}`,
+      }],
+    });
+    res.render('public/news-article', {
+      title: `${post.title} — ${APP_NAME}`,
+      post,
+      related,
     });
   } catch (err) { next(err); }
 });
@@ -5072,7 +5236,7 @@ function buildGroundedPrompt({ question, site, siteIndex, externalContext, exter
       '2. SITE MAP lists everything else published on the website; use it to point the user to the right page when the excerpts do not cover the question.\n' +
       '3. Only reach for EXTERNAL WEB RESULTS when the campaign content does not answer the question.\n' +
       '4. If both cover the same point, compare them: say whether they agree, prefer the campaign version, and flag any difference with its source.\n' +
-      `5. When you mention a campaign page, a project, a post or an external source, ALWAYS write the full URL including the scheme and domain (for example ${exampleUrl} — never a bare path such as /about). Copy the full URLs from the source lines and external results verbatim.`
+      `5. You may include AT MOST TWO links in the whole answer. Pick only the page (or pages) the reader most needs and write the full URL including the scheme and domain (for example ${exampleUrl} — never a bare path such as /about). When more pages are relevant, mention them by name instead of linking every one, and never end the answer with a list of links.`
   );
   const termList = site && site.terms && site.terms.length ? site.terms.join(', ') : 'the question text';
   sections.push(`CAMPAIGN WEBSITE CONTENT (matched on: ${termList}):\n${(site && site.text) || '(No published campaign page matched these keywords.)'}`);
@@ -5236,8 +5400,8 @@ function buildSystemPrompt(config) {
     '- Always look at the campaign website content supplied with the question BEFORE any external source: the website is the authoritative record of this campaign.\n' +
     '- Only use external or web results when the campaign website does not answer the question, or when the user explicitly asks for outside/latest information, and then compare the two.\n' +
     '- Clearly distinguish verified campaign information from external or unverified reports.\n' +
-    '- When external information is used, include a source reference if available.\n' +
-    '- Always write complete URLs (https://host/path) when referring to a page, project or source — never a bare path such as /about.\n' +
+    '- LINK BUDGET: include at most TWO links in the whole answer, and only when a link genuinely helps the reader — never one link per point, never a list of links at the end, never the same link twice. When several pages are relevant, choose the single most useful one and name the others in words.\n' +
+    '- Any link you do give must be a complete URL (https://host/path), never a bare path such as /about.\n' +
     '- Politely decline abusive, harassing or misinformation requests.\n' +
     '- Answer in a professional, respectful and campaign-aligned tone.';
 }
@@ -5326,7 +5490,81 @@ async function* readSseData(response) {
   }
 }
 
+/* -------------------------------------------------------------------------
+   Link budget.
+   Answers were ending with a wall of links. The assistant may cite at most
+   AI_MAX_LINKS_PER_REPLY links (2 by default): the prompt asks for it and this
+   trims anything extra, keeping the words of a link but dropping the address.
+   ------------------------------------------------------------------------- */
+const AI_MAX_LINKS_PER_REPLY = clampInt(process.env.AI_MAX_LINKS_PER_REPLY, 0, 6, 2);
+
+function trimLinksInText(text, budget) {
+  const stash = [];
+  let work = String(text).replace(/\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/g, (match, label) => {
+    if (budget.remaining > 0) {
+      budget.remaining -= 1;
+      stash.push(match);
+      return `\u0000${stash.length - 1}\u0000`;
+    }
+    /* Out of budget: keep the words, drop the address. */
+    return label;
+  });
+  work = work.replace(/https?:\/\/[^\s<>)\]]+/g, (url) => {
+    if (budget.remaining > 0) { budget.remaining -= 1; return url; }
+    return '';
+  });
+  work = work.replace(/\u0000(\d+)\u0000/g, (match, index) => stash[Number(index)]);
+  /* Tidy what the removals left behind (dangling "at …" / empty brackets). */
+  return work
+    .replace(/\(\s*\)/g, '')
+    .replace(/\b(?:at|on|via|from|visit|see)\s+(?=(?:or|and)\b|[.,;:!?]|$)/gi, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\s+([,.;:!?])/g, '$1')
+    .replace(/[ \t]+$/gm, '');
+}
+
+/* Trims a complete reply (used by the non-streaming path). */
+function limitReplyLinks(text, maxLinks = AI_MAX_LINKS_PER_REPLY) {
+  if (!text) return text;
+  const budget = { remaining: maxLinks };
+  return trimLinksInText(text, budget);
+}
+
+/* Streams text safely: it releases whole sentences/paragraphs so a URL is never
+   cut in half, and applies the link budget to whatever it releases. */
+function createLinkBudgeter(maxLinks = AI_MAX_LINKS_PER_REPLY) {
+  const budget = { remaining: maxLinks };
+  let pending = '';
+  const boundary = /[.!?…](?=\s)|\n{2,}|<\/(?:p|li|h\d|div)>/;
+
+  function release(text) {
+    if (!text) return '';
+    return trimLinksInText(text, budget);
+  }
+
+  return {
+    push(delta) {
+      pending += String(delta || '');
+      let out = '';
+      let match = boundary.exec(pending);
+      while (match) {
+        const cut = match.index + match[0].length;
+        out += release(pending.slice(0, cut));
+        pending = pending.slice(cut);
+        match = boundary.exec(pending);
+      }
+      return out;
+    },
+    flush() {
+      const rest = pending;
+      pending = '';
+      return release(rest);
+    },
+  };
+}
+
 async function callGemini(apiKey, modelId, systemPrompt, history, userMessage, options = {}) {
+
   const timeoutMs = options.timeoutMs || AI_MODEL_TIMEOUT_MS;
   const firstTokenTimeoutMs = options.firstTokenTimeoutMs || timeoutMs;
   const onDelta = typeof options.onDelta === 'function' ? options.onDelta : null;
@@ -5659,17 +5897,30 @@ app.post('/api/ai/chat', aiLimiter, async (req, res, next) => {
       console.log(`[AI] Context for "${question.slice(0, 60)}": site=${context.site.strength} (${context.site.matchCount} item(s)/${context.site.bestScore} term(s)), web=${context.externalAttempted ? (context.externalContext ? 'used' : 'empty') : 'skipped'}`);
 
       let streamedText = '';
+      const budgeter = streaming ? createLinkBudgeter(AI_MAX_LINKS_PER_REPLY) : null;
       const reply = await generateAssistantReply({
         config,
         systemPrompt,
         history: safeHistory,
         userMessage: augmentedUserMessage,
         deadline,
-        onDelta: streaming ? (delta) => { streamedText += delta; writeEvent({ delta }); } : null,
+        onDelta: streaming
+          ? (delta) => {
+              streamedText += delta;
+              const ready = budgeter.push(delta);
+              if (ready) writeEvent({ delta: ready });
+            }
+          : null,
       });
       stopPing();
+      if (streaming) {
+        const tail = budgeter.flush();
+        if (tail) writeEvent({ delta: tail });
+      }
 
-      const text = ((reply && reply.text) || streamedText || '').trim();
+      const rawText = ((reply && reply.text) || streamedText || '').trim();
+      /* The non-streaming path applies the same link budget to the full reply. */
+      const text = (streaming ? rawText : limitReplyLinks(rawText)).trim();
       const sessionKey = hashIp(req.sessionID || req.ip);
       const ipHash = hashIp(req.ip);
       if (!text) {
@@ -6774,13 +7025,126 @@ function formList(value) {
   return String(value).split(',').map((item) => item.trim()).filter(Boolean);
 }
 
-/* -------- Election settings: the elections of the day, contested parties and
-   the registered voters of every polling unit -------- */
+/* -------- Political parties register -------- */
+app.get('/admin/election/parties', requireAdmin, requirePermission('election.parties'), async (req, res, next) => {
+  try {
+    const parties = await loadPoliticalParties({ force: true });
+    const elections = await db.Election.findAll({ attributes: ['id', 'name', 'parties'] });
+    const counts = {};
+    elections.forEach((election) => {
+      electionParties(election).forEach((party) => {
+        counts[party.code] = (counts[party.code] || 0) + 1;
+      });
+    });
+    res.render('admin/election-parties', {
+      title: `Political Parties — ${APP_NAME}`,
+      layout: false,
+      activeModule: 'election',
+      parties,
+      counts,
+    });
+  } catch (err) { next(err); }
+});
+
+function partyFormValues(body) {
+  const name = sanitizePlainText(body.name, 160);
+  const code = sanitizePlainText(body.code, 20).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const color = /^#[0-9a-f]{6}$/i.test(String(body.color || '')) ? String(body.color) : '#78909c';
+  return {
+    name,
+    code,
+    color,
+    sortOrder: electionNumber(body.sortOrder, 999),
+    isActive: String(body.isActive) === 'true' || body.isActive === true,
+  };
+}
+
+app.post('/admin/election/parties', requireAdmin, requirePermission('election.parties'), async (req, res, next) => {
+  try {
+    const values = partyFormValues(req.body);
+    if (!values.name || !values.code) {
+      req.flash('error', 'A party name and an abbreviation are required.');
+      return res.redirect('/admin/election/parties');
+    }
+    const clash = await db.PoliticalParty.findOne({ where: { code: values.code } });
+    if (clash) {
+      req.flash('error', `A party with the abbreviation ${values.code} already exists.`);
+      return res.redirect('/admin/election/parties');
+    }
+    const party = await db.PoliticalParty.create(values);
+    await loadPoliticalParties({ force: true });
+    await db.ActivityLog.create({
+      actorType: 'admin', actorId: req.admin.id, action: 'party.create',
+      module: 'election', targetType: 'political_party', targetId: String(party.id), ipHash: hashIp(req.ip),
+    }).catch(() => {});
+    req.flash('success', `${party.name} (${party.code}) added to the register.`);
+    res.redirect('/admin/election/parties');
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/election/parties/:id', requireAdmin, requirePermission('election.parties'), async (req, res, next) => {
+  try {
+    const party = await db.PoliticalParty.findByPk(req.params.id);
+    if (!party) { req.flash('error', 'Party not found.'); return res.redirect('/admin/election/parties'); }
+    const values = partyFormValues(req.body);
+    if (!values.name || !values.code) {
+      req.flash('error', 'A party name and an abbreviation are required.');
+      return res.redirect('/admin/election/parties');
+    }
+    const clash = await db.PoliticalParty.findOne({ where: { code: values.code } });
+    if (clash && clash.id !== party.id) {
+      req.flash('error', `Another party already uses ${values.code}.`);
+      return res.redirect('/admin/election/parties');
+    }
+    const previousCode = party.code;
+    Object.assign(party, values);
+    await party.save();
+    /* Keep every election pointing at the party when its abbreviation changes. */
+    if (previousCode !== party.code) {
+      const elections = await db.Election.findAll();
+      for (const election of elections) {
+        let stored = [];
+        try { stored = JSON.parse(election.parties || '[]'); } catch (_) { stored = []; }
+        const codes = stored.map((entry) => (typeof entry === 'string' ? entry : entry && entry.code)).filter(Boolean);
+        if (codes.map((code) => String(code).toUpperCase()).includes(String(previousCode).toUpperCase())) {
+          const updated = codes.map((code) => ({ code: String(code).toUpperCase() === String(previousCode).toUpperCase() ? party.code : code }));
+          await election.update({ parties: JSON.stringify(updated) });
+        }
+      }
+    }
+    await loadPoliticalParties({ force: true });
+    req.flash('success', 'Party updated.');
+    res.redirect('/admin/election/parties');
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/election/parties/:id/delete', requireAdmin, requirePermission('election.parties'), async (req, res, next) => {
+  try {
+    const party = await db.PoliticalParty.findByPk(req.params.id);
+    if (!party) { req.flash('error', 'Party not found.'); return res.redirect('/admin/election/parties'); }
+    const elections = await db.Election.findAll();
+    const inUse = elections.filter((election) => electionParties(election).some((entry) => entry.code === party.code));
+    if (inUse.length) {
+      req.flash('error', `${party.name} contests ${inUse.length} election(s) (${inUse.map((row) => row.name).join(', ')}) — remove it from those elections first.`);
+      return res.redirect('/admin/election/parties');
+    }
+    await party.destroy();
+    await loadPoliticalParties({ force: true });
+    req.flash('success', `${party.name} deleted.`);
+    res.redirect('/admin/election/parties');
+  } catch (err) { next(err); }
+});
+
+/* Elections store only party codes; names and colours come from the register so
+   an edit there is reflected on every page. */
 function electionPartiesFromForm(values) {
-  const selected = formList(values);
-  const codes = new Set(selected.map((code) => String(code).toUpperCase().replace(/[^A-Z0-9]/g, '')).filter(Boolean));
-  const list = ELECTION_PARTIES.filter((party) => codes.has(party.code)).map((party) => ({ ...party }));
-  return list.length ? list : ELECTION_PARTIES.map((party) => ({ ...party }));
+  const known = new Set(allElectionParties({ includeInactive: true }).map((party) => party.code));
+  const codes = formList(values)
+    .map((value) => String(value).toUpperCase().replace(/[^A-Z0-9]/g, ''))
+    .filter((code) => known.has(code));
+  const unique = [...new Set(codes)];
+  const chosen = unique.length ? unique : allElectionParties().map((party) => party.code);
+  return chosen.map((code) => ({ code }));
 }
 
 app.get('/admin/election/settings', requireAdmin, requirePermission('election.settings'), async (req, res, next) => {
@@ -6804,13 +7168,14 @@ app.get('/admin/election/settings', requireAdmin, requirePermission('election.se
       limit: 200,
     });
     const wardNames = filters.ward ? await constituencyNames([filters.ward]) : new Map();
+    await loadPoliticalParties();
     res.render('admin/election-settings', {
       title: `Election Settings — ${APP_NAME}`,
       layout: false,
       activeModule: 'election',
       elections,
       counts: Object.fromEntries(resultCounts.map((row) => [String(row.electionId), Number(row.count)])),
-      parties: ELECTION_PARTIES,
+      parties: allElectionParties({ includeInactive: true }),
       levels: ELECTION_LEVELS,
       levelLabels: ELECTION_LEVEL_LABELS,
       parentLevel: ELECTION_PARENT_LEVEL,

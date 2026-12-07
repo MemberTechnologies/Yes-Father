@@ -29,13 +29,16 @@
       { module: 'events', href: '/admin/events', icon: '◈', label: 'Campaign Events' }
     ]},
     { group: 'Election', links: [
-      { module: 'election', href: '/admin/election', icon: '◎', label: 'Election Dashboard' },
+      { module: 'election', href: '/admin/election', icon: '◎', label: 'Situation Room', children: [
+        { href: '/admin/election', label: 'Election Dashboard' },
+        { href: '/admin/election/incidents', label: 'Incident Reports' }
+      ]},
       { module: 'election', href: '/admin/election/settings', icon: '✎', label: 'Election Settings' },
+      { module: 'election', href: '/admin/election/parties', icon: '⚖', label: 'Political Parties' },
       { module: 'election', href: '/admin/election/results', icon: '▥', label: 'Results & Publishing' },
       { module: 'election', href: '/admin/election/results/compare', icon: '⇄', label: 'Compare Submissions' },
       { module: 'election', href: '/admin/election/upload', icon: '⇧', label: 'Upload Result' },
       { module: 'election', href: '/admin/election/agents', icon: '⚑', label: 'Agents & Assignments' },
-      { module: 'election', href: '/admin/election/incidents', icon: '⚠', label: 'Situation Room' },
       { module: 'election', href: '/admin/election/constituencies', icon: '⌗', label: 'Constituency Settings' }
     ]},
     { group: 'Media', links: [
@@ -115,14 +118,37 @@
          if (visibleLinks.length === 0) return; %>
       <div class="admin-sidebar__group">
         <p class="admin-sidebar__group-label"><%= section.group %></p>
-        <% visibleLinks.forEach(link => { const linkActive = isActiveLink(link); %>
-          <a href="<%= link.href %>" class="admin-sidebar__link <%= linkActive ? 'is-active' : '' %>" data-module="<%= link.module %>" title="<%= link.label %>"<%- linkActive ? ' aria-current="page"' : '' %>>
+        <% visibleLinks.forEach(link => {
+             const linkActive = isActiveLink(link);
+             const linkClean = link.href.replace(/\/+$/, '') || '/admin';
+             const linkExact = currentPathClean === linkClean;
+        %>
+          <a href="<%= link.href %>" class="admin-sidebar__link <%= linkActive ? 'is-active' : '' %>" data-module="<%= link.module %>" title="<%= link.label %>"<%- linkExact ? ' aria-current="page"' : '' %>>
             <span class="admin-sidebar__icon" aria-hidden="true"><%= link.icon %></span>
             <span class="admin-sidebar__label"><%= link.label %></span>
             <% if (link.badge) { %>
               <span class="admin-sidebar__badge" data-badge="<%= link.badge %>" hidden>0</span>
             <% } %>
           </a>
+          <% if (link.children && linkActive) { %>
+            <%
+              /* The deepest matching sub-tab is the current page. */
+              const childMatches = link.children.map(child => {
+                const href = child.href.replace(/\/+$/, '') || '/admin';
+                return { child, href, exact: currentPathClean === href, prefix: currentPathClean.startsWith(href + '/') };
+              }).filter(item => item.exact || item.prefix)
+                .sort((a, b) => (Number(b.exact) - Number(a.exact)) || (b.href.length - a.href.length));
+              const currentChild = childMatches.length ? childMatches[0].child : null;
+            %>
+            <div class="admin-sidebar__sublinks">
+              <% link.children.forEach(child => {
+                   const childCurrent = child === currentChild; %>
+                <a href="<%= child.href %>" class="admin-sidebar__sublink <%= childCurrent ? 'is-current' : '' %>"<%- childCurrent && !linkExact ? ' aria-current="page"' : '' %>>
+                  <span aria-hidden="true">•</span> <%= child.label %>
+                </a>
+              <% }); %>
+            </div>
+          <% } %>
         <% }); %>
       </div>
     <% }); %>
@@ -169,6 +195,12 @@
   .admin-sidebar__label{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .admin-sidebar__badge{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 .4rem;border-radius:999px;background:#ef4444;color:#fff;font-size:.68rem;font-weight:700;}
   .admin-sidebar__link.is-active .admin-sidebar__badge{background:var(--green-900);}
+  /* Sub-tabs of a group (Situation Room → Election Dashboard / Incident Reports) */
+  .admin-sidebar__sublinks{display:flex;flex-direction:column;gap:.1rem;margin:.15rem 0 .35rem .45rem;padding-left:.7rem;border-left:2px solid rgba(255,255,255,.16);}
+  .admin-sidebar__sublink{display:flex;align-items:center;gap:.4rem;padding:.35rem .6rem;border-radius:10px;color:rgba(255,255,255,.72);font-size:.8rem;font-weight:600;text-decoration:none;}
+  .admin-sidebar__sublink:hover{background:rgba(255,255,255,.08);color:#fff;}
+  .admin-sidebar__sublink.is-current{background:rgba(255,255,255,.16);color:#fff;}
+  .admin-sidebar__sublink span{opacity:.5;}
   .admin-sidebar__user{border-top:1px solid rgba(255,255,255,.1);padding:.85rem 1rem;display:flex;align-items:center;gap:.5rem;}
   .admin-sidebar__user-info{display:flex;align-items:center;gap:.6rem;flex:1;min-width:0;}
   .admin-sidebar__avatar{width:34px;height:34px;border-radius:50%;background:var(--gold-500);color:var(--green-900);display:grid;place-items:center;font-family:var(--font-display);font-weight:800;font-size:.9rem;flex-shrink:0;overflow:hidden;}
@@ -186,6 +218,8 @@
   .admin-shell.is-collapsed .admin-sidebar__brand-link{justify-content:center;}
   .admin-shell.is-collapsed .admin-sidebar__user{justify-content:center;flex-direction:column;gap:.5rem;}
   .admin-shell.is-collapsed .admin-sidebar__badge{position:absolute;top:6px;right:10px;min-width:16px;height:16px;font-size:.6rem;padding:0 .3rem;}
+  /* The rail cannot show sub-tabs; the in-page tab bar still does. */
+  .admin-shell.is-collapsed .admin-sidebar__sublinks{display:none;}
   /* The rail keeps working on mobile too: only the icons show until the aside is expanded. */
   .admin-shell.is-collapsed .admin-sidebar__brand{padding:.85rem .4rem;}
   .admin-shell.is-collapsed .admin-sidebar__nav{padding:.6rem .35rem;}

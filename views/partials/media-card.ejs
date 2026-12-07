@@ -1,0 +1,32 @@
+<%/* One media-library card, reused by every tab of the Media Centre. */%>
+<article class="media-card">
+  <div class="media-card__preview">
+    <% if (item.mediaType === 'image' && item.filePath) { %>
+      <img src="<%= item.thumbnailPath || item.filePath %>" alt="<%= item.title %>" loading="lazy">
+    <% } else if (item.mediaType === 'video' && item.filePath) { %>
+      <video src="<%= item.filePath %>" controls preload="metadata" aria-label="<%= item.title %>"></video>
+    <% } else if (item.mediaType === 'audio' && item.filePath) { %>
+      <div class="media-card__audio">🎧<audio src="<%= item.filePath %>" controls preload="metadata" aria-label="<%= item.title %>"></audio></div>
+    <% } else { %>
+      <div class="media-card__placeholder"><span>📄</span></div>
+    <% } %>
+  </div>
+  <div class="media-card__body">
+    <div class="media-card__meta">
+      <% if (item.category) { %><span class="media-card__cat"><%= item.category.name %></span><% } %>
+      <span class="media-card__type"><%= item.mediaType.replace('_',' ') %></span>
+    </div>
+    <h3 class="media-card__title"><%= item.title %></h3>
+    <% if (item.description) { %><p class="media-card__desc"><%= item.description %></p><% } %>
+    <div class="media-card__actions">
+      <% if (item.externalUrl) { %>
+        <a href="<%= item.externalUrl %>" target="_blank" rel="noopener" class="btn btn--outline btn--sm">Open</a>
+      <% } else if (item.filePath && item.downloadable) { %>
+        <a href="<%= item.filePath %>" download class="btn btn--outline btn--sm">Download</a>
+      <% } %>
+      <% if (item.filePath) { %>
+        <a href="<%= item.filePath %>" target="_blank" rel="noopener" class="btn btn--primary btn--sm">View</a>
+      <% } %>
+    </div>
+  </div>
+</article>

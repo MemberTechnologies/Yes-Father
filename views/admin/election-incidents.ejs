@@ -1,4 +1,5 @@
 <%- include('../partials/admin-header', { title: title, activeModule: activeModule }) %>
+<%- include('../partials/election-subtabs', { current: 'incidents' }) %>
 
 <% if (flash.success && flash.success.length) { %>
   <div class="flash flash--success"><% flash.success.forEach(m => { %><div><%= m %></div><% }); %></div>
@@ -10,7 +11,7 @@
 <section class="card">
   <div class="card__head">
     <div>
-      <h2 style="margin:0;">Situation room</h2>
+      <h2 style="margin:0;">Incident Reports</h2>
       <p style="margin:.25rem 0 0;color:var(--ink-500);font-size:.85rem;">
         Every incident filed by an agent lands here instantly (and the election team is e-mailed).
         <span class="si-live">open <%= counts.open %> · acknowledged <%= counts.acknowledged %> · resolved <%= counts.resolved %></span>
@@ -22,28 +23,43 @@
     </div>
   </div>
 
-  <form method="GET" action="/admin/election/incidents" style="padding:0 1.25rem 1rem;display:flex;gap:.5rem;flex-wrap:wrap;align-items:flex-end;">
-    <label class="si-field"><span>Status</span>
-      <select name="status" class="form-select">
-        <option value="">Any status</option>
-        <% ['open', 'acknowledged', 'resolved'].forEach(function (value) { %>
-          <option value="<%= value %>" <%= status === value ? 'selected' : '' %>><%= value %></option>
-        <% }); %>
-      </select>
-    </label>
-    <label class="si-field"><span>Severity</span>
-      <select name="severity" class="form-select">
-        <option value="">Any severity</option>
-        <% severities.forEach(function (value) { %>
-          <option value="<%= value %>" <%= severity === value ? 'selected' : '' %>><%= value %></option>
-        <% }); %>
-      </select>
-    </label>
-    <button type="submit" class="btn btn--primary btn--sm">Filter</button>
-  </form>
-
-  <div style="padding:0 1.25rem 1.25rem;">
-    <%- include('../partials/election-filters', { options: options, filters: {}, search: '', levelLabels: levelLabels, parentLevel: parentLevel, filterAction: '/admin/election/incidents', filterTab: '' }) %>
+  <div style="padding:0 1.25rem 1rem;">
+    <div class="filter-shell" data-filter-shell>
+      <button type="button" class="filter-toggle" data-filter-toggle aria-controls="incidentFilters" aria-expanded="false">
+        <span aria-hidden="true">⚙</span> Filters
+        <span class="filter-toggle__badge" data-filter-badge hidden></span>
+      </button>
+      <div class="filter-sheet" id="incidentFilters" data-filter-sheet>
+        <div class="filter-sheet__head">
+          <strong>Filter incidents</strong>
+          <button type="button" class="filter-sheet__close" data-filter-close aria-label="Close filters">✕</button>
+        </div>
+        <form method="GET" action="/admin/election/incidents" class="si-filters">
+          <label class="si-field"><span>Status</span>
+            <select name="status" class="form-select">
+              <option value="">Any status</option>
+              <% ['open', 'acknowledged', 'resolved'].forEach(function (value) { %>
+                <option value="<%= value %>" <%= status === value ? 'selected' : '' %>><%= value %></option>
+              <% }); %>
+            </select>
+          </label>
+          <label class="si-field"><span>Severity</span>
+            <select name="severity" class="form-select">
+              <option value="">Any severity</option>
+              <% severities.forEach(function (value) { %>
+                <option value="<%= value %>" <%= severity === value ? 'selected' : '' %>><%= value %></option>
+              <% }); %>
+            </select>
+          </label>
+          <button type="submit" class="btn btn--primary btn--sm">Filter</button>
+        </form>
+        <%- include('../partials/election-filters', { options: options, filters: {}, search: '', levelLabels: levelLabels, parentLevel: parentLevel, filterAction: '/admin/election/incidents', filterTab: '' }) %>
+        <div class="filter-sheet__foot">
+          <button type="button" class="btn btn--primary btn--sm" data-filter-close>Done</button>
+        </div>
+      </div>
+      <div class="filter-sheet__backdrop" data-filter-close hidden></div>
+    </div>
   </div>
 </section>
 
@@ -92,6 +108,7 @@
 <style>
   .si-live{display:inline-flex;align-items:center;gap:.35rem;margin-left:.4rem;padding:.14rem .5rem;border-radius:999px;background:#fdeaea;color:#ba0606;font-weight:800;font-size:.68rem;}
   .si-field{display:grid;gap:.25rem;font-size:.7rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-500);}
+  .si-filters{display:flex;gap:.5rem;flex-wrap:wrap;align-items:flex-end;margin:0 0 .85rem;}
   .si-list{list-style:none;margin:0;padding:1rem 1.25rem;display:grid;gap:.7rem;}
   .si-item{border:1px solid rgba(6,61,34,.1);border-left:5px solid var(--green-500);border-radius:12px;padding:.8rem 1rem;background:#fff;}
   .si-item__head{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;font-size:.92rem;}

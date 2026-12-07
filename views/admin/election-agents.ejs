@@ -20,36 +20,53 @@
       </p>
     </div>
   </div>
-  <form action="/admin/election/agents" method="POST" style="padding:0 1.25rem 1.25rem;">
-    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-    <div class="form-group">
-      <label class="form-label" for="agentAdmin">Administrator *</label>
-      <select id="agentAdmin" name="administratorId" class="form-select" required>
-        <option value="">Select administrator</option>
-        <% admins.forEach(function (admin) { %>
-          <option value="<%= admin.id %>"><%= admin.fullName %> — <%= admin.email %><%= admin.isSuperAdmin ? ' (super admin)' : '' %></option>
-        <% }); %>
-      </select>
-    </div>
-    <div class="ag-grid">
-      <% levels.forEach(function (lvl) {
-           var parent = parentLevel[lvl];
-      %>
-        <label class="ag-field">
-          <span><%= levelLabels[lvl] %></span>
-          <select name="<%= lvl %>" data-cascade-level="<%= lvl %>" data-cascade-parent="<%= parent ? 'ag-' + parent : '' %>"
-                  id="ag-<%= lvl %>" data-cascade-label="<%= levelLabels[lvl] %>" data-cascade-plural="<%= levelLabels[lvl] %>s">
-            <option value="">Any <%= levelLabels[lvl] %></option>
-            <% (options[lvl] || []).forEach(function (item) { %>
-              <option value="<%= item.id %>"><%= item.name %></option>
+  <div style="padding:0 1.25rem 0;">
+    <div class="filter-shell" data-filter-shell>
+      <button type="button" class="filter-toggle" data-filter-toggle aria-controls="agentAssign" aria-expanded="false">
+        <span aria-hidden="true">⚑</span> Assign an agent
+      </button>
+      <div class="filter-sheet" id="agentAssign" data-filter-sheet>
+        <div class="filter-sheet__head">
+          <strong>Assign an agent</strong>
+          <button type="button" class="filter-sheet__close" data-filter-close aria-label="Close">✕</button>
+        </div>
+        <form action="/admin/election/agents" method="POST" style="padding:0;">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <div class="form-group">
+            <label class="form-label" for="agentAdmin">Administrator *</label>
+            <select id="agentAdmin" name="administratorId" class="form-select" required>
+              <option value="">Select administrator</option>
+              <% admins.forEach(function (admin) { %>
+                <option value="<%= admin.id %>"><%= admin.fullName %> — <%= admin.email %><%= admin.isSuperAdmin ? ' (super admin)' : '' %></option>
+              <% }); %>
+            </select>
+          </div>
+          <div class="ag-grid">
+            <% levels.forEach(function (lvl) {
+                 var parent = parentLevel[lvl];
+            %>
+              <label class="ag-field">
+                <span><%= levelLabels[lvl] %></span>
+                <select name="<%= lvl %>" data-cascade-level="<%= lvl %>" data-cascade-parent="<%= parent ? 'ag-' + parent : '' %>"
+                        id="ag-<%= lvl %>" data-cascade-label="<%= levelLabels[lvl] %>" data-cascade-plural="<%= levelLabels[lvl] %>s">
+                  <option value="">Any <%= levelLabels[lvl] %></option>
+                  <% (options[lvl] || []).forEach(function (item) { %>
+                    <option value="<%= item.id %>"><%= item.name %></option>
+                  <% }); %>
+                </select>
+              </label>
             <% }); %>
-          </select>
-        </label>
-      <% }); %>
+          </div>
+          <p class="form-help" style="margin:.6rem 0 1rem;">Pick a state first, then drill down to the exact level you want the agent to cover.</p>
+          <button type="submit" class="btn btn--primary">Assign agent</button>
+        </form>
+        <div class="filter-sheet__foot">
+          <button type="button" class="btn btn--outline btn--sm" data-filter-close>Close</button>
+        </div>
+      </div>
+      <div class="filter-sheet__backdrop" data-filter-close hidden></div>
     </div>
-    <p class="form-help" style="margin:.6rem 0 1rem;">Pick a state first, then drill down to the exact level you want the agent to cover.</p>
-    <button type="submit" class="btn btn--primary">Assign agent</button>
-  </form>
+  </div>
 </section>
 
 <section class="card card--flat">

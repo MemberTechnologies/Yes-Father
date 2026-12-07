@@ -1125,10 +1125,15 @@ test('the admin sidebar highlights exactly one link per page, including the Elec
     '/admin': '/admin',
     '/admin/election': '/admin/election',
     '/admin/election/results': '/admin/election/results',
+    '/admin/election/results/compare': '/admin/election/results/compare',
+    '/admin/election/settings': '/admin/election/settings',
+    '/admin/election/parties': '/admin/election/parties',
     '/admin/election/upload': '/admin/election/upload',
     '/admin/election/agents': '/admin/election/agents',
-    '/admin/election/incidents': '/admin/election/incidents',
-    '/admin/election/incidents/new': '/admin/election/incidents',
+    /* Incident Reports is a sub-tab of the Situation Room, so the group keeps
+       the highlight and the sub-link marks the current page. */
+    '/admin/election/incidents': '/admin/election',
+    '/admin/election/incidents/new': '/admin/election',
     '/admin/election/constituencies': '/admin/election/constituencies',
     '/admin/manifesto': '/admin/manifesto',
   };
@@ -1138,8 +1143,25 @@ test('the admin sidebar highlights exactly one link per page, including the Elec
     const active = [...html.matchAll(/<a href="([^"]+)" class="admin-sidebar__link is-active"/g)].map((match) => match[1]);
     assert.equal(active.length, 1, `${page} highlights ${active.length} sidebar links: ${active.join(', ')}`);
     assert.equal(active[0], expectedHref, `${page} highlights ${active[0]} instead of ${expectedHref}`);
-    assert.ok(html.includes('aria-current="page"'), `${page} does not mark the active link with aria-current`);
+    /* Exactly one current item *inside the sidebar* (in-page sub-tab bars mark
+       their own current tab separately). */
+    const aside = html.slice(html.indexOf('<aside class="admin-sidebar"'), html.indexOf('</aside>'));
+    assert.equal((aside.match(/aria-current="page"/g) || []).length, 1, `${page} does not mark exactly one sidebar item`);
   }
+
+  /* The Election group starts with the Situation Room and nests its two tabs. */
+  const electionPage = await admin.get('/admin/election');
+  const groupStart = electionPage.html.indexOf('Situation Room');
+  assert.ok(groupStart > 0, 'the Situation Room tab is missing from the sidebar');
+  const firstElectionLink = electionPage.html.indexOf('Election Settings');
+  assert.ok(groupStart < firstElectionLink, 'Situation Room must be the first tab of the Election group');
+  assert.ok(electionPage.html.includes('admin-sidebar__sublink'), 'the Situation Room sub-tabs are missing');
+  assert.ok(electionPage.html.includes('Incident Reports'), 'Incident Reports is missing from the Situation Room');
+  assert.ok(electionPage.html.includes('Political Parties'), 'the Political Parties tab is missing');
+  /* The incident page carries the in-page sub-tab bar too. */
+  const incidentsPage = await admin.get('/admin/election/incidents');
+  assert.ok(incidentsPage.html.includes('el-subtab'), 'the Situation Room sub-tab bar is missing on Incident Reports');
+  assert.ok(incidentsPage.html.includes('Incident Reports'), 'the page is not renamed to Incident Reports');
 });
 
 test('the account page avatar uploads and removes a profile photo by clicking it', async () => {
@@ -1555,4 +1577,143 @@ test('roles and users: a permitted admin adds roles, and granting the agent role
     await query('DELETE FROM role_permissions WHERE role_id IN (SELECT id FROM roles WHERE name = ?)', [`QA Role ${tag}`]);
     await query('DELETE FROM roles WHERE name = ?', [`QA Role ${tag}`]);
   }
+
+test('political parties register, media tabs and the mobile admin filters', async () => {
+  const stamp = Date.now();
+  const tag = `PP${stamp}`;
+  const partyCode = `Q${String(stamp).slice(-5)}`;
+  const newsSlug = `qa-media-news-${stamp}`;
+  const ids = {};
+  try {
+    const admin = new Session();
+    const login = await admin.get('/admin/login');
+    await admin.post('/admin/login', {
+      _csrf: extractCsrf(login.html),
+      email: process.env.SUPER_ADMIN_EMAIL,
+      password: process.env.SUPER_ADMIN_PASSWORD,
+    });
+
+    /* ---------- 1. Political Parties tab ---------- */
+    const partiesPage = await admin.get('/admin/election/parties');
+    assert.equal(partiesPage.status, 200, 'the Political Parties tab did not load');
+    assert.ok(partiesPage.html.includes('Political parties'), 'the parties page heading is missing');
+    assert.ok(partiesPage.html.includes('Add a political party'), 'the add-party form is missing');
+    assert.ok(partiesPage.html.includes('APC'), 'the seeded register is empty');
+
+    const created = await admin.post('/admin/election/parties', {
+      _csrf: extractCsrf(partiesPage.html),
+      name: `QA Party ${tag}`,
+      code: partyCode,
+      color: '#123456',
+      sortOrder: '9',
+      isActive: 'true',
+    });
+    assert.equal(created.status, 302, 'creating a party did not redirect');
+    const partyRows = await query('SELECT id FROM political_parties WHERE code = ?', [partyCode]);
+    assert.equal(partyRows.length, 1, 'the party was not stored');
+    ids.party = partyRows[0].id;
+
+    /* the register feeds the election dropdown */
+    const settingsPage = await admin.get('/admin/election/settings');
+    assert.ok(settingsPage.html.includes(`value="${partyCode}"`), 'the new party is missing from the election dropdown');
+    assert.ok(settingsPage.html.includes('data-party-picker'), 'the add/remove party picker is missing');
+
+    const electionCreated = await admin.post('/admin/election/settings', {
+      _csrf: extractCsrf(settingsPage.html),
+      name: `QA Party Election ${tag}`,
+      electionDate: '2027-03-01',
+      isActive: 'true',
+      sortOrder: '7',
+      parties: [partyCode],
+    });
+    assert.equal(electionCreated.status, 302, 'creating the election did not redirect');
+    const electionRows = await query('SELECT id, parties FROM elections WHERE name = ?', [`QA Party Election ${tag}`]);
+    assert.equal(electionRows.length, 1, 'the election was not stored');
+    ids.election = electionRows[0].id;
+    assert.ok(JSON.parse(electionRows[0].parties).some((entry) => entry.code === partyCode), 'the election did not keep the chosen party');
+
+    /* a party in use cannot be deleted */
+    await admin.post(`/admin/election/parties/${ids.party}/delete`, { _csrf: extractCsrf(partiesPage.html) });
+    assert.equal((await query('SELECT id FROM political_parties WHERE id = ?', [ids.party])).length, 1, 'a party in use was deleted');
+
+    /* the register edit form still works */
+    const renamed = await admin.post(`/admin/election/parties/${ids.party}`, {
+      _csrf: extractCsrf(partiesPage.html),
+      name: `QA Party Renamed ${tag}`,
+      code: partyCode,
+      color: '#654321',
+      sortOrder: '9',
+      isActive: 'false',
+    });
+    assert.equal(renamed.status, 302, 'editing the party did not redirect');
+    const renamedRow = await query('SELECT name, is_active FROM political_parties WHERE id = ?', [ids.party]);
+    assert.equal(renamedRow[0].name, `QA Party Renamed ${tag}`, 'the party rename was not saved');
+    assert.equal(Number(renamedRow[0].is_active), 0, 'the party active flag was not saved');
+
+    /* drop the election, then the party can go */
+    await admin.post(`/admin/election/settings/${ids.election}/delete`, { _csrf: extractCsrf(settingsPage.html) });
+    assert.equal((await query('SELECT id FROM elections WHERE id = ?', [ids.election])).length, 0, 'the election was not deleted');
+    await admin.post(`/admin/election/parties/${ids.party}/delete`, { _csrf: extractCsrf(partiesPage.html) });
+    assert.equal((await query('SELECT id FROM political_parties WHERE id = ?', [ids.party])).length, 0, 'the party was not deleted');
+
+    /* ---------- 2. Admin filters collapse into a mobile modal ---------- */
+    for (const page of ['/admin/election/results', '/admin/election/settings', '/admin/election/results/compare', '/admin/election/incidents']) {
+      const { status, html } = await admin.get(page);
+      assert.equal(status, 200, `${page} returned ${status}`);
+      assert.ok(html.includes('data-filter-toggle'), `${page} has no Filters button`);
+      assert.ok(html.includes('filter-shell'), `${page} does not use the filter shell`);
+      assert.ok(html.includes('filter-sheet__backdrop'), `${page} has no filter modal backdrop`);
+    }
+    const agentsPage = await admin.get('/admin/election/agents');
+    assert.ok(agentsPage.html.includes('data-filter-toggle'), 'the agent assignment form is not collapsible on mobile');
+    const constituenciesPage = await admin.get('/admin/election/constituencies');
+    assert.ok(constituenciesPage.html.includes('data-cs-level-select'), 'the constituency levels are not a dropdown on mobile');
+    assert.ok(constituenciesPage.html.includes('cs-levels-mobile'), 'the mobile level dropdown styles are missing');
+
+    /* ---------- 3. Media Centre tabs ---------- */
+    const mediaAll = await new Session().get('/media');
+    assert.equal(mediaAll.status, 200, 'the media centre did not load');
+    assert.ok(mediaAll.html.includes('mc-tabs'), 'the media centre has no tabs');
+    assert.ok(mediaAll.html.includes('tab=news') && mediaAll.html.includes('tab=media'), 'the news/media tabs are missing');
+
+    ids.news = (await query(
+      'INSERT INTO news_posts (title, slug, excerpt, content_plain, is_published, published_at, created_at, updated_at) VALUES (?,?,?,?,1,NOW(),NOW(),NOW())',
+      [`QA Published News ${tag}`, newsSlug, 'A QA announcement.', 'The full QA announcement body.']
+    )).insertId;
+
+    const newsTab = await new Session().get('/media?tab=news');
+    assert.equal(newsTab.status, 200, 'the news tab did not load');
+    assert.ok(newsTab.html.includes(`QA Published News ${tag}`), 'published news is not shown on the news tab');
+    assert.ok(newsTab.html.includes(`/news/${newsSlug}`), 'the news card does not link to the article');
+    assert.ok(!newsTab.html.includes('class="media-grid"'), 'media files leaked into the news tab');
+
+    /* the landing view mixes both */
+    const combined = await new Session().get('/media');
+    assert.ok(combined.html.includes('mc-feature'), 'the combined landing view has no featured block');
+    assert.ok(combined.html.includes('mc-columns'), 'the combined landing view has no news/media columns');
+    assert.ok(combined.html.includes(`QA Published News ${tag}`), 'the combined view does not show the latest news');
+
+    const mediaTab = await new Session().get('/media?tab=media');
+    assert.equal(mediaTab.status, 200, 'the media tab did not load');
+    assert.ok(mediaTab.html.includes('media-grid'), 'the media tab does not list media files');
+    assert.ok(!mediaTab.html.includes(`QA Published News ${tag}`), 'news leaked into the media tab');
+
+    const article = await new Session().get(`/news/${newsSlug}`);
+    assert.equal(article.status, 200, 'the news article page did not load');
+    assert.ok(article.html.includes(`QA Published News ${tag}`), 'the article does not show its title');
+    const missingArticle = await new Session().get('/news/this-post-does-not-exist');
+    assert.equal(missingArticle.status, 404, 'an unknown article did not 404');
+
+    /* ---------- 4. The assistant keeps a link budget ---------- */
+    const source = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
+    assert.match(source, /AI_MAX_LINKS_PER_REPLY/, 'the assistant has no link budget');
+    assert.match(source, /function limitReplyLinks/, 'the reply link limiter is missing');
+    assert.match(source, /at most TWO links/i, 'the prompt does not ask for a link budget');
+  } finally {
+    if (ids.news) await query('DELETE FROM news_posts WHERE id = ?', [ids.news]);
+    if (ids.election) await query('DELETE FROM elections WHERE id = ?', [ids.election]);
+    if (ids.party) await query('DELETE FROM political_parties WHERE id = ?', [ids.party]);
+  }
+});
+
 });

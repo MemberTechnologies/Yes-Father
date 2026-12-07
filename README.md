@@ -440,6 +440,65 @@ immediately. Saving with `findOrCreate` also re-creates any key that was deleted
 - All filters (cascade + search) sit behind a single **Filters** button that opens a modal on the public results page,
   at every screen width (`.filter-shell--always`); the admin settings and comparison screens keep the cascade inline.
 
+## Media Centre tabs: news + media in one place (r28)
+
+`/media` is now a three-view page:
+
+- **Everything** (the landing view, no `?tab=`) — a curated combination: the lead published story with its image,
+  two smaller story cards beside it, then two columns ("Latest news" and "From the media centre").
+- **`?tab=news`** — published news only (`news_posts.is_published = 1`), newest first, with a full-width lead card
+  and a responsive grid; every card links to the new public article page.
+- **`?tab=media`** — the media-library files only (unchanged grid, filters, pagination).
+
+The card markup lives in `views/partials/media-card.ejs` and `views/partials/news-card.ejs` so all three views stay
+consistent, and pagination keeps the active tab, search and filters.
+
+**Public news articles** — `GET /news/:slug` renders `views/public/news-article.ejs` (title, date, cover image,
+sanitised body, related stories) with `NewsArticle` JSON-LD; unpublished or unknown slugs fall through to the normal
+404. Home-page news cards and the sitemap (`/sitemap.xml`, priority 0.6) now point at those URLs.
+
+## Political parties register (r28)
+
+- New `political_parties` table (name, abbreviation, colour, sort order, active) seeded once from the built-in list
+  and cached for a minute (`loadPoliticalParties`). **Admin → Election → Political Parties** lists it with inline
+  edit/delete and an "Add a political party" form (`election.parties` permission).
+- **Election Settings** now picks contested parties **from a dropdown of that register** and shows them as removable
+  chips (`data-party-picker`), with a `<noscript>` multi-select fallback. Elections store only the party codes, so
+  renaming a party or changing its colour instantly updates the upload form, the results tables and every public page
+  (`electionParties()` resolves codes through the register).
+- A party that contests an election cannot be deleted (the flash names the elections); renaming its abbreviation
+  rewrites the stored codes of every election that used it.
+
+## Situation Room, sub-tabs and mobile filters (r28)
+
+- The Election group in the sidebar now starts with **Situation Room**, which nests two sub-tabs —
+  **Election Dashboard** (`/admin/election`) and **Incident Reports** (`/admin/election/incidents`, renamed from
+  "Situation room"). The same pair appears as an in-page tab bar (`views/partials/election-subtabs.ejs`) on both
+  pages; the sidebar marks exactly one current item (`aria-current="page"` on the group, or on the deepest sub-tab
+  for `/incidents/new`).
+- **Filters are modal on phones.** `election-filters.ejs` gained `filterCollapsible` (mobile-only; the public
+  results page still passes `filterAlways` to keep the modal at every width). Results & Publishing, Compare
+  Submissions, Election Settings, Incident Reports (status/severity + cascade in one sheet) and the Agents &
+  Assignments form all collapse behind a single **Filters** / **Assign an agent** button at ≤760 px and stay inline
+  on desktop.
+- The Constituency Settings level pills (`cs-levels`) become a **dropdown** at ≤760 px
+  (`data-cs-level-select`), so the levels never overflow a phone screen.
+
+## The assistant cites at most two links (r28)
+
+Replies used to end with a wall of links. Two changes fix that:
+
+- The system and grounded prompts now carry an explicit **link budget**: at most **two** links in a whole answer,
+  only when a link genuinely helps, never one per point, never a repeated URL, never a closing list of links.
+- `AI_MAX_LINKS_PER_REPLY` (default **2**, 0–6) is enforced server-side. `limitReplyLinks()` trims a finished reply
+  and `createLinkBudgeter()` does the same for the streamed answer — it releases whole sentences so a URL is never
+  cut in half, keeps the words of an over-budget markdown link, drops the address, and tidies dangling "at …"
+  phrasing. Measured with `scripts/probe-ai-links.js`:
+
+```
+LINKS 2 [ 'http://localhost:3000/manifesto', 'http://localhost:3000/scorecard' ]
+```
+
 ## Admin layout, collapsible asides and mobile ordering
 
 **Administration aside** (`views/partials/admin-sidebar.ejs` + `admin-header.ejs`)
@@ -602,7 +661,7 @@ node scripts/probe-ai-latency.js http://localhost:3000/api/ai/chat "How can I co
 ```
 
 Optional overrides in `.env`: `AI_REPLY_BUDGET_MS`, `AI_MODEL_TIMEOUT_MS`, `AI_CONTEXT_BUDGET_MS`,
-`AI_SEARCH_TIMEOUT_MS` (each clamped to a sane range, so a typo cannot disable the guard).
+`AI_SEARCH_TIMEOUT_MS`, `AI_MAX_LINKS_PER_REPLY` (each clamped to a sane range, so a typo cannot disable the guard).
 
 The default model identifier is now **`gemini-2.0-flash`**. Earlier builds seeded
 `gemini-4-hydrogen`, which is not a real Gemini model — every request failed and the UI showed

@@ -1,0 +1,15 @@
+<%/* Sub-tabs of the Situation Room group. `current` is 'dashboard' or 'incidents'. */%>
+<nav class="el-subtabs" aria-label="Situation room">
+  <a href="/admin/election" class="el-subtab <%= current === 'dashboard' ? 'is-active' : '' %>"<%- current === 'dashboard' ? ' aria-current="page"' : '' %>>Election Dashboard</a>
+  <a href="/admin/election/incidents" class="el-subtab <%= current === 'incidents' ? 'is-active' : '' %>"<%- current === 'incidents' ? ' aria-current="page"' : '' %>>Incident Reports</a>
+</nav>
+<style>
+  .el-subtabs{display:flex;gap:.4rem;flex-wrap:wrap;margin:0 0 1rem;padding:.35rem;background:#fff;border:1px solid rgba(6,61,34,.1);border-radius:999px;box-shadow:var(--shadow-sm);width:fit-content;max-width:100%;}
+  .el-subtab{padding:.5rem 1rem;border-radius:999px;font-size:.84rem;font-weight:800;color:var(--green-800);text-decoration:none;white-space:nowrap;}
+  .el-subtab:hover{background:var(--green-50);}
+  .el-subtab.is-active{background:linear-gradient(135deg,var(--green-700),var(--green-800));color:#fff;}
+  @media(max-width:520px){
+    .el-subtabs{width:100%;justify-content:center;}
+    .el-subtab{flex:1;text-align:center;padding:.5rem .7rem;font-size:.8rem;}
+  }
+</style>

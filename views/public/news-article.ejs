@@ -1,0 +1,97 @@
+<%- include('../partials/public-header', { title: title }) %>
+<%- include('../partials/public-nav') %>
+
+<main id="main">
+  <section class="section article-page">
+    <div class="container article-wrap">
+      <nav class="article-crumb" aria-label="Breadcrumb">
+        <a href="/media">Media Centre</a>
+        <span aria-hidden="true">/</span>
+        <a href="/media?tab=news">News</a>
+      </nav>
+
+      <article class="article">
+        <header class="article__head">
+          <p class="article__meta">
+            <time datetime="<%= post.publishedAt ? new Date(post.publishedAt).toISOString() : '' %>">
+              <%= post.publishedAt ? new Date(post.publishedAt).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : 'Campaign news' %>
+            </time>
+          </p>
+          <h1 class="article__title"><%= post.title %></h1>
+          <% if (post.excerpt) { %><p class="article__lede"><%= post.excerpt %></p><% } %>
+        </header>
+
+        <% if (post.featuredImagePath) { %>
+          <figure class="article__figure">
+            <img src="<%= post.featuredImagePath %>" alt="<%= post.title %>">
+          </figure>
+        <% } %>
+
+        <div class="article__body">
+          <% if (post.contentHtml) { %>
+            <%- post.contentHtml %>
+          <% } else if (post.contentPlain) { %>
+            <% post.contentPlain.split(/\n{2,}/).forEach(function (para) { %>
+              <p><%= para %></p>
+            <% }); %>
+          <% } %>
+        </div>
+
+        <footer class="article__foot">
+          <a href="/media?tab=news" class="btn btn--primary btn--sm">More news</a>
+          <a href="/media" class="btn btn--outline btn--sm">Media Centre</a>
+        </footer>
+      </article>
+
+      <% if (related && related.length) { %>
+        <section class="article-related">
+          <h2 class="article-related__title">More from the campaign</h2>
+          <div class="mc-news-grid">
+            <% related.forEach(function (other) { %>
+              <%- include('../partials/news-card', { post: other, variant: 'grid' }) %>
+            <% }); %>
+          </div>
+        </section>
+      <% } %>
+    </div>
+  </section>
+</main>
+
+<%- include('../partials/public-footer') %>
+<%- include('../partials/chat-launcher') %>
+<%- include('../partials/chat-interface') %>
+
+<style>
+  .article-page{padding-top:2.5rem;}
+  .article-wrap{max-width:820px;}
+  .article-crumb{display:flex;gap:.45rem;align-items:center;font-size:.8rem;font-weight:700;color:var(--ink-500);margin-bottom:1rem;}
+  .article-crumb a{color:var(--green-700);text-decoration:none;}
+  .article{background:#fff;border:1px solid rgba(6,61,34,.08);border-radius:var(--radius-lg);box-shadow:var(--shadow-sm);padding:1.75rem 1.6rem 1.9rem;}
+  @media(max-width:640px){.article{padding:1.25rem 1.1rem 1.4rem;}}
+  .article__meta{margin:0 0 .4rem;font-size:.76rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--green-700);}
+  .article__title{margin:0 0 .6rem;font-size:clamp(1.5rem,3.2vw,2.2rem);line-height:1.2;}
+  .article__lede{margin:0;color:var(--ink-500);font-size:1.02rem;line-height:1.65;}
+  .article__figure{margin:1.25rem 0;border-radius:var(--radius-lg);overflow:hidden;background:#eef3ef;}
+  .article__figure img{display:block;width:100%;height:auto;}
+  .article__body{margin-top:1.25rem;font-size:1rem;line-height:1.8;color:var(--ink-700);}
+  .article__body h2,.article__body h3{margin:1.5rem 0 .5rem;line-height:1.3;}
+  .article__body p{margin:0 0 1rem;}
+  .article__body a{color:var(--green-700);text-decoration:underline;}
+  .article__body img{max-width:100%;height:auto;border-radius:12px;margin:1rem 0;}
+  .article__body blockquote{margin:1.2rem 0;padding:.8rem 1.1rem;border-left:4px solid var(--gold-500);background:var(--green-50);font-style:italic;}
+  .article__foot{display:flex;gap:.55rem;flex-wrap:wrap;margin-top:1.75rem;padding-top:1.1rem;border-top:1px solid rgba(6,61,34,.08);}
+  .article-related{margin-top:2.25rem;}
+  .article-related__title{font-size:1.1rem;margin:0 0 1rem;}
+  /* the shared news card styles live on /media; repeat the essentials here */
+  .mc-news-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:1.1rem;}
+  .news-card{background:#fff;border-radius:var(--radius-lg);border:1px solid rgba(6,61,34,.08);box-shadow:var(--shadow-sm);overflow:hidden;}
+  .news-card__link{display:flex;flex-direction:column;height:100%;text-decoration:none;color:inherit;}
+  .news-card__media{aspect-ratio:16/9;background:#eef3ef;overflow:hidden;}
+  .news-card__media img{width:100%;height:100%;object-fit:cover;}
+  .news-card__media--fallback{display:grid;place-items:center;background:linear-gradient(135deg,var(--green-700),var(--green-900));color:rgba(255,255,255,.92);font-family:var(--font-display);font-size:2rem;font-weight:800;}
+  .news-card__body{padding:.9rem 1rem 1rem;display:flex;flex-direction:column;gap:.35rem;flex:1;}
+  .news-card__meta{font-size:.7rem;color:var(--ink-500);font-weight:700;text-transform:uppercase;letter-spacing:.05em;}
+  .news-card__title{margin:0;font-size:.98rem;line-height:1.35;}
+  .news-card__excerpt{margin:0;font-size:.84rem;color:var(--ink-500);line-height:1.55;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;}
+  .news-card__more{margin-top:.3rem;font-size:.78rem;font-weight:800;color:var(--green-700);}
+</style>

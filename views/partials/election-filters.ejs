@@ -16,6 +16,10 @@
   var hiddenTab = (typeof filterTab !== 'undefined' && filterTab) ? filterTab : '';
   var searchValue = (typeof search !== 'undefined' && search) ? search : '';
   var collapsible = (typeof filterCollapsible !== 'undefined' && filterCollapsible);
+  /* `filterAlways` keeps the modal at every width (public results page); the
+     plain collapsible form only collapses on phones (admin tabs). */
+  var always = (typeof filterAlways !== 'undefined' && filterAlways);
+  var filterLabel = (typeof filterToggleLabel !== 'undefined' && filterToggleLabel) ? filterToggleLabel : 'Filters';
   var electionList = (typeof elections !== 'undefined' && elections) ? elections : [];
   var activeElection = (typeof election !== 'undefined' && election) ? election : null;
   var cascadeSets = [
@@ -29,14 +33,14 @@
   ];
 %>
 <% if (collapsible) { %>
-<div class="filter-shell filter-shell--always" data-filter-shell>
+<div class="filter-shell<%= always ? ' filter-shell--always' : '' %>" data-filter-shell>
   <button type="button" class="filter-toggle" data-filter-toggle aria-controls="electionFilters" aria-expanded="false">
-    <span aria-hidden="true">⚙</span> Filters
+    <span aria-hidden="true">⚙</span> <%= filterLabel %>
     <span class="filter-toggle__badge" data-filter-badge hidden></span>
   </button>
   <div class="filter-sheet" id="electionFilters" data-filter-sheet>
     <div class="filter-sheet__head">
-      <strong>Filter <%= activeElection ? activeElection.name : 'results' %></strong>
+      <strong><%= filterLabel %></strong>
       <button type="button" class="filter-sheet__close" data-filter-close aria-label="Close filters">✕</button>
     </div>
 <% } %>
