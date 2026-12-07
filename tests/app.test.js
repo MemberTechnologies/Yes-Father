@@ -252,6 +252,54 @@ test('admin area is protected', async () => {
   assert.match(String(location), /\/admin\/login$/);
 });
 
+test('the assistant streams its answer and always fails fast when a provider cannot reply', async () => {
+  /* 1. The widget asks for and consumes a server-sent event stream. */
+  const home = await new Session().get('/');
+  assert.equal(home.status, 200);
+  assert.ok(home.html.includes('text/event-stream'), 'the chat widget does not request a streaming answer');
+  assert.ok(home.html.includes('getReader('), 'the chat widget cannot read the stream');
+  assert.ok(home.html.includes('yf-caret'), 'the streaming caret is missing');
+
+  /* 2. Validation happens before any provider call and returns quickly. */
+  const startedEmpty = Date.now();
+  const empty = await fetch(`${server.base}/api/ai/chat`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
+    body: JSON.stringify({}),
+  });
+  assert.equal(empty.status, 400);
+  assert.ok(Date.now() - startedEmpty < 2000, 'validation took too long');
+  assert.match((await empty.json()).error, /message is required/i);
+
+  /* 3. A disabled assistant answers immediately instead of hanging. */
+  const before = await query('SELECT is_enabled FROM ai_configuration ORDER BY id ASC LIMIT 1');
+  assert.equal(before.length, 1, 'the AI configuration row is missing');
+  const original = Number(before[0].is_enabled);
+  try {
+    await query('UPDATE ai_configuration SET is_enabled = 0');
+    const started = Date.now();
+    const disabled = await fetch(`${server.base}/api/ai/chat`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
+      body: JSON.stringify({ message: 'Are you there?' }),
+    });
+    const elapsed = Date.now() - started;
+    assert.equal(disabled.status, 503);
+    assert.ok(elapsed < 3000, `a disabled assistant took ${elapsed} ms to answer`);
+    assert.match((await disabled.json()).error, /unavailable/i);
+  } finally {
+    await query('UPDATE ai_configuration SET is_enabled = ?', [original]);
+  }
+
+  /* 4. The latency design stays in place: a hard reply budget, streamed model
+        responses and a parallel race between the providers. */
+  const source = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
+  assert.match(source, /AI_REPLY_BUDGET_MS/, 'the assistant has no reply budget');
+  assert.match(source, /:streamGenerateContent\?alt=sse/, 'Gemini answers are not streamed');
+  assert.match(source, /stream: Boolean\(onDelta\)/, 'Groq answers are not streamed');
+  assert.match(source, /abortOtherLanes/, 'the providers are not raced in parallel');
+});
+
 test('the AI endpoint rejects an empty message without calling a provider', async () => {
   const res = await fetch(`${server.base}/api/ai/chat`, {
     method: 'POST',

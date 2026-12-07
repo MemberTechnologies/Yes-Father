@@ -556,9 +556,58 @@ side is centred and condensed, and the global section/card/form rhythm was tight
 
 ## AI assistant troubleshooting
 
+### Speed: the answer starts in about a second (r27)
+
+The assistant used to block until a whole answer was generated, after doing a campaign lookup *and* an optional
+web search, while walking up to six model names in sequence — exactly the combination that made it feel slow.
+It now streams and is bounded end to end:
+
+1. **The answer streams over SSE.** `POST /api/ai/chat` answers `text/event-stream` when the browser asks for
+   it (`Accept: text/event-stream`): `data: {"delta":"…"}` frames arrive as the model writes, `data:
+   {"done":true,…}` closes the turn and `data: [DONE]` terminates the stream. The widget
+   (`views/partials/chat-interface.ejs`) paints the bubble on the first delta with a blinking caret, and falls
+   back to the JSON reply if the server (or a proxy) does not stream. The JSON path is still supported for any
+   other client.
+2. **Gemini and Groq are raced in parallel.** `generateAssistantReply()` starts the first model of each
+   provider at the same time and keeps whichever produces the first token (`abortOtherLanes()` drops the other),
+   so an overloaded provider (Gemini answers `503 high demand` for the big `flash` models regularly) can never
+   delay the reply. The remaining models of each provider are only walked if nothing streamed at all.
+3. **Models the key actually lists come first.** Both providers are discovered and ranked at boot
+   (`listGeminiModels` / `listGroqModels`, cached 10 minutes). A configured name the account cannot use — e.g.
+   the fictional `gemini-4-hydrogen`, or the Llama models an account no longer has — is skipped instead of
+   costing a round-trip on every message, and small/“lite” models are preferred because their first token
+   arrives much sooner (`aiCandidatesFor`). Names that answer 404 are remembered for 30 minutes, names that
+   never produce a token are deprioritised for 5 minutes (`aiNoteModelFailure`).
+4. **Every stage has a deadline.** `AI_REPLY_BUDGET_MS` (default **9000 ms**) caps the whole reply; the
+   campaign lookup gets `AI_CONTEXT_BUDGET_MS` (2.5 s, and no longer runs before the site map — they overlap),
+   the search gets `AI_SEARCH_TIMEOUT_MS` (3 s, and runs *in parallel* with the campaign lookup when the
+   question clearly asks about the outside world), and each model attempt gets `AI_MODEL_TIMEOUT_MS` (7 s) with
+   a short leash until its first token (`firstTokenTimeoutMs`) so a silent model is dropped quickly without
+   cutting off a model that is answering.
+5. Nothing waits on the database after the answer: the conversation row is written in the background
+   (`recordAiConversation`) and the config row is cached for 10 seconds (`getAiConfigCached`).
+
+Measured with `scripts/probe-ai-latency.js` on this machine (healthy connection, production keys):
+
+```
+POST /api/ai/chat  (stream)  headers 147 ms · first token 1118 ms · total 1261 ms
+POST /api/ai/chat  (json)    total 1011 ms
+```
+
+The same probe is the quickest way to re-check a deployment:
+
+```bash
+node scripts/probe-ai-latency.js http://localhost:3000/api/ai/chat "Who is Governor Hyacinth Alia?"
+node scripts/probe-ai-latency.js http://localhost:3000/api/ai/chat "How can I contact the campaign?" --json
+```
+
+Optional overrides in `.env`: `AI_REPLY_BUDGET_MS`, `AI_MODEL_TIMEOUT_MS`, `AI_CONTEXT_BUDGET_MS`,
+`AI_SEARCH_TIMEOUT_MS` (each clamped to a sane range, so a typo cannot disable the guard).
+
 The default model identifier is now **`gemini-2.0-flash`**. Earlier builds seeded
 `gemini-4-hydrogen`, which is not a real Gemini model — every request failed and the UI showed
-*“The assistant is temporarily unavailable”*.
+*“The assistant is temporarily unavailable”*. (A name may also be retired *after* it was seeded — the API then
+replies `404 … no longer available`; that is why the listed models are tried before the configured ones.)
 
 ### Campaign website first
 

@@ -58,7 +58,7 @@ const HOST = process.env.HOST || '0.0.0.0';
 const APP_URL = (process.env.APP_URL || 'http://localhost:3000').replace(/\/+$/, '');
 /* Bumped with every release. Logged at startup and exposed by /healthz so a
    deployment can prove which build is actually running. */
-const APP_REVISION = process.env.APP_REVISION || '2026-12-06-r26';
+const APP_REVISION = process.env.APP_REVISION || '2026-12-06-r27';
 
 /* ---------------------------------------------------------------------------
    AI model defaults.
@@ -1369,10 +1369,10 @@ const MODEL_CACHE_TTL_MS = 10 * 60 * 1000;
 const geminiModelCache = { at: 0, models: [] };
 const groqModelCache = { at: 0, models: [] };
 
-/* Drops non-chat models (TTS, image, audio, embeddings) and ranks the rest so a
-   current fast chat model comes first. */
+/* Drops non-chat models (TTS, image, audio, embeddings, AQA) and ranks the rest
+   so a current fast chat model comes first. */
 function rankGeminiModels(names) {
-  const usable = names.filter((n) => !/tts|image|audio|embedding|imagen|veo|learnlm|vision-last/i.test(n));
+  const usable = names.filter((n) => !/tts|image|audio|embedding|imagen|veo|learnlm|vision-last|aqa/i.test(n));
   const score = (n) => {
     let s = 0;
     if (/flash/i.test(n)) s += 6;
@@ -1440,26 +1440,30 @@ async function probeAiProviders() {
     console.warn('[AI] GEMINI_API_KEY is not set — the Gemini provider is unavailable.');
   } else {
     try {
-      const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}&pageSize=50`, { signal: AbortSignal.timeout(8000) });
-      if (!resp.ok) {
-        const body = await resp.text();
-        console.warn(`[AI] Gemini key check failed (HTTP ${resp.status}): ${body.slice(0, 200)}`);
+      /* Warm the model cache here so the first real message never pays for a
+         discovery round-trip. */
+      const ranked = await listGeminiModels(key);
+      if (!ranked.length) {
+        console.warn('[AI] Gemini key check failed or returned no usable chat models.');
       } else {
-        const data = await resp.json();
-        const names = (data.models || []).map((m) => String(m.name || '').replace(/^models\//, '')).filter(Boolean);
         const config = await db.AiConfiguration.findOne().catch(() => null);
         const primary = (config && config.geminiPrimaryModel) || DEFAULT_GEMINI_MODEL;
-        console.log(`[AI] Gemini reachable — ${names.length} models visible; configured primary "${primary}" ${names.includes(primary) ? 'is available' : 'is NOT in the list'}.`);
-        if (!names.includes(primary)) {
-          const suggestion = rankGeminiModels(names)[0];
-          if (suggestion) console.warn(`[AI] Suggested Gemini model: ${suggestion}`);
-        }
+        console.log(`[AI] Gemini reachable — ${ranked.length} chat models; configured primary "${primary}" ${ranked.includes(primary) ? 'is available' : 'is NOT available (a listed model is used instead)'}.`);
+        if (!ranked.includes(primary)) console.warn(`[AI] Suggested Gemini model: ${ranked[0]}`);
       }
     } catch (err) {
       console.warn('[AI] Gemini key check could not complete:', err.message);
     }
   }
-  if (!process.env.GROQ_API_KEY) console.warn('[AI] GROQ_API_KEY is not set — the Groq fallback is unavailable.');
+  const groqKey = process.env.GROQ_API_KEY;
+  if (!groqKey) {
+    console.warn('[AI] GROQ_API_KEY is not set — the Groq fallback is unavailable.');
+  } else {
+    /* Same for Groq: discovering the account's real models up front keeps the
+       fallback ladder fast and avoids 404s on retired names. */
+    const ranked = await listGroqModels(groqKey).catch(() => []);
+    if (ranked.length) console.log(`[AI] Groq reachable — ${ranked.length} chat models; preferred "${ranked[0]}".`);
+  }
 }
 
 /* ---------------------------------------------------------------------------
@@ -5114,7 +5118,7 @@ async function searchWithSearxng(query, options = {}) {
     }
 
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8000);
+    const timeout = setTimeout(() => controller.abort(), clampInt(options.timeoutMs, 500, 8000, AI_SEARCH_TIMEOUT_MS));
 
     const resp = await fetch(url.toString(), { headers, signal: controller.signal });
     clearTimeout(timeout);
@@ -5167,7 +5171,7 @@ async function searchWithTavily(query, options = {}) {
 
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10000);
+    const timeout = setTimeout(() => controller.abort(), clampInt(options.timeoutMs, 500, 10000, AI_SEARCH_TIMEOUT_MS));
 
     const resp = await fetch('https://api.tavily.com/search', {
       method: 'POST',
@@ -5238,115 +5242,482 @@ function buildSystemPrompt(config) {
     '- Answer in a professional, respectful and campaign-aligned tone.';
 }
 
-async function callGemini(apiKey, modelId, systemPrompt, history, userMessage) {
-  const genAI = new GoogleGenerativeAI(apiKey);
-  const model = genAI.getGenerativeModel({ model: modelId, systemInstruction: systemPrompt });
-  const contents = history.map((h) => ({ role: h.role === 'assistant' ? 'model' : 'user', parts: [{ text: h.content }] }));
-  contents.push({ role: 'user', parts: [{ text: userMessage }] });
-  const result = await model.generateContent({ contents });
-  return { text: result.response.text(), provider: 'gemini', model: modelId };
+/* -------------------------------------------------------------------------
+   Assistant latency budget.
+   The assistant must answer in under 10 seconds on a healthy connection, so
+   every stage is bounded: the campaign-context lookup, the optional web
+   search, each provider/model attempt and the reply as a whole. The chat
+   endpoint streams tokens over SSE, so the first words paint almost
+   immediately even when the model needs longer to finish.
+   ------------------------------------------------------------------------- */
+function clampInt(value, min, max, fallback) {
+  const parsed = parseInt(value, 10);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(max, Math.max(min, parsed));
 }
 
-async function callGroq(apiKey, modelId, systemPrompt, history, userMessage) {
+const AI_REPLY_BUDGET_MS = clampInt(process.env.AI_REPLY_BUDGET_MS, 4000, 25000, 9000);
+const AI_MODEL_TIMEOUT_MS = clampInt(process.env.AI_MODEL_TIMEOUT_MS, 2000, 20000, 7000);
+const AI_CONTEXT_BUDGET_MS = clampInt(process.env.AI_CONTEXT_BUDGET_MS, 500, 8000, 2500);
+const AI_SEARCH_TIMEOUT_MS = clampInt(process.env.AI_SEARCH_TIMEOUT_MS, 800, 8000, 3000);
+
+/* Resolves with the promise's value, or with `fallback` when it takes too long:
+   an optional, slow step must never delay the reply. */
+function withDeadline(promise, ms, fallback) {
+  let timer = null;
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(fallback), Math.max(50, ms));
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+/* A model that answered "not found / invalid", or that never produced a token
+   before its timeout, is remembered — one dead name must never cost a
+   round-trip on every single message. */
+const aiDeadModels = new Map();
+const AI_DEAD_MODEL_TTL_MS = 30 * 60 * 1000;
+const AI_SILENT_MODEL_TTL_MS = 5 * 60 * 1000;
+function aiModelIsDead(provider, model) {
+  const key = `${provider}:${model}`;
+  const entry = aiDeadModels.get(key);
+  if (!entry) return false;
+  if (Date.now() - entry.at > entry.ttl) { aiDeadModels.delete(key); return false; }
+  return true;
+}
+function aiNoteModelFailure(provider, model, err) {
+  const message = String((err && err.message) || '');
+  const missing = /\b(400|404)\b/.test(message) && /(not[ _-]?found|invalid|unsupported|does not exist|not exist)/i.test(message);
+  const silent = /aborted|timed out|timeout/i.test(message);
+  if (!missing && !silent) return;
+  aiDeadModels.set(`${provider}:${model}`, {
+    at: Date.now(),
+    ttl: missing ? AI_DEAD_MODEL_TTL_MS : AI_SILENT_MODEL_TTL_MS,
+  });
+  console.warn(`[AI] ${provider} model "${model}" deprioritised (${missing ? 'unavailable' : 'silent'}):`, message.slice(0, 160));
+}
+
+/* Yields each `data:` payload of a text/event-stream body (Gemini and Groq both
+   send one JSON object per event). */
+async function* readSseData(response) {
+  if (!response.body || typeof response.body.getReader !== 'function') return;
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true }).replace(/\r\n?/g, '\n');
+      let split = buffer.indexOf('\n\n');
+      while (split >= 0) {
+        const block = buffer.slice(0, split);
+        buffer = buffer.slice(split + 2);
+        for (const line of block.split('\n')) {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith('data:')) continue;
+          const payload = trimmed.slice(5).trim();
+          if (payload) yield payload;
+        }
+        split = buffer.indexOf('\n\n');
+      }
+    }
+  } finally {
+    try { reader.releaseLock(); } catch (_) { /* already released */ }
+  }
+}
+
+async function callGemini(apiKey, modelId, systemPrompt, history, userMessage, options = {}) {
+  const timeoutMs = options.timeoutMs || AI_MODEL_TIMEOUT_MS;
+  const firstTokenTimeoutMs = options.firstTokenTimeoutMs || timeoutMs;
+  const onDelta = typeof options.onDelta === 'function' ? options.onDelta : null;
+  const contents = history.map((h) => ({ role: h.role === 'assistant' ? 'model' : 'user', parts: [{ text: h.content }] }));
+  contents.push({ role: 'user', parts: [{ text: userMessage }] });
+
+  if (!onDelta) {
+    /* Non-streaming path (admin health check and the JSON fallback), bounded so
+       a hung socket can never hold the endpoint open. */
+    const genAI = new GoogleGenerativeAI(apiKey);
+    const model = genAI.getGenerativeModel({ model: modelId, systemInstruction: systemPrompt }, { timeout: timeoutMs });
+    const result = await withDeadline(model.generateContent({ contents }), timeoutMs, null);
+    if (!result) throw new Error(`Gemini ${modelId}: timed out after ${timeoutMs} ms`);
+    return { text: result.response.text(), provider: 'gemini', model: modelId };
+  }
+
+  /* Streaming path: the REST endpoint emits `data:` chunks we forward as they
+     arrive — that is what makes the assistant feel instant. A short leash
+     applies until the first token, then the full model timeout: a model that
+     never starts costs little, a model that is answering is never cut off. */
+  const controller = new AbortController();
+  let timer = setTimeout(() => controller.abort(), firstTokenTimeoutMs);
+  let sawToken = false;
+  /* The caller (the parallel race) can drop this attempt when another provider
+     answers first. */
+  if (options.signal) {
+    if (options.signal.aborted) controller.abort();
+    else options.signal.addEventListener('abort', () => controller.abort(), { once: true });
+  }
+  try {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}`
+      + `:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`;
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+      body: JSON.stringify({
+        system_instruction: { parts: [{ text: systemPrompt }] },
+        contents,
+        generationConfig: { temperature: 0.2, maxOutputTokens: 1200 },
+      }),
+      signal: controller.signal,
+    });
+    if (!resp.ok) {
+      const body = await resp.text();
+      throw new Error(`Gemini ${resp.status}: ${body.slice(0, 300)}`);
+    }
+    let full = '';
+    for await (const payload of readSseData(resp)) {
+      let data = null;
+      try { data = JSON.parse(payload); } catch (_) { continue; }
+      const candidate = data && data.candidates && data.candidates[0];
+      const parts = (candidate && candidate.content && candidate.content.parts) || [];
+      const delta = parts.map((part) => part.text || '').join('');
+      if (!delta) continue;
+      if (!sawToken) {
+        sawToken = true;
+        clearTimeout(timer);
+        timer = setTimeout(() => controller.abort(), timeoutMs);
+      }
+      full += delta;
+      onDelta(delta);
+    }
+    return { text: full.trim(), provider: 'gemini', model: modelId };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function callGroq(apiKey, modelId, systemPrompt, history, userMessage, options = {}) {
+  const timeoutMs = options.timeoutMs || AI_MODEL_TIMEOUT_MS;
+  const firstTokenTimeoutMs = options.firstTokenTimeoutMs || timeoutMs;
+  const onDelta = typeof options.onDelta === 'function' ? options.onDelta : null;
   const messages = [{ role: 'system', content: systemPrompt }];
   history.forEach((h) => messages.push({ role: h.role === 'assistant' ? 'assistant' : 'user', content: h.content }));
   messages.push({ role: 'user', content: userMessage });
-  const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({ model: modelId, messages, temperature: 0.2, max_tokens: 1200 }),
+
+  const controller = new AbortController();
+  let timer = setTimeout(() => controller.abort(), onDelta ? firstTokenTimeoutMs : timeoutMs);
+  let sawToken = false;
+  if (options.signal) {
+    if (options.signal.aborted) controller.abort();
+    else options.signal.addEventListener('abort', () => controller.abort(), { once: true });
+  }
+  try {
+    const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+        Accept: onDelta ? 'text/event-stream' : 'application/json',
+      },
+      body: JSON.stringify({ model: modelId, messages, temperature: 0.2, max_tokens: 1200, stream: Boolean(onDelta) }),
+      signal: controller.signal,
+    });
+    if (!resp.ok) { const body = await resp.text(); throw new Error(`Groq ${resp.status}: ${body.slice(0, 300)}`); }
+    if (!onDelta) {
+      const data = await resp.json();
+      const choice = data && data.choices && data.choices[0];
+      return { text: (choice && choice.message && choice.message.content) || '', provider: 'groq', model: modelId };
+    }
+    let full = '';
+    for await (const payload of readSseData(resp)) {
+      if (payload === '[DONE]') break;
+      let data = null;
+      try { data = JSON.parse(payload); } catch (_) { continue; }
+      const choice = data && data.choices && data.choices[0];
+      const delta = (choice && choice.delta && choice.delta.content) || '';
+      if (!delta) continue;
+      if (!sawToken) {
+        sawToken = true;
+        clearTimeout(timer);
+        timer = setTimeout(() => controller.abort(), timeoutMs);
+      }
+      full += delta;
+      onDelta(delta);
+    }
+    return { text: full.trim(), provider: 'groq', model: modelId };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/* The configuration row changes rarely; a short cache keeps a database
+   round-trip off every message (invalidated when the admin saves the form). */
+let _aiConfigCache = { at: 0, value: null };
+async function getAiConfigCached() {
+  if (_aiConfigCache.value && Date.now() - _aiConfigCache.at < 10000) return _aiConfigCache.value;
+  const value = await db.AiConfiguration.findOne();
+  _aiConfigCache = { at: Date.now(), value };
+  return value;
+}
+function invalidateAiConfigCache() { _aiConfigCache = { at: 0, value: null }; }
+
+function recordAiConversation(fields) {
+  db.AiConversation.create(fields).catch((err) => console.warn('[AI] Could not store conversation:', err.message));
+}
+
+/* Campaign content, the site map and (only when needed) the web — gathered
+   together and capped, so a slow source can never delay the answer. */
+async function buildAssistantContext({ question, config, baseUrl, deadline }) {
+  const budget = Math.max(500, Math.min(AI_CONTEXT_BUDGET_MS, deadline - Date.now()));
+  const sitePromise = retrieveSiteContext(question, { baseUrl });
+  const indexPromise = buildSiteIndex(baseUrl).catch(() => '');
+  /* A question about the outside world starts searching immediately, in
+     parallel with the campaign lookup, instead of after it. */
+  const earlySearch = (config.webSearchEnabled && EXTERNAL_SEARCH_HINTS.test(question))
+    ? externalWebSearch(question, { timeoutMs: Math.min(AI_SEARCH_TIMEOUT_MS, budget) }).catch(() => null)
+    : null;
+
+  const site = await withDeadline(sitePromise, budget, {
+    terms: [], text: '', matchCount: 0, bestScore: 0, strength: 'none',
   });
-  if (!resp.ok) { const body = await resp.text(); throw new Error(`Groq ${resp.status}: ${body.slice(0, 300)}`); }
-  const data = await resp.json();
-  return { text: data?.choices?.[0]?.message?.content || '', provider: 'groq', model: modelId };
+  const siteIndex = await withDeadline(indexPromise, budget, '');
+  const searchWeb = shouldUseExternalSearch(question, site, config);
+  let externalContext = '';
+  if (searchWeb) {
+    const remaining = Math.max(900, Math.min(AI_SEARCH_TIMEOUT_MS, deadline - Date.now()));
+    externalContext = (earlySearch
+      ? await earlySearch
+      : await externalWebSearch(question, { timeoutMs: remaining }).catch(() => null)) || '';
+  }
+  return { site, siteIndex, externalContext, externalAttempted: searchWeb };
+}
+
+/* Models for one provider, fastest-looking first: the models the key actually
+   lists, small/"lite" variants ahead of the heavy ones, dead names skipped. */
+async function aiCandidatesFor(provider, config, apiKey, deadline) {
+  const configuredRaw = provider === 'gemini'
+    ? [config.geminiPrimaryModel || DEFAULT_GEMINI_MODEL, ...(config.geminiFallbackModels || '').split(',')]
+    : (config.groqModels || process.env.GROQ_MODELS || '').split(',');
+  const configured = configuredRaw.map((name) => String(name || '').trim()).filter(Boolean);
+  const cache = provider === 'gemini' ? geminiModelCache : groqModelCache;
+  let discovered = cache.models;
+  if (!discovered.length && deadline - Date.now() > 2500) {
+    discovered = await withDeadline(
+      provider === 'gemini' ? listGeminiModels(apiKey) : listGroqModels(apiKey),
+      2500,
+      []
+    );
+  }
+  const ordered = [...configured.filter((name) => discovered.includes(name)), ...discovered];
+  /* Discovery unavailable (network hiccup): trust the configuration. */
+  if (!discovered.length) ordered.push(...configured);
+  const unique = [...new Set(ordered)];
+  /* Small/„lite" models start answering much sooner; they go first so the
+     assistant's first words arrive inside the budget. */
+  const small = unique.filter((name) => /lite|mini|small|instant|oss-20b/i.test(name));
+  const rest = unique.filter((name) => !small.includes(name));
+  return [...small, ...rest].filter((name) => !aiModelIsDead(provider, name)).slice(0, 4);
+}
+
+/* Answers from the fastest provider: the first model of each provider is raced
+   in parallel and the rest are walked sequentially if nothing streams in time.
+   That keeps a slow, overloaded or broken provider from delaying the reply. */
+async function generateAssistantReply({ config, systemPrompt, history, userMessage, onDelta, deadline }) {
+  const providerOrder = config.primaryProvider === 'groq' ? ['groq', 'gemini'] : ['gemini', 'groq'];
+  const apiKeys = { gemini: process.env.GEMINI_API_KEY, groq: process.env.GROQ_API_KEY };
+  const plan = [];
+  for (const provider of providerOrder) {
+    if (!apiKeys[provider]) continue;
+    const models = await aiCandidatesFor(provider, config, apiKeys[provider], deadline);
+    if (models.length) plan.push({ provider, models, apiKey: apiKeys[provider] });
+  }
+  if (!plan.length) return { text: '', provider: null, model: null, error: new Error('No AI provider is configured.') };
+
+  let lastError = null;
+  let winnerLane = null;
+  let winnerText = '';
+  const controllers = [];
+  const abortOtherLanes = (keep) => {
+    controllers.forEach((entry) => {
+      if (entry.lane !== keep) { try { entry.controller.abort(); } catch (_) { /* already aborted */ } }
+    });
+  };
+  const callFor = (provider) => (provider === 'gemini' ? callGemini : callGroq);
+
+  const lanes = plan.map((entry) => ({ provider: entry.provider, model: entry.models[0] }));
+  const raceTimeoutMs = Math.max(1500, Math.min(AI_MODEL_TIMEOUT_MS, deadline - Date.now() - 500));
+  const outcomes = await Promise.all(lanes.map((lane) => {
+    const controller = new AbortController();
+    controllers.push({ lane, controller });
+    return callFor(lane.provider)(apiKeys[lane.provider], lane.model, systemPrompt, history, userMessage, {
+      timeoutMs: raceTimeoutMs,
+      /* Short leash until the first token: the loser must not linger. */
+      firstTokenTimeoutMs: Math.max(1200, Math.min(2200, Math.round(raceTimeoutMs * 0.4))),
+      signal: controller.signal,
+      onDelta: (delta) => {
+        if (winnerLane && winnerLane !== lane) return;
+        if (!winnerLane) { winnerLane = lane; abortOtherLanes(lane); }
+        winnerText += delta;
+        if (onDelta) onDelta(delta);
+      },
+    }).then((reply) => ({ lane, reply })).catch((error) => ({ lane, error }));
+  }));
+
+  if (winnerLane) {
+    const win = outcomes.find((outcome) => outcome.lane === winnerLane);
+    if (win && win.reply && win.reply.text) return win.reply;
+    if (winnerText.trim()) return { text: winnerText.trim(), provider: winnerLane.provider, model: winnerLane.model };
+  }
+  /* Non-streaming callers (JSON fallback, admin health check) have no deltas. */
+  const settled = outcomes.find((outcome) => outcome.reply && outcome.reply.text);
+  if (!onDelta && settled) return settled.reply;
+
+  outcomes.forEach((outcome) => {
+    if (!outcome.error) return;
+    lastError = outcome.error;
+    aiNoteModelFailure(outcome.lane.provider, outcome.lane.model, outcome.error);
+    console.warn(`[AI] ${outcome.lane.provider} ${outcome.lane.model} failed:`, outcome.error.message);
+  });
+
+  /* Nothing streamed: work through the remaining models inside the budget. */
+  for (const entry of plan) {
+    for (const model of entry.models.slice(1)) {
+      if (Date.now() >= deadline) break;
+      if (aiModelIsDead(entry.provider, model)) continue;
+      const remaining = deadline - Date.now();
+      const timeoutMs = Math.max(1500, Math.min(AI_MODEL_TIMEOUT_MS, remaining - 500));
+      try {
+        let streamed = '';
+        const reply = await callFor(entry.provider)(entry.apiKey, model, systemPrompt, history, userMessage, {
+          timeoutMs,
+          firstTokenTimeoutMs: Math.max(1200, Math.min(2000, Math.round(timeoutMs * 0.4))),
+          onDelta: onDelta ? (delta) => { streamed += delta; onDelta(delta); } : null,
+        });
+        if (reply && reply.text) return reply;
+        if (streamed.trim()) return { text: streamed.trim(), provider: entry.provider, model };
+        lastError = new Error(`${entry.provider} ${model}: empty reply`);
+      } catch (err) {
+        lastError = err;
+        aiNoteModelFailure(entry.provider, model, err);
+        console.warn(`[AI] ${entry.provider} ${model} failed:`, err.message);
+      }
+    }
+  }
+  return { text: '', provider: null, model: null, error: lastError };
 }
 
 app.post('/api/ai/chat', aiLimiter, async (req, res, next) => {
   try {
     const { message, history } = req.body;
     if (!message || typeof message !== 'string' || message.trim().length < 1) return res.status(400).json({ error: 'Message is required.' });
-    const config = await db.AiConfiguration.findOne();
+    const wantsStream = /\btext\/event-stream\b/i.test(String(req.get('accept') || ''));
+    const config = await getAiConfigCached();
     if (!config || !config.isEnabled) return res.status(503).json({ error: 'The assistant is currently unavailable.' });
 
     const systemPrompt = buildSystemPrompt(config);
     const question = message.trim();
-
-    /* Campaign website first: retrieve from our own published pages, then
-       decide whether an external search is warranted at all. Citations are
-       absolute so the assistant can never print a bare "/about" path. */
     const baseUrl = String(APP_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
-    const site = await retrieveSiteContext(question, { baseUrl });
-    const siteIndex = await buildSiteIndex(baseUrl);
-    const searchWeb = shouldUseExternalSearch(question, site, config);
-    let externalContext = '';
-    if (searchWeb) externalContext = (await externalWebSearch(question)) || '';
-
-    const augmentedUserMessage = buildGroundedPrompt({
-      question,
-      site,
-      siteIndex,
-      externalContext,
-      externalAttempted: searchWeb,
-      baseUrl,
-    });
-
-    console.log(`[AI] Context for "${question.slice(0, 60)}": site=${site.strength} (${site.matchCount} item(s)/${site.bestScore} term(s)), web=${searchWeb ? (externalContext ? 'used' : 'empty') : 'skipped'}`);
-
+    const deadline = Date.now() + AI_REPLY_BUDGET_MS;
     const safeHistory = Array.isArray(history)
       ? history.filter((h) => h && (h.role === 'user' || h.role === 'assistant') && typeof h.content === 'string').slice(-8)
       : [];
 
-    let reply = null;
-    let lastError = null;
-    const providerOrder = config.primaryProvider === 'groq' ? ['groq', 'gemini'] : ['gemini', 'groq'];
-
-    for (const provider of providerOrder) {
-      if (provider === 'gemini') {
-        const apiKey = process.env.GEMINI_API_KEY;
-        if (!apiKey) continue;
-        const configured = [config.geminiPrimaryModel || DEFAULT_GEMINI_MODEL, ...(config.geminiFallbackModels || '').split(',').map((s) => s.trim()).filter(Boolean)].filter(Boolean);
-        const discovered = await listGeminiModels(apiKey);
-        const models = [...new Set([...configured, ...discovered])].slice(0, 6);
-        for (const modelId of models) {
-          try { reply = await callGemini(apiKey, modelId, systemPrompt, safeHistory, augmentedUserMessage); if (reply.text) break; }
-          catch (err) { lastError = err; console.warn(`[AI] Gemini ${modelId} failed:`, err.message); }
-        }
-      }
-      if (!reply && provider === 'groq') {
-        const apiKey = process.env.GROQ_API_KEY;
-        if (!apiKey) continue;
-        const configured = (config.groqModels || process.env.GROQ_MODELS || '').split(',').map((s) => s.trim()).filter(Boolean);
-        const discovered = await listGroqModels(apiKey);
-        const models = [...new Set([...configured, ...discovered])].slice(0, 4);
-        for (const modelId of models) {
-          try { reply = await callGroq(apiKey, modelId, systemPrompt, safeHistory, augmentedUserMessage); if (reply.text) break; }
-          catch (err) { lastError = err; console.warn(`[AI] Groq ${modelId} failed:`, err.message); }
-        }
-      }
-      if (reply && reply.text) break;
-    }
-
-    if (!reply || !reply.text) {
-      await db.AiConversation.create({
-        sessionKey: hashIp(req.sessionID || req.ip),
-        userMessage: message.trim().slice(0, 4000),
-        assistantReply: null,
-        error: lastError ? lastError.message.slice(0, 1000) : 'All providers failed',
-        ipHash: hashIp(req.ip),
+    /* Open the stream before the slower work starts, so the browser can paint
+       the answer bubble at once. `no-transform` keeps compression from
+       buffering the event stream. */
+    let streaming = false;
+    let clientGone = false;
+    let ping = null;
+    const writeEvent = (payload) => {
+      if (!streaming || clientGone || res.writableEnded) return;
+      res.write(`data: ${JSON.stringify(payload)}\n\n`);
+      if (typeof res.flush === 'function') res.flush();
+    };
+    const stopPing = () => { if (ping) clearInterval(ping); ping = null; };
+    if (wantsStream) {
+      res.status(200).set({
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
       });
-      return res.status(503).json({ error: 'The assistant is temporarily unavailable. Please try again shortly.' });
+      if (typeof res.flushHeaders === 'function') res.flushHeaders();
+      res.write(': connected\n\n');
+      if (typeof res.flush === 'function') res.flush();
+      streaming = true;
+      req.on('close', () => { clientGone = true; });
+      ping = setInterval(() => {
+        if (clientGone || res.writableEnded) return;
+        res.write(': ping\n\n');
+        if (typeof res.flush === 'function') res.flush();
+      }, 4000);
+      if (typeof ping.unref === 'function') ping.unref();
     }
 
-    await db.AiConversation.create({
-      sessionKey: hashIp(req.sessionID || req.ip),
-      userMessage: message.trim().slice(0, 4000),
-      assistantReply: reply.text.slice(0, 10000),
-      provider: reply.provider,
-      modelUsed: reply.model,
-      ipHash: hashIp(req.ip),
-    });
+    try {
+      const context = await buildAssistantContext({ question, config, baseUrl, deadline });
+      const augmentedUserMessage = buildGroundedPrompt({ question, ...context, baseUrl });
+      console.log(`[AI] Context for "${question.slice(0, 60)}": site=${context.site.strength} (${context.site.matchCount} item(s)/${context.site.bestScore} term(s)), web=${context.externalAttempted ? (context.externalContext ? 'used' : 'empty') : 'skipped'}`);
 
-    return res.json({ reply: reply.text, provider: reply.provider, model: reply.model });
+      let streamedText = '';
+      const reply = await generateAssistantReply({
+        config,
+        systemPrompt,
+        history: safeHistory,
+        userMessage: augmentedUserMessage,
+        deadline,
+        onDelta: streaming ? (delta) => { streamedText += delta; writeEvent({ delta }); } : null,
+      });
+      stopPing();
+
+      const text = ((reply && reply.text) || streamedText || '').trim();
+      const sessionKey = hashIp(req.sessionID || req.ip);
+      const ipHash = hashIp(req.ip);
+      if (!text) {
+        const reason = (reply && reply.error && reply.error.message) || 'All providers failed';
+        recordAiConversation({
+          sessionKey,
+          userMessage: question.slice(0, 4000),
+          assistantReply: null,
+          error: String(reason).slice(0, 1000),
+          ipHash,
+        });
+        const failure = 'The assistant is temporarily unavailable. Please try again shortly.';
+        if (streaming) {
+          writeEvent({ error: failure });
+          res.write('data: [DONE]\n\n');
+          if (!res.writableEnded) res.end();
+          return;
+        }
+        return res.status(503).json({ error: failure });
+      }
+
+      recordAiConversation({
+        sessionKey,
+        userMessage: question.slice(0, 4000),
+        assistantReply: text.slice(0, 10000),
+        provider: reply.provider,
+        modelUsed: reply.model,
+        ipHash,
+      });
+
+      if (streaming) {
+        writeEvent({ done: true, provider: reply.provider, model: reply.model });
+        res.write('data: [DONE]\n\n');
+        if (!res.writableEnded) res.end();
+        return;
+      }
+      return res.json({ reply: text, provider: reply.provider, model: reply.model });
+    } catch (err) {
+      stopPing();
+      if (streaming && !res.writableEnded) {
+        writeEvent({ error: 'The assistant hit an error. Please try again.' });
+        try { res.write('data: [DONE]\n\n'); res.end(); } catch (_) { /* socket already gone */ }
+        return;
+      }
+      throw err;
+    } finally {
+      stopPing();
+    }
   } catch (err) { next(err); }
 });
 
@@ -7817,6 +8188,7 @@ app.post('/admin/ai-config', requireAdmin, requirePermission('ai.edit'), (req, r
     config.isEnabled = String(req.body.isEnabled) === 'true' || req.body.isEnabled === true;
     if (req.file) config.assistantIconPath = `/uploads/assistant/${req.file.filename}`;
     await config.save();
+    invalidateAiConfigCache();
     req.flash('success', 'AI configuration updated.');
     res.redirect('/admin/ai-config');
   } catch (err) { next(err); }
