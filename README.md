@@ -389,6 +389,10 @@ immediately. Saving with `findOrCreate` also re-creates any key that was deleted
 
 **Administration aside** (`views/partials/admin-sidebar.ejs` + `admin-header.ejs`)
 
+- **One active link per page.** Highlighting is resolved from the **current path** (an exact match wins, then
+  the deepest matching sub-path) rather than from the permission module, so sidebar groups whose links share
+  one module — every Election tab is module `election` — light up only the tab you are actually on. The active
+  link also carries `aria-current="page"`.
 - Dark panel (`#04231a → #062b1d`) pinned to the **left on every screen size**, mobile included.
 - **Collapsible:** the topbar button (and `Esc` on phones) toggles the icon rail; the choice is remembered
   in `localStorage` (`yf.sidebar.collapsed`). On phones the 58 px rail is the default so the content stays

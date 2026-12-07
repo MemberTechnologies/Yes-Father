@@ -52,6 +52,42 @@
       { module: 'profile', href: '/admin/profile', icon: '◐', label: 'My Profile' }
     ]}
   ];
+
+  /* Several links can share one permission module (the whole Election group is
+     `election`), so highlighting by module lit every tab at once. Resolve the
+     single best link from the current path instead: an exact match wins, then
+     the deepest matching sub-path; the module name is only a fallback for
+     modules that own exactly one link. */
+  const currentPathClean = (typeof currentPath === 'string' && currentPath)
+    ? (currentPath.replace(/\/+$/, '') || '/')
+    : '';
+  function linkScore(href) {
+    const clean = href.replace(/\/+$/, '') || '/';
+    if (clean === '/admin') return currentPathClean === '/admin' || currentPathClean === '/admin/' ? 40 : -1;
+    if (currentPathClean === clean) return 30 + clean.length;
+    if (currentPathClean.startsWith(clean + '/')) return 10 + clean.length;
+    return -1;
+  }
+  const activeHrefs = {};
+  items.forEach(section => {
+    section.links.forEach(link => {
+      const score = linkScore(link.href);
+      if (score < 0) return;
+      const best = activeHrefs[link.module];
+      if (!best || score > best.score) activeHrefs[link.module] = { href: link.href, score };
+    });
+  });
+  const moduleLinkCounts = {};
+  items.forEach(section => {
+    section.links.forEach(link => {
+      moduleLinkCounts[link.module] = (moduleLinkCounts[link.module] || 0) + 1;
+    });
+  });
+  function isActiveLink(link) {
+    const best = activeHrefs[link.module];
+    if (best) return best.href === link.href;
+    return moduleLinkCounts[link.module] === 1 && activeModule === link.module;
+  }
 %>
 <aside class="admin-sidebar" id="adminSidebar" aria-label="Administration navigation">
   <div class="admin-sidebar__brand">
@@ -72,8 +108,8 @@
          if (visibleLinks.length === 0) return; %>
       <div class="admin-sidebar__group">
         <p class="admin-sidebar__group-label"><%= section.group %></p>
-        <% visibleLinks.forEach(link => { %>
-          <a href="<%= link.href %>" class="admin-sidebar__link <%= activeModule === link.module ? 'is-active' : '' %>" data-module="<%= link.module %>" title="<%= link.label %>">
+        <% visibleLinks.forEach(link => { const linkActive = isActiveLink(link); %>
+          <a href="<%= link.href %>" class="admin-sidebar__link <%= linkActive ? 'is-active' : '' %>" data-module="<%= link.module %>" title="<%= link.label %>"<%- linkActive ? ' aria-current="page"' : '' %>>
             <span class="admin-sidebar__icon" aria-hidden="true"><%= link.icon %></span>
             <span class="admin-sidebar__label"><%= link.label %></span>
             <% if (link.badge) { %>

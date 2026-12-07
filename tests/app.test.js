@@ -1064,6 +1064,36 @@ test('election: an agent may only upload results inside their assigned jurisdict
   }
 });
 
+test('the admin sidebar highlights exactly one link per page, including the Election group', async () => {
+  const admin = new Session();
+  const login = await admin.get('/admin/login');
+  await admin.post('/admin/login', {
+    _csrf: extractCsrf(login.html),
+    email: process.env.SUPER_ADMIN_EMAIL,
+    password: process.env.SUPER_ADMIN_PASSWORD,
+  });
+
+  const pages = {
+    '/admin': '/admin',
+    '/admin/election': '/admin/election',
+    '/admin/election/results': '/admin/election/results',
+    '/admin/election/upload': '/admin/election/upload',
+    '/admin/election/agents': '/admin/election/agents',
+    '/admin/election/incidents': '/admin/election/incidents',
+    '/admin/election/incidents/new': '/admin/election/incidents',
+    '/admin/election/constituencies': '/admin/election/constituencies',
+    '/admin/manifesto': '/admin/manifesto',
+  };
+  for (const [page, expectedHref] of Object.entries(pages)) {
+    const { status, html } = await admin.get(page);
+    assert.equal(status, 200, `${page} returned ${status}`);
+    const active = [...html.matchAll(/<a href="([^"]+)" class="admin-sidebar__link is-active"/g)].map((match) => match[1]);
+    assert.equal(active.length, 1, `${page} highlights ${active.length} sidebar links: ${active.join(', ')}`);
+    assert.equal(active[0], expectedHref, `${page} highlights ${active[0]} instead of ${expectedHref}`);
+    assert.ok(html.includes('aria-current="page"'), `${page} does not mark the active link with aria-current`);
+  }
+});
+
 test('the account page avatar uploads and removes a profile photo by clicking it', async () => {
   const stamp = Date.now();
   const email = `qa-avatar-${stamp}@yes-father.test`;
