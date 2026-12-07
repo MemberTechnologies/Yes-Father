@@ -1,13 +1,56 @@
 <%# Defensive: this partial must render even if a caller forgot a local. %>
 <% var APP_NAME = (typeof APP_NAME !== 'undefined' && APP_NAME) ? APP_NAME : 'Yes, Father'; %>
+<%
+  var seoData = (typeof seo !== 'undefined' && seo) ? seo : {};
+  var siteData = (typeof site !== 'undefined' && site) ? site : {};
+  var pageTitle = seoData.title || ((typeof title !== 'undefined' && title) ? title
+    : (siteData.site_title || (APP_NAME + ' — Official Campaign Website')));
+  var pageDescription = seoData.description
+    || ((typeof description !== 'undefined' && description) ? description : null)
+    || siteData.site_tagline
+    || 'Official campaign website of the Yes, Father movement — re-electing Governor Hyacinth Iormem Alia for a greater Benue.';
+  var canonicalUrl = seoData.canonical
+    || (((typeof APP_URL !== 'undefined' && APP_URL) ? APP_URL : '') + ((typeof currentPath !== 'undefined' && currentPath) ? currentPath : '/'));
+  var seoImage = seoData.image || '/favicon.png';
+  var seoRobots = seoData.robots || 'index, follow';
+  var seoKeywords = seoData.keywordsText || '';
+  var ogType = seoData.type || 'website';
+  var jsonLdBlocks = seoData.jsonLd || [];
+%>
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#0a6b3d">
-  <meta name="description" content="<%= (typeof description !== 'undefined' && description) ? description : ((typeof site !== 'undefined' && site && site.site_tagline) ? site.site_tagline : (APP_NAME + ' — Official campaign website.')) %>">
-  <title><%= typeof title !== 'undefined' ? title : ((typeof site !== 'undefined' && site && site.site_title) ? site.site_title : APP_NAME) %></title>
+  <title><%= pageTitle %></title>
+  <meta name="description" content="<%= pageDescription %>">
+  <meta name="keywords" content="<%= seoKeywords %>">
+  <meta name="robots" content="<%= seoRobots %>">
+  <link rel="canonical" href="<%= canonicalUrl %>">
+  <meta name="author" content="Yes, Father Campaign Organisation">
+  <meta name="publisher" content="Yes, Father Campaign Organisation">
+  <meta name="language" content="English">
+  <meta name="geo.region" content="NG-BE">
+  <meta name="geo.placename" content="Makurdi, Benue State, Nigeria">
+  <meta name="geo.position" content="7.7322;8.5391">
+  <meta name="ICBM" content="7.7322, 8.5391">
+  <meta property="og:type" content="<%= ogType %>">
+  <meta property="og:site_name" content="<%= seoData.siteName || APP_NAME %>">
+  <meta property="og:locale" content="<%= seoData.locale || 'en_NG' %>">
+  <meta property="og:title" content="<%= pageTitle %>">
+  <meta property="og:description" content="<%= pageDescription %>">
+  <meta property="og:url" content="<%= canonicalUrl %>">
+  <meta property="og:image" content="<%= seoImage %>">
+  <meta property="og:image:alt" content="<%= seoData.imageAlt || pageTitle %>">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="<%= pageTitle %>">
+  <meta name="twitter:description" content="<%= pageDescription %>">
+  <meta name="twitter:image" content="<%= seoImage %>">
+  <meta name="twitter:image:alt" content="<%= seoData.imageAlt || pageTitle %>">
+  <link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml">
+  <% jsonLdBlocks.forEach(function (block) { %><script type="application/ld+json"><%- block %></script>
+  <% }); %>
   <link rel="icon" type="image/png" sizes="192x192" href="/favicon.png">
   <link rel="shortcut icon" href="/favicon.png">
   <link rel="apple-touch-icon" href="/favicon.png">

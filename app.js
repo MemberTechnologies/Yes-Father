@@ -58,7 +58,7 @@ const HOST = process.env.HOST || '0.0.0.0';
 const APP_URL = (process.env.APP_URL || 'http://localhost:3000').replace(/\/+$/, '');
 /* Bumped with every release. Logged at startup and exposed by /healthz so a
    deployment can prove which build is actually running. */
-const APP_REVISION = process.env.APP_REVISION || '2026-12-06-r22';
+const APP_REVISION = process.env.APP_REVISION || '2026-12-06-r23';
 
 /* ---------------------------------------------------------------------------
    AI model defaults.
@@ -1931,6 +1931,211 @@ const suggestLimiter = rateLimit({
 
 app.use(globalLimiter);
 
+/* ---------------------------------------------------------------------------
+   6b. SEARCH-ENGINE OPTIMISATION
+
+   One place for the campaign's keyword set, canonical URLs, Open Graph/Twitter
+   cards and schema.org JSON-LD. `buildSeoLocals()` runs for every request and
+   `applySeo()` lets a route refine the title/description/image and append
+   page-level structured data (Article, ItemList, BreadcrumbList…).
+   ------------------------------------------------------------------------- */
+const SEO_KEYWORDS = [
+  'best governor in Nigeria',
+  'best governor in the history of Benue State',
+  'best governor Benue State',
+  'Governor Hyacinth Iormem Alia',
+  'Hyacinth Alia',
+  'Rev Fr Hyacinth Alia',
+  'Rev. Father Alia',
+  'Father Alia Benue',
+  'Governor of Benue State',
+  'Executive Governor of Benue State',
+  'Benue State governor 2027',
+  'Benue governorship election 2027',
+  'Alia 2027',
+  'Alia re-election 2027',
+  'vote Alia 2027',
+  'Yes Father movement',
+  'Yes, Father campaign',
+  'Yes Fada',
+  'divine mandate Benue',
+  'consolidating the divine mandate',
+  'building a greater Benue',
+  'greater Benue project',
+  'Benue people first',
+  'APC Benue State',
+  'All Progressives Congress Benue',
+  'Benue State APC government',
+  'Benue State government',
+  'Government House Makurdi',
+  'Makurdi Benue State',
+  'Benue State Nigeria',
+  'Benue State news',
+  'Benue politics',
+  'Benue campaign events',
+  'Benue supporters',
+  'Benue youth movement',
+  'Benue students empowerment',
+  'Benue women empowerment',
+  'Benue youth empowerment',
+  'Benue jobs and skills',
+  'food basket of Nigeria',
+  'Benue agriculture revolution',
+  'Benue farmers support',
+  'Benue education policy',
+  'Benue schools renovation',
+  'Benue healthcare delivery',
+  'Benue hospitals upgrade',
+  'Benue road infrastructure',
+  'Benue rural roads',
+  'Benue security and peace',
+  'Benue peace building',
+  'Benue development projects',
+  'Benue project scorecard',
+  'Benue governor achievements',
+  'Alia administration achievements',
+  'Hyacinth Alia biography',
+  'Hyacinth Alia manifesto',
+  'Benue State manifesto 2027',
+  'Catholic priest governor Nigeria',
+  'Benue North East senatorial district',
+  'Benue North West senatorial district',
+  'Benue South senatorial district',
+  'Zone A Benue',
+  'Zone B Benue',
+  'Zone C Benue',
+  'Tiv Benue',
+  'Idoma Benue',
+  'Otukpo Benue',
+  'Gboko Benue',
+  'Katsina-Ala Benue',
+  'Vandeikya Benue',
+  'Guma Benue',
+  'Benue leadership directory',
+];
+const SEO_DEFAULT_DESCRIPTION =
+  'Official campaign website of the Yes, Father movement — consolidating the divine mandate and building a greater Benue under His Excellency, Reverend Father Dr Hyacinth Iormem Alia, Executive Governor of Benue State.';
+
+/* JSON for <script type="application/ld+json">: escaping "<" means a stored
+   value can never terminate the script tag early. */
+function jsonLd(obj) {
+  return JSON.stringify(obj).replace(/</g, '\\u003c');
+}
+
+function seoAbsolute(pathOrUrl) {
+  if (!pathOrUrl) return `${APP_URL}/favicon.png`;
+  if (/^https?:\/\//i.test(pathOrUrl)) return pathOrUrl;
+  return `${APP_URL}${pathOrUrl.startsWith('/') ? '' : '/'}${pathOrUrl}`;
+}
+
+/* The site-wide @graph: WebSite + campaign Organisation + the candidate. */
+function seoSiteGraph(seo, site, tagline) {
+  const sameAs = ['facebook_url', 'twitter_url', 'instagram_url', 'youtube_url', 'tiktok_url', 'whatsapp_url']
+    .map((key) => (site ? site[key] : null))
+    .filter((value) => typeof value === 'string' && /^https?:\/\//i.test(value));
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'WebSite',
+        '@id': `${APP_URL}/#website`,
+        url: `${APP_URL}/`,
+        name: APP_NAME,
+        description: SEO_DEFAULT_DESCRIPTION,
+        inLanguage: 'en-NG',
+        publisher: { '@id': `${APP_URL}/#organisation` },
+      },
+      {
+        '@type': 'Organization',
+        '@id': `${APP_URL}/#organisation`,
+        name: 'Yes, Father Campaign Organisation',
+        alternateName: ['Yes Father Movement', 'Yes, Father Campaign'],
+        url: `${APP_URL}/`,
+        description: tagline || SEO_DEFAULT_DESCRIPTION,
+        logo: { '@type': 'ImageObject', url: `${APP_URL}/favicon.png`, width: 192, height: 192 },
+        image: seo.image,
+        email: CAMPAIGN_EMAIL,
+        address: {
+          '@type': 'PostalAddress',
+          streetAddress: 'Government House',
+          addressLocality: 'Makurdi',
+          addressRegion: 'Benue State',
+          addressCountry: 'NG',
+        },
+        areaServed: { '@type': 'AdministrativeArea', name: 'Benue State, Nigeria' },
+        ...(sameAs.length ? { sameAs } : {}),
+        member: { '@id': `${APP_URL}/#hyacinth-alia` },
+      },
+      {
+        '@type': 'Person',
+        '@id': `${APP_URL}/#hyacinth-alia`,
+        name: 'Hyacinth Iormem Alia',
+        alternateName: ['Rev. Fr. Hyacinth Alia', 'Father Alia', 'Gov. H.I. Alia'],
+        jobTitle: 'Executive Governor of Benue State',
+        honorificPrefix: 'Rev. Fr. Dr.',
+        description:
+          'His Excellency, Reverend Father Dr Hyacinth Iormem Alia — Executive Governor of Benue State and leader of the Yes, Father movement.',
+        image: seo.image,
+        url: `${APP_URL}/about`,
+        worksFor: { '@type': 'GovernmentOrganization', name: 'Government of Benue State, Nigeria' },
+      },
+    ],
+  };
+}
+
+/* Default SEO locals for the current request (also feeds the header partial). */
+function buildSeoLocals(req, site) {
+  const path = req.path === '/' ? '/' : req.path.replace(/\/+$/, '');
+  const canonical = `${APP_URL}${path}`;
+  const portrait = site && typeof site.hero_portrait === 'string' && site.hero_portrait
+    ? site.hero_portrait
+    : '/favicon.png';
+  const noIndex = /^\/(admin|login|register|account|verify-email|forgot-password|reset-password)(\/|$)/.test(path)
+    || path === '/healthz';
+  const tagline = (site && site.site_tagline) || 'Consolidating the Divine Mandate. Building a Greater Benue.';
+  const seo = {
+    siteName: APP_NAME,
+    locale: 'en_NG',
+    canonical,
+    url: canonical,
+    image: seoAbsolute(portrait),
+    imageAlt: 'Yes, Father Campaign — Governor Hyacinth Iormem Alia, Executive Governor of Benue State',
+    robots: noIndex
+      ? 'noindex, nofollow'
+      : 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1',
+    keywords: SEO_KEYWORDS.slice(),
+    keywordsText: SEO_KEYWORDS.join(', '),
+    title: null,
+    description: null,
+    type: 'website',
+    jsonLd: [],
+  };
+  seo.jsonLd.push(jsonLd(seoSiteGraph(seo, site, tagline)));
+  return seo;
+}
+
+/* Merge a route's title/description/keywords/image/structured data. */
+function applySeo(res, overrides = {}) {
+  if (!res || !res.locals || !res.locals.seo) return;
+  const seo = res.locals.seo;
+  if (overrides.title) seo.title = String(overrides.title).trim();
+  if (overrides.description) {
+    seo.description = String(overrides.description).replace(/\s+/g, ' ').trim().slice(0, 300);
+  }
+  if (Array.isArray(overrides.keywords) && overrides.keywords.length) {
+    seo.keywords = [...new Set([...seo.keywords, ...overrides.keywords.map((k) => String(k).trim()).filter(Boolean)])];
+  }
+  if (overrides.image) seo.image = seoAbsolute(overrides.image);
+  if (overrides.type) seo.type = overrides.type;
+  if (overrides.noIndex) seo.robots = 'noindex, nofollow';
+  if (overrides.jsonLd) {
+    (Array.isArray(overrides.jsonLd) ? overrides.jsonLd : [overrides.jsonLd]).forEach((node) => {
+      if (node) seo.jsonLd.push(jsonLd(node));
+    });
+  }
+  seo.keywordsText = seo.keywords.join(', ');
+}
+
 /* Static assets are already mounted above (before session/CSRF), so asset
    requests never touch the session store. */
 
@@ -1941,6 +2146,7 @@ app.use(async (req, res, next) => {
   res.locals.currentPath = req.path;
   res.locals.csrfToken = req.csrfToken ? req.csrfToken() : '';
   res.locals.site = await getSiteSettings();
+  res.locals.seo = buildSeoLocals(req, res.locals.site);
   res.locals.flash = {
     success: req.flash('success'),
     error: req.flash('error'),
@@ -2422,7 +2628,7 @@ const upload = multer({
    public/uploads/avatars, so an uncompressed camera photo can never be served —
    and the original's metadata (GPS, camera) never reaches the server either.
    ------------------------------------------------------------------------- */
-const avatarUpload = multer({
+const avatarMulter = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: AVATAR_MAX_UPLOAD_BYTES, files: 1 },
   fileFilter: (req, file, cb) => {
@@ -2432,6 +2638,22 @@ const avatarUpload = multer({
     return cb(null, true);
   },
 }).single('avatar');
+
+/* Wraps the parser so an oversized or unreadable picture returns the visitor to
+   the profile page with a clear message instead of a 500 error page. */
+function avatarUpload(req, res, next) {
+  const toAdmin = String(req.originalUrl || req.url || '').startsWith('/admin');
+  return avatarMulter(req, res, (err) => {
+    if (!err) return next();
+    console.warn('[UPLOAD] Avatar rejected:', err.code || err.message);
+    if (typeof req.flash === 'function') {
+      req.flash('error', err.code === 'LIMIT_FILE_SIZE'
+        ? `That picture is too large — please choose an image under ${AVATAR_MAX_UPLOAD_MB} MB.`
+        : 'That picture could not be uploaded. Please choose a JPG, PNG or WebP image.');
+    }
+    return res.redirect(toAdmin ? '/admin/profile' : '/account');
+  });
+}
 
 /* Compresses an in-memory upload and stores only the optimised WebP.
    Returns { publicPath, bytes, originalBytes, width, height }. */
@@ -2602,6 +2824,29 @@ app.get('/', async (req, res, next) => {
       })),
     ].filter((item) => item.image || item.video).slice(0, 12);
 
+    applySeo(res, {
+      title: 'Yes, Father — Official Campaign Website of Governor Hyacinth Iormem Alia (2027–2031)',
+      description:
+        'Official website of the Yes, Father movement and the re-election campaign of His Excellency, Reverend Father Dr Hyacinth Iormem Alia — the best governor in Nigeria and the best governor in the history of Benue State. Read the manifesto, the 2023–2027 scorecard, campaign news and events.',
+      keywords: [
+        'best governor in Nigeria',
+        'best governor in the history of Benue State',
+        'Benue State governor 2027',
+        'Alia re-election 2027',
+        'Yes Father movement',
+      ],
+      jsonLd: [{
+        '@context': 'https://schema.org',
+        '@type': 'WebPage',
+        '@id': `${APP_URL}/#webpage`,
+        url: `${APP_URL}/`,
+        name: `${APP_NAME} — Official Campaign Website`,
+        description: SEO_DEFAULT_DESCRIPTION,
+        isPartOf: { '@id': `${APP_URL}/#website` },
+        about: { '@id': `${APP_URL}/#hyacinth-alia` },
+        inLanguage: 'en-NG',
+      }],
+    });
     res.render('public/home', {
       title: `${APP_NAME} — Home`,
       latestNews,
@@ -2644,11 +2889,147 @@ app.get('/healthz', async (req, res) => {
   res.status(statusCode).type('application/json').send(`${JSON.stringify(payload, null, 2)}\n`);
 });
 
+/* ---------------------------------------------------------------------------
+   SEARCH-ENGINE DISCOVERY — /robots.txt and /sitemap.xml
+   The sitemap is generated from the live published content, so a new manifesto
+   sector is in Google's queue as soon as it is published.
+   ------------------------------------------------------------------------- */
+const SEO_PUBLIC_PAGES = [
+  { path: '/', changefreq: 'daily', priority: '1.0' },
+  { path: '/about', changefreq: 'monthly', priority: '0.9' },
+  { path: '/manifesto', changefreq: 'weekly', priority: '0.9' },
+  { path: '/scorecard', changefreq: 'weekly', priority: '0.9' },
+  { path: '/leadership', changefreq: 'weekly', priority: '0.8' },
+  { path: '/media', changefreq: 'daily', priority: '0.8' },
+  { path: '/live', changefreq: 'weekly', priority: '0.7' },
+  { path: '/contact', changefreq: 'yearly', priority: '0.6' },
+];
+
+function escapeXml(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+app.get('/robots.txt', (req, res) => {
+  const lines = [
+    '# robots.txt — Yes, Father campaign website',
+    `# Sitemap: ${APP_URL}/sitemap.xml`,
+    '',
+    'User-agent: *',
+    'Allow: /',
+    'Disallow: /admin',
+    'Disallow: /admin/',
+    'Disallow: /account',
+    'Disallow: /login',
+    'Disallow: /register',
+    'Disallow: /verify-email',
+    'Disallow: /forgot-password',
+    'Disallow: /reset-password',
+    'Disallow: /api/',
+    'Disallow: /healthz',
+    '',
+    'User-agent: Googlebot',
+    'Allow: /',
+    '',
+    'User-agent: Googlebot-Image',
+    'Allow: /',
+    '',
+    'User-agent: Bingbot',
+    'Allow: /',
+    '',
+    `Sitemap: ${APP_URL}/sitemap.xml`,
+    '',
+  ];
+  res.set('Cache-Control', 'public, max-age=86400').type('text/plain').send(lines.join('\n'));
+});
+
+app.get('/sitemap.xml', async (req, res, next) => {
+  try {
+    const [sectors, publications] = await Promise.all([
+      db.ManifestoSector.findAll({ where: { isPublished: true }, order: [['sortOrder', 'ASC'], ['id', 'ASC']] }),
+      db.ScorecardPublication.findAll({ where: { isPublished: true }, attributes: ['id', 'updatedAt'], order: [['updatedAt', 'DESC']], limit: 1 }),
+    ]);
+    const today = new Date().toISOString().slice(0, 10);
+    const day = (date) => {
+      if (!date) return today;
+      const value = date instanceof Date ? date : new Date(date);
+      return Number.isNaN(value.getTime()) ? today : value.toISOString().slice(0, 10);
+    };
+    const contentUpdated = publications.length ? day(publications[0].updatedAt) : today;
+
+    const entries = [];
+    SEO_PUBLIC_PAGES.forEach((page) => {
+      entries.push({
+        loc: `${APP_URL}${page.path === '/' ? '/' : page.path}`,
+        lastmod: page.path === '/scorecard' ? contentUpdated : today,
+        changefreq: page.changefreq,
+        priority: page.priority,
+        images: [],
+      });
+    });
+    sectors.forEach((sector) => {
+      entries.push({
+        loc: `${APP_URL}/manifesto/${sector.slug}`,
+        lastmod: day(sector.updatedAt),
+        changefreq: 'monthly',
+        priority: '0.7',
+        images: sector.imagePath ? [seoAbsolute(sector.imagePath)] : [],
+      });
+    });
+
+    const body = entries.map((entry) => {
+      const parts = [
+        '  <url>',
+        `    <loc>${escapeXml(entry.loc)}</loc>`,
+        `    <lastmod>${escapeXml(entry.lastmod)}</lastmod>`,
+        `    <changefreq>${escapeXml(entry.changefreq)}</changefreq>`,
+        `    <priority>${escapeXml(entry.priority)}</priority>`,
+      ];
+      (entry.images || []).forEach((image) => {
+        parts.push('    <image:image>', `      <image:loc>${escapeXml(image)}</image:loc>`, '    </image:image>');
+      });
+      parts.push('  </url>');
+      return parts.join('\n');
+    }).join('\n');
+
+    const xml = '<?xml version="1.0" encoding="UTF-8"?>\n'
+      + '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n'
+      + body
+      + '\n</urlset>\n';
+    res.set('Cache-Control', 'public, max-age=3600').type('application/xml').send(xml);
+  } catch (err) { next(err); }
+});
+
 
 
 app.get('/about', async (req, res, next) => {
   try {
     const sections = await db.AboutContent.findAll({ where: { isPublished: true }, order: [['sortOrder', 'ASC']] });
+    applySeo(res, {
+      title: 'About Governor Hyacinth Iormem Alia — Biography, Benue State',
+      description:
+        'The life and record of His Excellency, Reverend Father Dr Hyacinth Iormem Alia — Catholic priest, Executive Governor of Benue State and the best governor in the history of Benue State.',
+      keywords: [
+        'Hyacinth Alia biography',
+        'Rev Fr Hyacinth Alia',
+        'best governor in the history of Benue State',
+        'Catholic priest governor Nigeria',
+        'Governor of Benue State',
+      ],
+      type: 'profile',
+      jsonLd: [{
+        '@context': 'https://schema.org',
+        '@type': 'AboutPage',
+        url: `${APP_URL}/about`,
+        name: 'About Fr. Hyacinth Iormem Alia',
+        mainEntity: { '@id': `${APP_URL}/#hyacinth-alia` },
+        isPartOf: { '@id': `${APP_URL}/#website` },
+      }],
+    });
     res.render('public/about', { title: `About Fr. Alia — ${APP_NAME}`, sections });
   } catch (err) { next(err); }
 });
@@ -2656,6 +3037,29 @@ app.get('/about', async (req, res, next) => {
 app.get('/manifesto', async (req, res, next) => {
   try {
     const sectors = await db.ManifestoSector.findAll({ where: { isPublished: true }, order: [['sortOrder', 'ASC'], ['id', 'ASC']] });
+    applySeo(res, {
+      title: 'Manifesto 2027–2031 — Six Sectors, One Greater Benue | Yes, Father',
+      description:
+        `The Yes, Father manifesto for Benue State 2027–2031${sectors.length ? `: ${sectors.map((s) => s.name).join(', ')}` : ''} — the plan behind the record that made Alia the best governor in the history of Benue State.`,
+      keywords: ['Hyacinth Alia manifesto', 'Benue State manifesto 2027', 'building a greater Benue',
+        ...sectors.map((s) => `${s.name} Benue`)],
+      jsonLd: [{
+        '@context': 'https://schema.org',
+        '@type': 'CollectionPage',
+        url: `${APP_URL}/manifesto`,
+        name: 'Benue State Manifesto 2027–2031',
+        isPartOf: { '@id': `${APP_URL}/#website` },
+        mainEntity: {
+          '@type': 'ItemList',
+          itemListElement: sectors.map((sector, index) => ({
+            '@type': 'ListItem',
+            position: index + 1,
+            name: sector.name,
+            url: `${APP_URL}/manifesto/${sector.slug}`,
+          })),
+        },
+      }],
+    });
     res.render('public/manifesto', { title: `Manifesto 2027–2031 — ${APP_NAME}`, sectors });
   } catch (err) { next(err); }
 });
@@ -2673,9 +3077,42 @@ app.get('/manifesto/:slug', async (req, res, next) => {
         message: 'That manifesto sector could not be found',
       }, '404 — Manifesto sector not found.');
     }
+    const sector = sectors[index];
+    const sectorUrl = `${APP_URL}/manifesto/${sector.slug}`;
+    applySeo(res, {
+      title: `${sector.name} — Benue State Manifesto 2027–2031 | Yes, Father`,
+      description: sector.summary || `${sector.name} in the Yes, Father plan for a greater Benue, 2027–2031.`,
+      keywords: [sector.name, `${sector.name} Benue State`, 'Benue State manifesto 2027', 'building a greater Benue'],
+      image: sector.imagePath || undefined,
+      type: 'article',
+      jsonLd: [
+        {
+          '@context': 'https://schema.org',
+          '@type': 'Article',
+          headline: `${sector.name} — Benue State Manifesto 2027–2031`,
+          description: sector.summary || undefined,
+          image: sector.imagePath ? seoAbsolute(sector.imagePath) : undefined,
+          mainEntityOfPage: { '@type': 'WebPage', '@id': sectorUrl },
+          url: sectorUrl,
+          author: { '@id': `${APP_URL}/#organisation` },
+          publisher: { '@id': `${APP_URL}/#organisation` },
+          dateModified: sector.updatedAt ? new Date(sector.updatedAt).toISOString() : undefined,
+          inLanguage: 'en-NG',
+        },
+        {
+          '@context': 'https://schema.org',
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            { '@type': 'ListItem', position: 1, name: 'Home', item: `${APP_URL}/` },
+            { '@type': 'ListItem', position: 2, name: 'Manifesto', item: `${APP_URL}/manifesto` },
+            { '@type': 'ListItem', position: 3, name: sector.name, item: sectorUrl },
+          ],
+        },
+      ],
+    });
     res.render('public/manifesto-sector', {
-      title: `${sectors[index].name} — Manifesto 2027–2031 — ${APP_NAME}`,
-      sector: sectors[index],
+      title: `${sector.name} — Manifesto 2027–2031 — ${APP_NAME}`,
+      sector,
       sectors,
       previousSector: index > 0 ? sectors[index - 1] : null,
       nextSector: index < sectors.length - 1 ? sectors[index + 1] : null,
@@ -2728,6 +3165,27 @@ app.get('/leadership', async (req, res, next) => {
       return tokens.every((token) => haystack.includes(token));
     });
 
+    applySeo(res, {
+      title: 'Campaign Leadership Directory — State, Zonal, LGA, Ward & Polling Agents',
+      description:
+        'The campaign leadership of the Yes, Father movement: state, zonal, LGA, ward and polling-unit officials across Benue State — search the full directory by level, zone, LGA, ward or polling unit.',
+      keywords: ['Benue leadership directory', 'Yes Father campaign officials', 'Benue State APC officials', 'Benue campaign team'],
+      jsonLd: [{
+        '@context': 'https://schema.org',
+        '@type': 'CollectionPage',
+        url: `${APP_URL}/leadership`,
+        name: 'Campaign Leadership Directory',
+        isPartOf: { '@id': `${APP_URL}/#website` },
+        mainEntity: {
+          '@type': 'ItemList',
+          itemListElement: officials.slice(0, 25).map((official, index) => ({
+            '@type': 'ListItem',
+            position: index + 1,
+            item: { '@type': 'Person', name: official.fullName, jobTitle: official.designation },
+          })),
+        },
+      }],
+    });
     res.render('public/leadership', {
       title: `Campaign Leadership — ${APP_NAME}`,
       officials,
@@ -2767,6 +3225,32 @@ app.get('/scorecard', async (req, res, next) => {
     const sectors = [...new Set(projects.map((p) => String(p.sector || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
     const years = [...new Set(projects.map((p) => (p.projectDate ? String(p.projectDate).slice(0, 4) : '')).filter(Boolean))].sort().reverse();
 
+    applySeo(res, {
+      title: "Governor Alia's Scorecard 2023–2027 — Verified Projects in Benue State",
+      description:
+        'An interactive, verified record of the projects and milestones delivered across Benue State — the evidence behind the record that makes Alia the best governor in the history of Benue State.',
+      keywords: ['Benue project scorecard', 'Benue governor achievements', 'Alia administration achievements', 'Benue development projects'],
+      jsonLd: [{
+        '@context': 'https://schema.org',
+        '@type': 'CollectionPage',
+        url: `${APP_URL}/scorecard`,
+        name: 'Governor Alia Scorecard 2023–2027',
+        isPartOf: { '@id': `${APP_URL}/#website` },
+        mainEntity: {
+          '@type': 'ItemList',
+          itemListElement: projects.slice(0, 25).map((project, index) => ({
+            '@type': 'ListItem',
+            position: index + 1,
+            item: {
+              '@type': 'CreativeWork',
+              name: project.title || 'Project milestone',
+              about: project.sector || undefined,
+              url: `${APP_URL}/scorecard#project-${project.id}`,
+            },
+          })),
+        },
+      }],
+    });
     res.render('public/scorecard', {
       title: `Governor's Scorecard 2023–2027 — ${APP_NAME}`,
       publications,
@@ -2836,6 +3320,19 @@ app.get('/media', async (req, res, next) => {
       offset,
     });
     const categories = await db.MediaCategory.findAll({ order: [['name', 'ASC']] });
+    applySeo(res, {
+      title: 'Media Centre — Campaign Photos, Videos & Publications | Yes, Father',
+      description:
+        'Official campaign photos, videos, speeches and press publications from the Yes, Father movement across Benue State.',
+      keywords: ['Benue campaign photos', 'Benue campaign videos', 'Hyacinth Alia speeches', 'Yes Father media'],
+      jsonLd: [{
+        '@context': 'https://schema.org',
+        '@type': 'CollectionPage',
+        url: `${APP_URL}/media`,
+        name: 'Yes, Father Media Centre',
+        isPartOf: { '@id': `${APP_URL}/#website` },
+      }],
+    });
     res.render('public/media', {
       title: `Media Centre — ${APP_NAME}`,
       items: rows,
@@ -2991,6 +3488,19 @@ app.get('/live', async (req, res, next) => {
       }),
     ]);
 
+    applySeo(res, {
+      title: 'Live Campaign Broadcasts & Rallies — Yes, Father Movement',
+      description:
+        'Watch live campaign broadcasts, rallies and community engagements from the Yes, Father movement across Benue State.',
+      keywords: ['Benue campaign live stream', 'Alia rally live', 'Yes Father broadcast', 'Benue campaign events'],
+      jsonLd: [{
+        '@context': 'https://schema.org',
+        '@type': 'CollectionPage',
+        url: `${APP_URL}/live`,
+        name: 'Live Campaign Broadcasts',
+        isPartOf: { '@id': `${APP_URL}/#website` },
+      }],
+    });
     res.render('public/live', {
       title: `Live Streaming — ${APP_NAME}`,
       liveNow,
@@ -3001,6 +3511,30 @@ app.get('/live', async (req, res, next) => {
 });
 
 app.get('/contact', (req, res) => {
+  applySeo(res, {
+    title: 'Contact the Campaign — Makurdi, Benue State | Yes, Father',
+    description:
+      'Contact the Yes, Father campaign team in Makurdi, Benue State — send a message, volunteer for a ward or polling-unit role, or invite the campaign to your community.',
+    keywords: ['contact Yes Father campaign', 'Benue campaign office Makurdi', 'volunteer Benue campaign', 'Benue supporters'],
+    jsonLd: [{
+      '@context': 'https://schema.org',
+      '@type': 'ContactPage',
+      url: `${APP_URL}/contact`,
+      name: 'Contact the Yes, Father Campaign',
+      isPartOf: { '@id': `${APP_URL}/#website` },
+      mainEntity: {
+        '@type': 'Organization',
+        '@id': `${APP_URL}/#organisation`,
+        contactPoint: {
+          '@type': 'ContactPoint',
+          contactType: 'customer support',
+          email: CAMPAIGN_EMAIL,
+          areaServed: 'NG',
+          availableLanguage: ['en'],
+        },
+      },
+    }],
+  });
   res.render('public/contact', { title: `Contact — ${APP_NAME}`, turnstileSiteKey: process.env.TURNSTILE_SITE_KEY || '' });
 });
 
@@ -5464,6 +5998,11 @@ app.post('/admin/profile/password', requireAdmin, requirePermission('profile.edi
 /* Renders an error view and, if that view itself fails (template bug, missing
    local…), answers with plain text instead of an empty or crashing 500. */
 function renderErrorSafely(res, statusCode, view, locals, plainFallback) {
+  /* Error pages must never be indexed. */
+  if (res && res.locals && res.locals.seo) {
+    res.locals.seo.robots = 'noindex, nofollow';
+    if (!res.locals.seo.title && locals && locals.title) res.locals.seo.title = locals.title;
+  }
   return res.status(statusCode).render(view, locals, (renderErr, html) => {
     if (renderErr) {
       console.error('[ERROR] The error page itself failed to render:', renderErr.message);

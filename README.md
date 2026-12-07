@@ -310,7 +310,8 @@ never leave you locked out. Change that password after signing in.
   compressor. **Remove photo** clears the column and deletes the stored file (with a short retry, because
   Windows can hold a handle right after sharp reads it).
 - If sharp cannot decode an upload the supporter sees “That picture could not be processed…” and the previous
-  avatar is left untouched — nothing broken is ever stored.
+  avatar is left untouched — nothing broken is ever stored. Oversized uploads are caught by the parser wrapper
+  and flash “That picture is too large — please choose an image under 10 MB.” instead of a 500 error page.
 
 ## Deletion confirmations
 
@@ -697,6 +698,40 @@ sector and an official search never suggests a media file.
   outside click/blur, and shows “No matches for …” when nothing is found. The styles and script live in
   `views/partials/public-footer.ejs` (`.suggest*`), so any new `input[type="search"]` on those pages is wired
   automatically.
+
+## Search-engine optimisation (SEO)
+
+- **Keywords.** `SEO_KEYWORDS` in `app.js` holds **73** curated phrases — including the campaign's headline
+  phrases *“best governor in Nigeria”* and *“best governor in the history of Benue State”* — plus candidate,
+  party, office, policy-sector and Benue geography terms (Makurdi, Gboko, Otukpo, Katsina-Ala, Vandeikya,
+  Guma, Zone A/B/C, Tiv, Idoma…). They are emitted as `<meta name="keywords">` on every public page, extended
+  per page (sector names, leadership terms, scorecard terms) and reused in the structured data.
+- **Per-page metadata.** `buildSeoLocals()` runs on every request (canonical URL, robots, image, keywords,
+  locale) and each public route refines it with
+  `applySeo({ title, description, keywords, image, type, jsonLd })`:
+  - a unique `<title>` and `<meta name="description">` per page (no duplicated brand text);
+  - `<link rel="canonical">` pointing at the page's own absolute URL;
+  - Open Graph (`og:type`, `og:site_name`, `og:locale`, `og:title`, `og:description`, `og:url`, `og:image`,
+    `og:image:alt`) and `twitter:card=summary_large_image` (title/description/image/alt);
+  - local-SEO signals: `geo.region=NG-BE`, `geo.placename`, `geo.position`, `ICBM`;
+  - `<link rel="sitemap">` for crawler discovery.
+- **Structured data (JSON-LD).** Every page ships a `@graph` with `WebSite`, the campaign `Organization`
+  (address, e-mail, area served, social profiles when configured) and the candidate `Person`
+  (Hyacinth Iormem Alia, Executive Governor of Benue State). On top of that: `WebPage` on the home page,
+  `AboutPage` on /about, `CollectionPage` + `ItemList` on /manifesto, /leadership, /scorecard and /live,
+  `ContactPage` with a `ContactPoint` on /contact, and `Article` + `BreadcrumbList` on every
+  `/manifesto/<slug>` page.
+- **Indexing rules.** Public pages are
+  `index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1`; `/admin*`, `/account`,
+  `/login`, `/register`, `/verify-email`, `/forgot-password`, `/reset-password` and **every error page** are
+  `noindex, nofollow`.
+- **`/robots.txt`** (generated, cached one day) allows crawling, disallows the private areas and `/api/`, and
+  advertises the sitemap. **`/sitemap.xml`** (generated from live data, cached one hour) lists all eight
+  public pages plus every published manifesto sector, each with `<lastmod>`, `<changefreq>`, `<priority>` and
+  `<image:image>` entries — publish a sector and it is in the sitemap immediately.
+- **Google Search.** Verify the domain in Google Search Console once, then submit
+  `https://yes-father.com/sitemap.xml` (Sitemaps → Add a new sitemap); it is re-fetched automatically.
+  `robots.txt` already points at it and the `<link rel="sitemap">` tag helps other crawlers find it.
 
 ## Browser console messages that do not come from this site
 

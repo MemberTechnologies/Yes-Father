@@ -60,3 +60,9 @@ Thumbs.db
 desktop.ini
 .idea/
 *.swp
+
+# --- Local stack logs (Laragon MySQL / Mailpit started by hand) -------------
+mysqld.out
+mysqld.err
+mailpit.out
+mailpit.err

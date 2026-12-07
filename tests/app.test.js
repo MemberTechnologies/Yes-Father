@@ -149,8 +149,12 @@ test('the wordmark reads "Yes, Father" everywhere and the header subtitle is red
   const session = new Session();
   for (const page of ['/', '/about', '/manifesto', '/login', '/register']) {
     const { html } = await session.get(page);
-    assert.ok(!html.includes('Yes Father'), `${page} still shows the old wordmark`);
-    assert.ok(html.includes('Yes, Father'), `${page} is missing the new wordmark`);
+    /* Only the visible document matters here — the SEO <meta keywords> and the
+       JSON-LD deliberately include the comma-less search phrase "Yes Father". */
+    const bodyStart = html.indexOf('<body');
+    const visible = bodyStart > -1 ? html.slice(bodyStart) : html;
+    assert.ok(!visible.includes('Yes Father'), `${page} still shows the old wordmark`);
+    assert.ok(visible.includes('Yes, Father'), `${page} is missing the new wordmark`);
   }
   const { html } = await session.get('/');
   assert.match(html, /\.site-nav__title-sub\{[^}]*color:#ED1111/, 'the header subtitle is not red');
@@ -877,5 +881,90 @@ test('the account page avatar uploads and removes a profile photo by clicking it
   } finally {
     await query('DELETE FROM users WHERE email = ?', [email]);
   }
+});
+
+test('SEO: every public page ships canonical, 50+ keywords, Open Graph, Twitter and JSON-LD', async () => {
+  const session = new Session();
+  const pages = ['/', '/about', '/manifesto', '/manifesto/education', '/leadership', '/scorecard', '/media', '/live', '/contact'];
+  for (const page of pages) {
+    const { status, html } = await session.get(page);
+    assert.equal(status, 200, `${page} returned ${status}`);
+
+    const canonical = /<link rel="canonical" href="([^"]+)"/.exec(html);
+    assert.ok(canonical, `${page} has no canonical URL`);
+    assert.ok(canonical[1].startsWith('http'), `${page} canonical is not absolute`);
+    const expectedPath = page === '/' ? '/' : page;
+    assert.ok(canonical[1].endsWith(expectedPath), `${page} canonical points elsewhere: ${canonical[1]}`);
+
+    assert.match(html, /<meta name="robots" content="index, follow/, `${page} is not indexable`);
+    assert.match(html, /<meta property="og:title" content="[^"]+"/, `${page} has no og:title`);
+    assert.match(html, /<meta property="og:description" content="[^"]+"/, `${page} has no og:description`);
+    assert.match(html, /<meta property="og:url" content="http/, `${page} has no absolute og:url`);
+    assert.match(html, /<meta property="og:image" content="http/, `${page} has no absolute og:image`);
+    assert.match(html, /<meta name="twitter:card" content="summary_large_image"/, `${page} has no Twitter card`);
+    assert.match(html, /<meta name="geo.region" content="NG-BE"/, `${page} has no local geo meta`);
+    assert.match(html, /<script type="application\/ld\+json">\{/, `${page} has no JSON-LD block`);
+
+    const keywords = /<meta name="keywords" content="([^"]+)"/.exec(html);
+    assert.ok(keywords, `${page} has no keywords meta`);
+    const list = keywords[1].split(',').map((k) => k.trim()).filter(Boolean);
+    assert.ok(list.length >= 50, `${page} only lists ${list.length} keywords`);
+    assert.ok(new Set(list).size === list.length, `${page} repeats a keyword`);
+    ['best governor in Nigeria', 'best governor in the history of Benue State']
+      .forEach((phrase) => assert.ok(list.includes(phrase), `${page} is missing the keyword: ${phrase}`));
+  }
+});
+
+test('SEO: private pages and error pages are noindex; the sitemap advertises every public page', async () => {
+  const session = new Session();
+  for (const page of ['/login', '/register', '/forgot-password']) {
+    const { html } = await session.get(page);
+    assert.match(html, /<meta name="robots" content="noindex/, `${page} is indexable`);
+  }
+  const missing = await session.get('/definitely-not-a-page');
+  assert.equal(missing.status, 404);
+  assert.match(missing.html, /<meta name="robots" content="noindex/, 'the 404 page is indexable');
+
+  const res = await fetch(`${server.base}/sitemap.xml`);
+  assert.equal(res.status, 200);
+  assert.match(String(res.headers.get('content-type')), /xml/);
+  const xml = await res.text();
+  assert.ok(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>'), 'missing XML declaration');
+  assert.match(xml, /<urlset[^>]*sitemaps\.org\/schemas\/sitemap\/0\.9/, 'missing urlset namespace');
+  ['/about', '/manifesto', '/scorecard', '/leadership', '/media', '/live', '/contact']
+    .forEach((page) => assert.ok(xml.includes(`<loc>${server.base}${page}</loc>`), `sitemap is missing ${page}`));
+  assert.ok(xml.includes(`<loc>${server.base}/</loc>`), 'sitemap is missing the home page');
+
+  const sectors = await query('SELECT slug FROM manifesto_sectors WHERE is_published = 1');
+  assert.ok(sectors.length > 0, 'no published sectors to check');
+  sectors.forEach((row) => assert.ok(xml.includes(`/manifesto/${row.slug}`), `sitemap is missing the sector ${row.slug}`));
+  assert.match(xml, /<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/, 'no lastmod values');
+  assert.match(xml, /<priority>1\.0<\/priority>/, 'the home page has no top priority');
+  const urls = (xml.match(/<loc>/g) || []).length;
+  assert.ok(urls >= 8 + sectors.length, `sitemap only has ${urls} URLs`);
+  assert.ok(!xml.includes('/admin'), 'the sitemap leaked an admin URL');
+});
+
+test('SEO: /robots.txt allows the site, blocks private areas and points at the sitemap', async () => {
+  const res = await fetch(`${server.base}/robots.txt`);
+  assert.equal(res.status, 200);
+  assert.match(String(res.headers.get('content-type')), /text\/plain/);
+  const text = await res.text();
+  assert.match(text, /User-agent: \*/);
+  assert.match(text, /Allow: \//);
+  assert.match(text, /Disallow: \/admin/);
+  assert.match(text, /Disallow: \/account/);
+  assert.match(text, /Disallow: \/api\//);
+  assert.ok(text.includes(`Sitemap: ${server.base}/sitemap.xml`), 'robots.txt does not advertise the sitemap');
+});
+
+test('SEO: the sector page carries Article, BreadcrumbList, Organization and Person data', async () => {
+  const { html } = await new Session().get('/manifesto/education');
+  assert.match(html, /"@type":"Article"/, 'no Article structured data');
+  assert.match(html, /"@type":"BreadcrumbList"/, 'no breadcrumb structured data');
+  assert.match(html, /"@type":"Organization"/, 'no organisation structured data');
+  assert.match(html, /"@type":"Person"/, 'no candidate Person structured data');
+  assert.match(html, /"name":"Hyacinth Iormem Alia"/, 'the candidate is not named in the structured data');
+  assert.match(html, /<link rel="canonical" href="[^"]*\/manifesto\/education"/, 'wrong canonical');
 });
 
