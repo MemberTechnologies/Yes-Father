@@ -7,6 +7,7 @@
       'content-editor': ['dashboard','about','manifesto','scorecard','news','events','leadership'],
       'media-manager': ['dashboard','media','live'],
       'communications-officer': ['dashboard','contact_messages','news','events'],
+      'election-officer': ['dashboard','election','profile'],
     };
     return roleSlugs.some(r => (roleModuleMap[r] || []).includes(module));
   }
@@ -21,6 +22,14 @@
       { module: 'leadership', href: '/admin/leadership', icon: '⚑', label: 'Leadership' },
       { module: 'news', href: '/admin/news', icon: '▦', label: 'News & Announcements' },
       { module: 'events', href: '/admin/events', icon: '◈', label: 'Campaign Events' }
+    ]},
+    { group: 'Election', links: [
+      { module: 'election', href: '/admin/election', icon: '◎', label: 'Election Dashboard' },
+      { module: 'election', href: '/admin/election/results', icon: '▥', label: 'Results & Publishing' },
+      { module: 'election', href: '/admin/election/upload', icon: '⇧', label: 'Upload Result' },
+      { module: 'election', href: '/admin/election/agents', icon: '⚑', label: 'Agents & Assignments' },
+      { module: 'election', href: '/admin/election/incidents', icon: '⚠', label: 'Situation Room' },
+      { module: 'election', href: '/admin/election/constituencies', icon: '⌗', label: 'Constituency Settings' }
     ]},
     { group: 'Media', links: [
       { module: 'media', href: '/admin/media', icon: '▶', label: 'Media Library' },

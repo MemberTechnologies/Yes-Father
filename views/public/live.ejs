@@ -5,14 +5,30 @@
   <section class="page-hero">
     <div class="container">
       <span class="eyebrow">Live</span>
-      <h1>Live Streaming</h1>
-      <p class="page-hero__lede">Watch campaign broadcasts, rallies and official events live on YouTube — or catch up on archived recordings.</p>
+      <h1><%= tab === 'results' ? 'Live Election Results' : (tab === 'past' ? 'Past Election Results' : 'Live Streaming') %></h1>
+      <p class="page-hero__lede"><%= tab === 'results'
+        ? 'Polling-unit-level results as they are published by the situation room — turnout, party totals and the leading party, filtered to any constituency.'
+        : (tab === 'past'
+          ? 'Finalised results archive for Benue State — every published polling unit, exactly as verified on election day.'
+          : 'Watch campaign broadcasts, rallies and official events live on YouTube — or catch up on archived recordings.') %></p>
     </div>
     <%- include('../partials/hero-credit') %>
   </section>
 
   <section class="section">
     <div class="container">
+
+      <nav class="live-tabs" aria-label="Live sections">
+        <a class="live-tab<%= tab === 'stream' ? ' is-active' : '' %>" href="/live" <%= tab === 'stream' ? 'aria-current="page"' : '' %>>Live Stream</a>
+        <a class="live-tab<%= tab === 'results' ? ' is-active' : '' %>" href="/live?tab=results" <%= tab === 'results' ? 'aria-current="page"' : '' %>>Live Results</a>
+        <a class="live-tab<%= tab === 'past' ? ' is-active' : '' %>" href="/live?tab=past" <%= tab === 'past' ? 'aria-current="page"' : '' %>>Past Results</a>
+      </nav>
+
+      <% if (tab !== 'stream') { %>
+        <%- include('../partials/election-results-panel') %>
+      <% } %>
+
+      <% if (tab === 'stream') { %>
 
       <% if (liveNow) { %>
         <div class="live-player-wrap">
@@ -112,6 +128,7 @@
           </div>
         </div>
       <% } %>
+      <% } %>
     </div>
   </section>
 </main>
@@ -161,4 +178,23 @@
   .live-card__meta{font-size:.78rem;color:var(--ink-500);margin:0;}
   .live-card__link{font-size:.85rem;color:var(--green-700);font-weight:600;margin:.5rem 0 0;}
   .live-card__link--muted{color:var(--ink-500);}
+
+  /* ===== Tab bar: Live Stream | Live Results | Past Results (one line) ===== */
+  .live-tabs{
+    display:flex;flex-wrap:nowrap;gap:.4rem;align-items:center;
+    margin:0 0 1.5rem;padding:.35rem;border-radius:999px;
+    background:var(--green-50);border:1px solid rgba(6,61,34,.08);
+    overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;
+  }
+  .live-tabs::-webkit-scrollbar{display:none;}
+  .live-tab{
+    display:inline-flex;align-items:center;justify-content:center;gap:.4rem;
+    padding:.62rem 1.15rem;border-radius:999px;white-space:nowrap;
+    font-size:.88rem;font-weight:800;color:var(--green-800);transition:.18s ease;
+  }
+  .live-tab:hover{background:#fff;color:var(--green-900);}
+  .live-tab.is-active{background:linear-gradient(135deg,var(--green-700),var(--green-800));color:#fff;box-shadow:0 10px 22px rgba(6,61,34,.22);}
+  @media(max-width:640px){
+    .live-tab{flex:1 0 auto;padding:.55rem .8rem;font-size:.8rem;}
+  }
 </style>

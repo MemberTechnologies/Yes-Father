@@ -73,7 +73,8 @@ test('the schema is complete (migrations and the new scorecard comments table)',
   );
   const names = tables.map((row) => row.name);
   ['users', 'administrators', 'site_settings', 'scorecard_publications', 'scorecard_pages',
-    'scorecard_project_comments', 'contact_messages', 'email_templates', 'ai_configuration', 'leadership_officials']
+    'scorecard_project_comments', 'contact_messages', 'email_templates', 'ai_configuration', 'leadership_officials',
+    'constituencies', 'constituency_agents', 'election_results', 'election_incidents']
     .forEach((table) => assert.ok(names.includes(table), `missing table: ${table}`));
 
   const columns = await query(
@@ -106,6 +107,24 @@ test('the leadership module ships view/create/edit/delete/publish permissions', 
     ['leadership', 'content-editor']
   );
   assert.ok(editors.length >= 3, 'the content editor role cannot manage the leadership directory');
+});
+
+test('the election module ships its permissions and the Election Officer role', async () => {
+  const rows = await query("SELECT action FROM permissions WHERE module = 'election'");
+  const actions = rows.map((row) => row.action);
+  ['view', 'constituencies', 'agents', 'upload', 'verify', 'publish', 'incidents']
+    .forEach((action) => assert.ok(actions.includes(action), `missing permission: election.${action}`));
+
+  const role = await query('SELECT id FROM roles WHERE slug = ?', ['election-officer']);
+  assert.equal(role.length, 1, 'the Election Officer role is missing');
+  const links = await query(
+    'SELECT COUNT(*) AS total FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id WHERE rp.role_id = ? AND p.module = ?',
+    [role[0].id, 'election']
+  );
+  assert.ok(Number(links[0].total) >= 5, 'the Election Officer role holds no election permissions');
+
+  const root = await query("SELECT COUNT(*) AS total FROM constituencies WHERE level = 'state'");
+  assert.ok(Number(root[0].total) >= 1, 'the root state was not seeded');
 });
 
 test('the super administrator was seeded from .env', async () => {

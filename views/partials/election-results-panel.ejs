@@ -1,0 +1,201 @@
+<%
+  var res = (typeof results !== 'undefined' && results) ? results : { rows: [], totals: {}, partyTotals: [], leader: null, runnerUp: null, margin: 0, reported: 0, scopePUs: 0, progress: 0, turnout: 0, validRate: 0, updatedAt: null, mode: typeof tab !== 'undefined' ? tab : 'live' };
+  var leader = res.leader;
+  var partyTotals = res.partyTotals || [];
+  var pieTotal = partyTotals.reduce(function (sum, p) { return sum + p.votes; }, 0);
+  var acc = 0;
+  var stops = partyTotals.map(function (p) {
+    var start = pieTotal ? (acc / pieTotal) * 100 : 0;
+    acc += p.votes;
+    var end = pieTotal ? (acc / pieTotal) * 100 : 0;
+    return p.color + ' ' + start.toFixed(2) + '% ' + end.toFixed(2) + '%';
+  }).join(', ');
+  var fmt = function (n) { return Number(n || 0).toLocaleString('en-GB'); };
+  var filterQuery = Object.keys(filters || {}).map(function (key) { return key + '=' + encodeURIComponent(filters[key]); }).join('&');
+  var apiUrl = '/api/live/results?tab=' + encodeURIComponent(tab) + (filterQuery ? '&' + filterQuery : '') + '&q=' + encodeURIComponent(search || '');
+%>
+<div class="res" data-election-results data-updated-at="<%= res.updatedAt || '' %>" data-api="<%= apiUrl %>">
+
+  <%- include('election-filters', { options: options, filters: filters, search: search, levelLabels: levelLabels, parentLevel: parentLevel, filterAction: '/live', filterTab: tab }) %>
+
+  <div class="res__stats">
+    <article class="res-card res-card--leader">
+      <p class="res-card__label">Leading party</p>
+      <div class="res-pie" style="background:conic-gradient(<%= stops || '#e3ebe6 0% 100%' %>)">
+        <span class="res-pie__hole">
+          <strong><%= leader ? leader.code : '—' %></strong>
+          <small><%= leader ? leader.share + '%' : 'no data' %></small>
+        </span>
+      </div>
+      <p class="res-card__meta">
+        <%= leader ? fmt(leader.votes) + ' votes' : 'Awaiting published results' %>
+        <% if (res.runnerUp) { %> · lead <%= fmt(res.margin) %><% } %>
+      </p>
+    </article>
+
+    <article class="res-card">
+      <p class="res-card__label">Turnout</p>
+      <p class="res-card__big"><%= res.turnout || 0 %><span>%</span></p>
+      <div class="res-bar"><span style="width:<%= Math.min(100, res.turnout || 0) %>%"></span></div>
+      <p class="res-card__meta"><%= fmt(res.totals ? res.totals.accredited : 0) %> accredited of <%= fmt(res.totals ? res.totals.registered : 0) %> registered</p>
+    </article>
+
+    <article class="res-card">
+      <p class="res-card__label">Polling units reported</p>
+      <p class="res-card__big"><%= fmt(res.reported) %><span><%= res.scopePUs ? ' / ' + fmt(res.scopePUs) : '' %></span></p>
+      <div class="res-bar"><span style="width:<%= Math.min(100, res.progress || 0) %>%"></span></div>
+      <p class="res-card__meta"><%= res.progress || 0 %>% of units in this scope</p>
+    </article>
+
+    <article class="res-card">
+      <p class="res-card__label">Valid votes</p>
+      <p class="res-card__big"><%= fmt(res.totals ? res.totals.valid : 0) %></p>
+      <div class="res-bar"><span style="width:<%= Math.min(100, res.validRate || 0) %>%"></span></div>
+      <p class="res-card__meta"><%= res.validRate || 0 %>% of <%= fmt(res.totals ? res.totals.cast : 0) %> ballots cast · <%= fmt(res.totals ? res.totals.rejected : 0) %> rejected</p>
+    </article>
+  </div>
+
+  <div class="res__grid">
+    <section class="res-panel">
+      <h2>Party totals</h2>
+      <% if (!partyTotals.length) { %>
+        <p class="res-empty">No results have been published for this selection yet.</p>
+      <% } else { %>
+        <ul class="res-parties">
+          <% partyTotals.forEach(function (party) { %>
+            <li>
+              <span class="res-party" style="--party:<%= party.color %>"><i></i><%= party.code %></span>
+              <span class="res-party__bar"><span style="width:<%= Math.max(2, party.share) %>%;background:<%= party.color %>"></span></span>
+              <span class="res-party__votes"><strong><%= fmt(party.votes) %></strong><small><%= party.share %>%</small></span>
+            </li>
+          <% }); %>
+        </ul>
+      <% } %>
+    </section>
+
+    <section class="res-panel">
+      <h2>Ballot accounting</h2>
+      <dl class="res-dl">
+        <dt>Registered voters</dt><dd><%= fmt(res.totals ? res.totals.registered : 0) %></dd>
+        <dt>Accredited voters</dt><dd><%= fmt(res.totals ? res.totals.accredited : 0) %></dd>
+        <dt>Total votes cast</dt><dd><%= fmt(res.totals ? res.totals.cast : 0) %></dd>
+        <dt>Valid votes</dt><dd><%= fmt(res.totals ? res.totals.valid : 0) %></dd>
+        <dt>Rejected ballots</dt><dd><%= fmt(res.totals ? res.totals.rejected : 0) %></dd>
+        <dt>Party votes counted</dt><dd><%= fmt(pieTotal) %></dd>
+      </dl>
+    </section>
+  </div>
+
+  <section class="res-panel">
+    <div class="res-panel__head">
+      <h2>Polling-unit results</h2>
+      <span class="res-live"><span class="dot"></span><%= res.mode === 'past' ? 'Archive' : 'Live' %>
+        <span data-res-updated><%= res.updatedAt ? new Date(res.updatedAt).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'awaiting data' %></span>
+      </span>
+    </div>
+    <% if (!res.rows.length) { %>
+      <p class="res-empty">Nothing published for this selection yet. Results appear here the moment the situation room publishes them.</p>
+    <% } else { %>
+      <div class="res-table-wrap">
+        <table class="res-table">
+          <thead>
+            <tr>
+              <th>Polling unit</th><th>Ward</th><th>LGA</th><th>Leading</th>
+              <th class="num">Party votes</th><th class="num">Valid</th><th class="num">Rejected</th><th>Sheet</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% res.rows.forEach(function (row) { %>
+              <tr>
+                <td><strong><%= row.pollingUnit || '—' %></strong></td>
+                <td><%= row.ward || '—' %></td>
+                <td><%= row.lga || '—' %></td>
+                <td><span class="res-chip"><%= row.leadingParty %></span></td>
+                <td class="num"><%= fmt(row.total) %></td>
+                <td class="num"><%= fmt(row.validVotes) %></td>
+                <td class="num"><%= fmt(row.rejectedVotes) %></td>
+                <td>
+                  <% if (row.resultSheetPath) { %>
+                    <a href="<%= row.resultSheetPath %>" target="_blank" rel="noopener">View</a>
+                  <% } else { %>—<% } %>
+                </td>
+              </tr>
+            <% }); %>
+          </tbody>
+        </table>
+      </div>
+      <% if (res.totalRows > res.rows.length) { %>
+        <p class="res-empty">Showing the first <%= res.rows.length %> of <%= fmt(res.totalRows) %> published units — narrow the filters to see the rest.</p>
+      <% } %>
+    <% } %>
+  </section>
+</div>
+
+<%- include('election-cascade') %>
+<script>
+/* Live updates: reload the page as soon as a newer result is published. */
+(function () {
+  var root = document.querySelector('[data-election-results]');
+  if (!root) return;
+  var api = root.getAttribute('data-api');
+  var last = root.getAttribute('data-updated-at') || '';
+  function poll() {
+    fetch(api, { headers: { accept: 'application/json' } })
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (data) {
+        if (data && data.updatedAt && data.updatedAt !== last) window.location.reload();
+      })
+      .catch(function () { /* offline — try again next tick */ });
+  }
+  setInterval(poll, 25000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(); });
+})();
+</script>
+
+<style>
+  /* ===== Election results (Live / Past tabs) ===== */
+  .res{display:grid;gap:1.25rem;}
+  .res__stats{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));}
+  .res-card{background:#fff;border:1px solid rgba(6,61,34,.1);border-radius:16px;padding:1.1rem 1.15rem;box-shadow:0 10px 26px rgba(6,61,34,.06);display:grid;gap:.4rem;align-content:start;}
+  .res-card--leader{background:linear-gradient(160deg,#063d22,#0a6b3d 70%);border-color:rgba(255,255,255,.14);color:#fff;}
+  .res-card--leader .res-card__label{color:#9fe3c0;}
+  .res-card--leader .res-card__meta{color:rgba(255,255,255,.8);}
+  .res-card__label{margin:0;font-size:.7rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-500);}
+  .res-card__big{margin:0;font-family:var(--font-display);font-size:2rem;font-weight:800;line-height:1;color:var(--green-800);}
+  .res-card__big span{font-size:.9rem;font-weight:700;color:var(--ink-500);margin-left:.25rem;}
+  .res-card__meta{margin:0;font-size:.78rem;color:var(--ink-500);line-height:1.45;}
+  .res-pie{width:132px;height:132px;border-radius:50%;margin:.35rem auto .15rem;display:grid;place-items:center;box-shadow:inset 0 0 0 1px rgba(255,255,255,.2);}
+  .res-pie__hole{width:84px;height:84px;border-radius:50%;background:#063d22;display:grid;place-items:center;text-align:center;line-height:1.1;}
+  .res-pie__hole strong{display:block;font-family:var(--font-display);font-size:1.15rem;font-weight:800;color:#fff;}
+  .res-pie__hole small{display:block;font-size:.7rem;color:#9fe3c0;font-weight:700;}
+  .res-bar{height:8px;border-radius:999px;background:var(--green-50);overflow:hidden;}
+  .res-bar span{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--green-600),var(--green-500));}
+  .res__grid{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));}
+  .res-panel{background:#fff;border:1px solid rgba(6,61,34,.1);border-radius:16px;padding:1.15rem 1.25rem;box-shadow:0 10px 26px rgba(6,61,34,.06);}
+  .res-panel h2{margin:0 0 .85rem;font-size:1.02rem;}
+  .res-panel__head{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;justify-content:space-between;margin-bottom:.85rem;}
+  .res-panel__head h2{margin:0;}
+  .res-live{display:inline-flex;align-items:center;gap:.4rem;padding:.25rem .6rem;border-radius:999px;background:#fdeaea;color:#ba0606;font-size:.72rem;font-weight:800;letter-spacing:.04em;}
+  .res-live .dot{width:7px;height:7px;border-radius:50%;background:#ba0606;animation:resPulse 1.4s infinite;}
+  @keyframes resPulse{0%,100%{opacity:1;}50%{opacity:.25;}}
+  .res-empty{margin:0;padding:.9rem 0;font-size:.86rem;color:var(--ink-500);}
+  .res-parties{list-style:none;margin:0;padding:0;display:grid;gap:.6rem;}
+  .res-parties li{display:grid;grid-template-columns:58px 1fr auto;gap:.6rem;align-items:center;}
+  .res-party{display:inline-flex;align-items:center;gap:.35rem;font-size:.78rem;font-weight:800;color:var(--ink-900);}
+  .res-party i{width:9px;height:9px;border-radius:50%;background:var(--party,#0a6b3d);display:inline-block;}
+  .res-party__bar{height:10px;border-radius:999px;background:var(--green-50);overflow:hidden;}
+  .res-party__bar span{display:block;height:100%;border-radius:999px;}
+  .res-party__votes{text-align:right;line-height:1.1;}
+  .res-party__votes strong{display:block;font-size:.84rem;}
+  .res-party__votes small{font-size:.7rem;color:var(--ink-500);}
+  .res-dl{display:grid;grid-template-columns:1fr auto;gap:.45rem .8rem;margin:0;font-size:.86rem;}
+  .res-dl dt{color:var(--ink-500);}
+  .res-dl dd{margin:0;font-weight:800;color:var(--ink-900);text-align:right;}
+  .res-table-wrap{overflow-x:auto;border-radius:12px;border:1px solid rgba(6,61,34,.08);}
+  .res-table{width:100%;border-collapse:collapse;font-size:.83rem;min-width:640px;}
+  .res-table th,.res-table td{padding:.6rem .7rem;text-align:left;border-bottom:1px solid rgba(6,61,34,.07);white-space:nowrap;}
+  .res-table th{background:var(--green-50);font-size:.68rem;letter-spacing:.07em;text-transform:uppercase;color:var(--ink-500);}
+  .res-table tbody tr:last-child td{border-bottom:none;}
+  .res-table .num{text-align:right;}
+  .res-chip{display:inline-block;padding:.16rem .5rem;border-radius:999px;background:var(--green-100);color:var(--green-800);font-size:.72rem;font-weight:800;}
+</style>

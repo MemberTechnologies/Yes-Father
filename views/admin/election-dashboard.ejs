@@ -1,0 +1,198 @@
+<%- include('../partials/admin-header', { title: title, activeModule: activeModule }) %>
+
+<% if (flash.success && flash.success.length) { %>
+  <div class="flash flash--success"><% flash.success.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+<% if (flash.error && flash.error.length) { %>
+  <div class="flash flash--error"><% flash.error.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+
+<section class="card">
+  <div class="card__head">
+    <div>
+      <h2 style="margin:0;">Election situation dashboard</h2>
+      <p style="margin:.25rem 0 0;color:var(--ink-500);font-size:.85rem;">
+        Live counts refresh automatically as agents upload results.
+        <span class="el-live"><span class="dot"></span><span data-el-updated>just now</span></span>
+      </p>
+    </div>
+    <div style="display:flex;gap:.5rem;flex-wrap:wrap;">
+      <a href="/admin/election/upload" class="btn btn--primary btn--sm">Upload result</a>
+      <a href="/admin/election/incidents/new" class="btn btn--outline btn--sm">File incident</a>
+    </div>
+  </div>
+
+  <div class="el-stats">
+    <article class="el-stat"><p>Polling units</p><strong data-el="puCount"><%= summary.puCount %></strong><small data-el="progress"><%= summary.progress %>% have results</small></article>
+    <article class="el-stat el-stat--green"><p>Published</p><strong data-el="published"><%= summary.byStatus.published %></strong><small>visible on the public page</small></article>
+    <article class="el-stat el-stat--amber"><p>Awaiting verification</p><strong data-el="submitted"><%= summary.byStatus.submitted %></strong><small><span data-el="verified"><%= summary.byStatus.verified %></span> verified · <span data-el="rejected"><%= summary.byStatus.rejected %></span> rejected</small></article>
+    <article class="el-stat el-stat--red"><p>Open incidents</p><strong data-el="incidentsOpen"><%= summary.incidents.status.open %></strong><small><span data-el="incidentsAck"><%= summary.incidents.status.acknowledged %></span> acknowledged · <span data-el="incidentsCritical"><%= summary.incidents.severity.critical %></span> critical</small></article>
+    <article class="el-stat"><p>Turnout (published)</p><strong data-el="turnout"><%= summary.turnout %>%</strong><small><span data-el="accredited"><%= summary.publishedTotals.accredited %></span> of <span data-el="registered"><%= summary.publishedTotals.registered %></span> voters</small></article>
+    <article class="el-stat"><p>Leading party</p><strong data-el="leader"><%= summary.leader ? summary.leader.party : '—' %></strong><small><span data-el="leaderVotes"><%= summary.leader ? summary.leader.votes : 0 %></span> votes (<span data-el="leaderShare"><%= summary.leader ? summary.leader.share : 0 %></span>%)</small></article>
+  </div>
+
+  <div class="el-bar">
+    <span data-el="progressBar" style="width:<%= Math.min(100, summary.progress) %>%"></span>
+  </div>
+  <p style="margin:.4rem 0 0;font-size:.78rem;color:var(--ink-500);">Reporting progress across all polling units.</p>
+</section>
+
+<div class="el-grid">
+  <section class="card">
+    <div class="card__head"><h2 style="margin:0;">Party totals (published)</h2></div>
+    <% if (!summary.parties.length) { %>
+      <p class="empty-state" style="margin:0;padding:1.2rem;">Nothing published yet.</p>
+    <% } else { %>
+      <ul class="el-parties">
+        <% summary.parties.forEach(party => { %>
+          <li>
+            <span class="el-party" style="--c:<%= party.color %>"><i></i><%= party.code %></span>
+            <span class="el-party__bar"><span style="width:<%= Math.max(2, party.share) %>%;background:<%= party.color %>"></span></span>
+            <span class="el-party__num"><strong><%= party.votes.toLocaleString('en-GB') %></strong><small><%= party.share %>%</small></span>
+          </li>
+        <% }); %>
+      </ul>
+    <% } %>
+  </section>
+
+  <section class="card">
+    <div class="card__head"><h2 style="margin:0;">By senatorial zone</h2></div>
+    <% if (!summary.perZone.length) { %>
+      <p class="empty-state" style="margin:0;padding:1.2rem;">No uploads yet.</p>
+    <% } else { %>
+      <table class="el-table">
+        <thead><tr><th>Zone</th><th class="num">Uploaded</th><th class="num">Published</th><th>Leader</th><th class="num">Share</th></tr></thead>
+        <tbody>
+          <% summary.perZone.forEach(zone => { %>
+            <tr>
+              <td><strong><%= zone.name %></strong></td>
+              <td class="num"><%= zone.uploaded %></td>
+              <td class="num"><%= zone.reported %></td>
+              <td><span class="el-chip"><%= zone.leader %></span></td>
+              <td class="num"><%= zone.leaderShare %>%</td>
+            </tr>
+          <% }); %>
+        </tbody>
+      </table>
+    <% } %>
+  </section>
+
+  <section class="card">
+    <div class="card__head"><h2 style="margin:0;">Latest uploads</h2></div>
+    <% if (!recentResults.length) { %>
+      <p class="empty-state" style="margin:0;padding:1.2rem;">No results uploaded yet.</p>
+    <% } else { %>
+      <table class="el-table">
+        <thead><tr><th>Polling unit</th><th class="num">Votes</th><th>Leading</th><th>Status</th></tr></thead>
+        <tbody>
+          <% recentResults.forEach(row => { %>
+            <tr>
+              <td><strong><%= row.pollingUnit %></strong><br><small><%= row.ward %> · <%= row.lga %></small></td>
+              <td class="num"><%= row.total.toLocaleString('en-GB') %></td>
+              <td><span class="el-chip"><%= row.leading %></span></td>
+              <td><span class="badge <%= row.isPublished ? 'badge--green' : 'badge--gray' %>"><%= row.isPublished ? 'Published' : row.status %></span></td>
+            </tr>
+          <% }); %>
+        </tbody>
+      </table>
+    <% } %>
+  </section>
+
+  <section class="card">
+    <div class="card__head">
+      <h2 style="margin:0;">Situation room alerts</h2>
+      <a href="/admin/election/incidents" class="btn btn--outline btn--sm">Open situation room</a>
+    </div>
+    <% if (!recentIncidents.length) { %>
+      <p class="empty-state" style="margin:0;padding:1.2rem;">No open incidents.</p>
+    <% } else { %>
+      <ul class="el-incidents">
+        <% recentIncidents.forEach(incident => { %>
+          <li class="el-incident el-incident--<%= incident.severity %>">
+            <span class="el-incident__sev"><%= incident.severity %></span>
+            <strong><%= incident.title %></strong>
+            <small><%= incident.place %> · <%= String(incident.category).replace(/_/g, ' ') %> · <%= new Date(incident.createdAt).toLocaleString('en-GB') %></small>
+          </li>
+        <% }); %>
+      </ul>
+    <% } %>
+  </section>
+</div>
+
+<script>
+/* Auto-refresh the counters (never reloads the page). */
+(function () {
+  var updated = document.querySelector('[data-el-updated]');
+  function set(name, value) {
+    var el = document.querySelector('[data-el="' + name + '"]');
+    if (el) el.textContent = value;
+  }
+  function poll() {
+    fetch('/admin/api/election/summary', { headers: { accept: 'application/json' } })
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (data) {
+        if (!data) return;
+        set('puCount', data.puCount);
+        set('progress', data.progress + '% have results');
+        set('published', data.byStatus.published);
+        set('submitted', data.byStatus.submitted);
+        set('verified', data.byStatus.verified);
+        set('rejected', data.byStatus.rejected);
+        set('incidentsOpen', data.incidents.status.open);
+        set('incidentsAck', data.incidents.status.acknowledged);
+        set('incidentsCritical', data.incidents.severity.critical);
+        set('turnout', data.turnout + '%');
+        set('accredited', (data.publishedTotals.accredited || 0).toLocaleString('en-GB'));
+        set('registered', (data.publishedTotals.registered || 0).toLocaleString('en-GB'));
+        set('leader', data.leader ? data.leader.party : '—');
+        set('leaderVotes', data.leader ? data.leader.votes.toLocaleString('en-GB') : '0');
+        set('leaderShare', data.leader ? data.leader.share : 0);
+        var bar = document.querySelector('[data-el="progressBar"]');
+        if (bar) bar.style.width = Math.min(100, data.progress) + '%';
+        if (updated) updated.textContent = 'updated ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      })
+      .catch(function () {});
+  }
+  setInterval(poll, 15000);
+  poll();
+})();
+</script>
+<style>
+  .el-live{display:inline-flex;align-items:center;gap:.35rem;margin-left:.4rem;padding:.14rem .5rem;border-radius:999px;background:#fdeaea;color:#ba0606;font-weight:800;font-size:.68rem;letter-spacing:.04em;}
+  .el-live .dot{width:6px;height:6px;border-radius:50%;background:#ba0606;animation:elPulse 1.4s infinite;}
+  @keyframes elPulse{0%,100%{opacity:1;}50%{opacity:.25;}}
+  .el-stats{display:grid;gap:.75rem;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));}
+  .el-stat{background:var(--green-50);border:1px solid rgba(6,61,34,.08);border-radius:14px;padding:.85rem 1rem;display:grid;gap:.15rem;}
+  .el-stat p{margin:0;font-size:.68rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-500);}
+  .el-stat strong{font-family:var(--font-display);font-size:1.6rem;line-height:1.1;color:var(--green-800);}
+  .el-stat small{font-size:.74rem;color:var(--ink-500);}
+  .el-stat--amber strong{color:#b45309;}
+  .el-stat--red strong{color:#ba0606;}
+  .el-bar{height:8px;border-radius:999px;background:var(--green-50);margin-top:1rem;overflow:hidden;}
+  .el-bar span{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--green-600),var(--green-500));}
+  .el-grid{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));margin-top:1rem;}
+  .el-table{width:100%;border-collapse:collapse;font-size:.84rem;}
+  .el-table th,.el-table td{padding:.55rem .8rem;text-align:left;border-bottom:1px solid rgba(6,61,34,.07);}
+  .el-table th{font-size:.66rem;letter-spacing:.07em;text-transform:uppercase;color:var(--ink-500);}
+  .el-table .num{text-align:right;}
+  .el-chip{display:inline-block;padding:.14rem .5rem;border-radius:999px;background:var(--green-100);color:var(--green-800);font-size:.72rem;font-weight:800;}
+  .el-parties{list-style:none;margin:0;padding:0 1rem 1rem;display:grid;gap:.55rem;}
+  .el-parties li{display:grid;grid-template-columns:56px 1fr auto;gap:.6rem;align-items:center;}
+  .el-party{display:inline-flex;align-items:center;gap:.3rem;font-size:.76rem;font-weight:800;}
+  .el-party i{width:9px;height:9px;border-radius:50%;background:var(--c);display:inline-block;}
+  .el-party__bar{height:9px;border-radius:999px;background:var(--green-50);overflow:hidden;}
+  .el-party__bar span{display:block;height:100%;border-radius:999px;}
+  .el-party__num{text-align:right;line-height:1.1;}
+  .el-party__num strong{display:block;font-size:.82rem;}
+  .el-party__num small{font-size:.7rem;color:var(--ink-500);}
+  .el-incidents{list-style:none;margin:0;padding:0 1rem 1rem;display:grid;gap:.6rem;}
+  .el-incident{display:grid;gap:.15rem;padding:.6rem .75rem;border-radius:12px;background:var(--green-50);border-left:4px solid var(--green-500);font-size:.84rem;}
+  .el-incident small{color:var(--ink-500);font-size:.74rem;}
+  .el-incident__sev{font-size:.64rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--green-800);}
+  .el-incident--high,.el-incident--critical{background:#fdeaea;border-left-color:#ba0606;}
+  .el-incident--high .el-incident__sev,.el-incident--critical .el-incident__sev{color:#ba0606;}
+  .el-incident--medium{background:#fff7e6;border-left-color:#b45309;}
+  .el-incident--medium .el-incident__sev{color:#b45309;}
+</style>
+
+<%- include('../partials/admin-footer') %>

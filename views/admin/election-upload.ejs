@@ -1,0 +1,125 @@
+<%- include('../partials/admin-header', { title: title, activeModule: activeModule }) %>
+
+<% if (flash.success && flash.success.length) { %>
+  <div class="flash flash--success"><% flash.success.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+<% if (flash.error && flash.error.length) { %>
+  <div class="flash flash--error"><% flash.error.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+
+<section class="card">
+  <div class="card__head">
+    <div>
+      <h2 style="margin:0;">Upload polling-unit result</h2>
+      <p style="margin:.25rem 0 0;color:var(--ink-500);font-size:.85rem;">
+        <% if (unrestricted) { %>
+          You can upload for any polling unit.
+        <% } else { %>
+          The dropdowns only show your assigned jurisdiction (<%= jurisdictionSize %> constituent<%= jurisdictionSize === 1 ? 'y' : 'ies' %>).
+        <% } %>
+        Every upload is sent for verification before it can be published.
+      </p>
+    </div>
+    <div style="display:flex;gap:.5rem;flex-wrap:wrap;">
+      <a href="/admin/election/incidents/new" class="btn btn--outline btn--sm">Report an incident</a>
+      <a href="/admin/election/results" class="btn btn--outline btn--sm">Review results</a>
+    </div>
+  </div>
+
+  <form action="/admin/election/upload" method="POST" enctype="multipart/form-data" style="padding:0 1.25rem 1.25rem;">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+
+    <h3 class="up-h3">1. Where was this result recorded?</h3>
+    <div class="up-grid">
+      <% levels.forEach(function (lvl) {
+           var parent = parentLevel[lvl];
+      %>
+        <label class="up-field">
+          <span><%= levelLabels[lvl] %><%= lvl === 'polling_unit' ? ' *' : '' %></span>
+          <select name="<%= lvl %>" id="up-<%= lvl %>" data-cascade-level="<%= lvl %>"
+                  data-cascade-parent="<%= parent ? 'up-' + parent : '' %>"
+                  data-cascade-label="<%= levelLabels[lvl] %>" data-cascade-plural="<%= levelLabels[lvl] %>s">
+            <option value="">All <%= levelLabels[lvl] %>s</option>
+          </select>
+        </label>
+      <% }); %>
+    </div>
+
+    <h3 class="up-h3">2. Ballot accounting</h3>
+    <div class="up-grid">
+      <label class="up-field"><span>Registered voters</span><input type="number" name="registeredVoters" min="0" max="5000000" value="0"></label>
+      <label class="up-field"><span>Accredited voters</span><input type="number" name="accreditedVoters" min="0" max="5000000" value="0"></label>
+      <label class="up-field"><span>Valid votes</span><input type="number" name="validVotes" min="0" max="5000000" value="0"></label>
+      <label class="up-field"><span>Rejected ballots</span><input type="number" name="rejectedVotes" min="0" max="5000000" value="0"></label>
+      <label class="up-field"><span>Total votes cast</span><input type="number" name="totalVotesCast" min="0" max="5000000" value="0"></label>
+    </div>
+
+    <h3 class="up-h3">3. Votes per party</h3>
+    <div class="up-grid up-grid--parties">
+      <% parties.forEach(function (party) { %>
+        <label class="up-field">
+          <span><i class="up-dot" style="background:<%= party.color %>"></i><%= party.code %></span>
+          <input type="number" name="party_<%= party.code %>" min="0" max="5000000" value="0" aria-label="<%= party.name %> votes">
+        </label>
+      <% }); %>
+    </div>
+
+    <h3 class="up-h3">4. Result sheet &amp; notes</h3>
+    <div class="up-grid">
+      <label class="up-field">
+        <span>Result sheet (image or PDF)</span>
+        <input type="file" name="resultSheet" accept="image/*,application/pdf">
+      </label>
+      <label class="up-field up-field--wide">
+        <span>Comment</span>
+        <textarea name="comment" rows="3" maxlength="1000" placeholder="Anything the verifier should know (e.g. sheet signed by party agents)."></textarea>
+      </label>
+    </div>
+
+    <button type="submit" class="btn btn--primary" style="margin-top:1rem;">Submit result for verification</button>
+  </form>
+</section>
+
+<section class="card card--flat">
+  <div class="card__head" style="padding:1.1rem 1.25rem;margin:0;border-bottom:1px solid rgba(6,61,34,.08);">
+    <h2 style="margin:0;">My recent uploads</h2>
+  </div>
+  <% if (!recent.length) { %>
+    <p class="empty-state" style="margin:0;padding:1.5rem;">You have not uploaded any result yet.</p>
+  <% } else { %>
+    <table class="up-table">
+      <thead><tr><th>Polling unit</th><th>Ward · LGA</th><th class="num">Votes</th><th>Status</th><th>Uploaded</th></tr></thead>
+      <tbody>
+        <% recent.forEach(function (row) { %>
+          <tr>
+            <td><strong><%= row.pollingUnit %></strong></td>
+            <td><%= row.ward %> · <%= row.lga %></td>
+            <td class="num"><%= row.total.toLocaleString('en-GB') %></td>
+            <td><span class="badge <%= row.isPublished ? 'badge--green' : 'badge--gray' %>"><%= row.isPublished ? 'Published' : row.status %></span></td>
+            <td><%= new Date(row.createdAt).toLocaleString('en-GB') %></td>
+          </tr>
+        <% }); %>
+      </tbody>
+    </table>
+  <% } %>
+</section>
+
+<script>window.ELECTION_SCOPE = 'jurisdiction';</script>
+<%- include('../partials/election-cascade') %>
+
+<style>
+  .up-h3{margin:1.2rem 0 .6rem;font-size:.95rem;}
+  .up-grid{display:grid;gap:.6rem;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));}
+  .up-grid--parties{grid-template-columns:repeat(auto-fit,minmax(120px,1fr));}
+  .up-field{display:grid;gap:.25rem;font-size:.72rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-500);}
+  .up-field--wide{grid-column:1 / -1;}
+  .up-field select,.up-field input,.up-field textarea{width:100%;padding:.6rem .7rem;border:1px solid rgba(6,61,34,.16);border-radius:10px;font-size:.9rem;font-weight:600;text-transform:none;letter-spacing:0;background:#fff;}
+  .up-field textarea{font-weight:500;resize:vertical;}
+  .up-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:.25rem;}
+  .up-table{width:100%;border-collapse:collapse;font-size:.86rem;}
+  .up-table th,.up-table td{padding:.6rem 1.25rem;text-align:left;border-bottom:1px solid rgba(6,61,34,.07);}
+  .up-table th{font-size:.66rem;letter-spacing:.07em;text-transform:uppercase;color:var(--ink-500);}
+  .up-table .num{text-align:right;}
+</style>
+
+<%- include('../partials/admin-footer') %>

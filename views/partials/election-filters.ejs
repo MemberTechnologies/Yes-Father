@@ -1,0 +1,55 @@
+<style>
+  .ef{display:grid;gap:.85rem;background:#fff;border:1px solid rgba(6,61,34,.1);border-radius:16px;padding:1rem;box-shadow:0 10px 24px rgba(6,61,34,.06);margin:0 0 1.25rem;}
+  .ef__grid{display:grid;gap:.6rem;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));}
+  .ef__field{display:grid;gap:.25rem;font-size:.72rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-500);}
+  .ef__field select{width:100%;padding:.62rem .7rem;border:1px solid rgba(6,61,34,.16);border-radius:10px;background:#fff;color:var(--ink-900);font-size:.88rem;font-weight:600;text-transform:none;letter-spacing:0;}
+  .ef__field select:disabled{background:#f6f8f7;color:var(--ink-300);}
+  .ef__actions{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;}
+  .ef__actions input[type="search"]{flex:1 1 220px;min-width:0;padding:.62rem .8rem;border:1px solid rgba(6,61,34,.16);border-radius:10px;font-size:.9rem;}
+  .ef__actions .btn{flex:0 0 auto;}
+</style>
+<%
+  var filterOptions = (typeof options !== 'undefined' && options) ? options : {};
+  var filterValues = (typeof filters !== 'undefined' && filters) ? filters : {};
+  var parentMap = (typeof parentLevel !== 'undefined' && parentLevel) ? parentLevel : {};
+  var actionPath = (typeof filterAction !== 'undefined' && filterAction) ? filterAction : '/live';
+  var hiddenTab = (typeof filterTab !== 'undefined' && filterTab) ? filterTab : '';
+  var searchValue = (typeof search !== 'undefined' && search) ? search : '';
+  var cascadeSets = [
+    ['state', 'State', 'States'],
+    ['zone', 'Senatorial Zone', 'Senatorial zones'],
+    ['federal', 'National Assembly Constituency', 'Federal constituencies'],
+    ['lga', 'LGA', 'LGAs'],
+    ['state_constituency', 'State Constituency', 'State constituencies'],
+    ['ward', 'Ward', 'Wards'],
+    ['polling_unit', 'Polling Unit', 'Polling Units'],
+  ];
+%>
+<form class="ef" method="GET" action="<%= actionPath %>" role="search">
+  <% if (hiddenTab) { %><input type="hidden" name="tab" value="<%= hiddenTab %>"><% } %>
+  <div class="ef__grid">
+    <% cascadeSets.forEach(function (set) {
+         var level = set[0];
+         var parent = parentMap[level];
+    %>
+      <label class="ef__field" for="ef-<%= level %>">
+        <span><%= set[1] %></span>
+        <select id="ef-<%= level %>" name="<%= level %>"
+                data-cascade-level="<%= level %>"
+                data-cascade-parent="<%= parent ? 'ef-' + parent : '' %>"
+                data-cascade-label="<%= set[1] %>"
+                data-cascade-plural="<%= set[2] %>">
+          <option value="">All <%= set[2] %></option>
+          <% (filterOptions[level] || []).forEach(function (item) { %>
+            <option value="<%= item.id %>" <%= String(filterValues[level] || '') === String(item.id) ? 'selected' : '' %>><%= item.name %><%= item.code ? ' — ' + item.code : '' %></option>
+          <% }); %>
+        </select>
+      </label>
+    <% }); %>
+  </div>
+  <div class="ef__actions">
+    <input type="search" name="q" value="<%= searchValue %>" maxlength="80" placeholder="Search polling unit, ward, LGA or zone…" aria-label="Search results">
+    <button type="submit" class="btn btn--primary btn--sm">Apply filters</button>
+    <a class="btn btn--outline btn--sm" href="<%= actionPath %><%= hiddenTab ? '?tab=' + hiddenTab : '' %>">Reset</a>
+  </div>
+</form>

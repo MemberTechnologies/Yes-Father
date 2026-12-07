@@ -1,0 +1,133 @@
+<%- include('../partials/admin-header', { title: title, activeModule: activeModule }) %>
+
+<% if (flash.success && flash.success.length) { %>
+  <div class="flash flash--success"><% flash.success.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+<% if (flash.error && flash.error.length) { %>
+  <div class="flash flash--error"><% flash.error.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+
+<section class="card">
+  <div class="card__head">
+    <div>
+      <h2 style="margin:0;">Constituency settings</h2>
+      <p style="margin:.25rem 0 0;color:var(--ink-500);font-size:.85rem;">
+        Build the electoral tree once — every form on the site then uses these names in dependent dropdowns.
+        State → Senatorial Zone → (National Assembly Constituency / LGA) → State Constituency → Ward → Polling Unit.
+      </p>
+    </div>
+  </div>
+
+  <nav class="cs-levels" aria-label="Constituency levels">
+    <% levels.forEach(function (lvl) { %>
+      <a class="cs-level<%= level === lvl ? ' is-active' : '' %>" href="/admin/election/constituencies?level=<%= lvl %>">
+        <%= levelLabels[lvl] %><span><%= counts[lvl] || 0 %></span>
+      </a>
+    <% }); %>
+  </nav>
+
+  <form action="/admin/election/constituencies" method="POST" style="padding:0 1.25rem 1.25rem;">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Level *</label>
+        <select name="level" class="form-select" required onchange="window.location.href='/admin/election/constituencies?level=' + this.value;">
+          <% levels.forEach(function (lvl) { %>
+            <option value="<%= lvl %>" <%= level === lvl ? 'selected' : '' %>><%= levelLabels[lvl] %></option>
+          <% }); %>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label"><%= parentLevel[level] ? levelLabels[parentLevel[level]] + ' *' : 'Parent' %></label>
+        <select name="parentId" class="form-select" <%= parentLevel[level] ? '' : 'disabled' %>>
+          <% if (!parentLevel[level]) { %>
+            <option value="">Top level — no parent</option>
+          <% } else { %>
+            <option value="">Select <%= levelLabels[parentLevel[level]] %></option>
+            <% parents.filter(function (row) { return row.level === parentLevel[level]; }).forEach(function (row) { %>
+              <option value="<%= row.id %>" <%= String(parentId || '') === String(row.id) ? 'selected' : '' %>><%= row.name %></option>
+            <% }); %>
+          <% } %>
+        </select>
+        <p class="form-help">Only <%= parentLevel[level] ? levelLabels[parentLevel[level]] + 's' : 'top-level entries' %> can be chosen here.</p>
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Name *</label>
+        <input type="text" name="name" class="form-input" required maxlength="160" placeholder="e.g. <%= level === 'polling_unit' ? 'LGEA Primary School, Ward 4' : (level === 'ward' ? 'Ward 4' : 'Gboko') %>">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Code <span style="color:var(--ink-500);font-weight:400;">(optional)</span></label>
+        <input type="text" name="code" class="form-input" maxlength="60" placeholder="e.g. PU-012">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Sort order</label>
+        <input type="number" name="sortOrder" class="form-input" min="0" max="9999" value="0">
+      </div>
+    </div>
+    <button type="submit" class="btn btn--primary">Add <%= levelLabels[level] %></button>
+  </form>
+</section>
+
+<section class="card card--flat">
+  <div class="card__head" style="padding:1.1rem 1.25rem;margin:0;border-bottom:1px solid rgba(6,61,34,.08);">
+    <h2 style="margin:0;"><%= levelLabels[level] %>s <span class="badge badge--gray"><%= rows.length %></span></h2>
+    <% if (parentId) { %><a href="/admin/election/constituencies?level=<%= level %>" class="btn btn--outline btn--sm">Show all</a><% } %>
+  </div>
+  <% if (!rows.length) { %>
+    <p class="empty-state" style="margin:0;padding:1.5rem;">Nothing here yet — add the first <%= levelLabels[level] %> above.</p>
+  <% } else { %>
+    <div class="cs-list">
+      <% rows.forEach(function (row) { %>
+        <details class="cs-item">
+          <summary>
+            <span class="cs-item__name"><%= row.name %></span>
+            <% if (row.code) { %><span class="badge badge--gray"><%= row.code %></span><% } %>
+            <% if (!row.isActive) { %><span class="badge badge--gray">Hidden</span><% } %>
+            <span class="cs-muted">order <%= row.sortOrder %></span>
+            <% if (childLevels[level]) { %>
+              <a class="cs-item__link" href="/admin/election/constituencies?level=<%= childLevels[level][0] %>&parentId=<%= row.id %>">View <%= levelLabels[childLevels[level][0]] %>s →</a>
+            <% } %>
+          </summary>
+          <div class="cs-item__body">
+            <form action="/admin/election/constituencies/<%= row.id %>" method="POST">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <div class="form-row">
+                <div class="form-group"><label class="form-label">Name</label><input type="text" name="name" class="form-input" value="<%= row.name %>" maxlength="160"></div>
+                <div class="form-group"><label class="form-label">Code</label><input type="text" name="code" class="form-input" value="<%= row.code || '' %>" maxlength="60"></div>
+                <div class="form-group"><label class="form-label">Sort order</label><input type="number" name="sortOrder" class="form-input" value="<%= row.sortOrder %>" min="0" max="9999"></div>
+                <div class="form-group" style="display:flex;align-items:flex-end;"><label class="form-check"><input type="checkbox" name="isActive" value="true" <%= row.isActive ? 'checked' : '' %>> Active</label></div>
+              </div>
+              <button type="submit" class="btn btn--primary btn--sm">Save</button>
+            </form>
+            <form action="/admin/election/constituencies/<%= row.id %>/delete" method="POST" onsubmit="return confirm('Delete this constituency? This cannot be undone.');" style="margin-top:.5rem;">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <button type="submit" class="btn btn--danger btn--sm">Delete</button>
+            </form>
+          </div>
+        </details>
+      <% }); %>
+    </div>
+  <% } %>
+</section>
+
+<style>
+  .cs-levels{display:flex;flex-wrap:wrap;gap:.35rem;padding:0 1.25rem 1rem;}
+  .cs-level{display:inline-flex;align-items:center;gap:.4rem;padding:.45rem .8rem;border-radius:999px;background:var(--green-50);color:var(--green-800);font-size:.78rem;font-weight:800;}
+  .cs-level span{display:inline-grid;place-items:center;min-width:20px;height:18px;padding:0 .3rem;border-radius:999px;background:rgba(6,61,34,.1);font-size:.66rem;}
+  .cs-level.is-active{background:linear-gradient(135deg,var(--green-700),var(--green-800));color:#fff;}
+  .cs-level.is-active span{background:rgba(255,255,255,.24);color:#fff;}
+  .cs-list{display:flex;flex-direction:column;}
+  .cs-item{border-bottom:1px solid rgba(6,61,34,.06);}
+  .cs-item:last-child{border-bottom:none;}
+  .cs-item>summary{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;padding:.75rem 1.25rem;cursor:pointer;list-style:none;font-size:.9rem;}
+  .cs-item>summary::-webkit-details-marker{display:none;}
+  .cs-item[open]>summary{background:var(--green-50);}
+  .cs-item__name{font-weight:700;}
+  .cs-item__link{margin-left:auto;font-size:.76rem;font-weight:700;color:var(--green-700);}
+  .cs-item__body{padding:.9rem 1.25rem 1.1rem;background:#fbfdfc;}
+  .cs-muted{color:var(--ink-500);font-size:.76rem;}
+</style>
+
+<%- include('../partials/admin-footer') %>

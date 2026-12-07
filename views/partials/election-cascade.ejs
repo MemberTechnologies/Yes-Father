@@ -1,0 +1,64 @@
+<script>
+/* Dependent dropdowns for the electoral tree. Every <select> carrying
+   data-cascade-level + data-cascade-parent reloads its options from
+   /api/election/children whenever its parent changes, so only the children of
+   the selected constituency are ever offered. */
+(function () {
+  var scope = (typeof window !== 'undefined' && window.ELECTION_SCOPE) ? window.ELECTION_SCOPE : '';
+  var selects = Array.prototype.slice.call(document.querySelectorAll('select[data-cascade-level]'));
+  if (!selects.length) return;
+
+  function endpoint(parentId) {
+    var url = '/api/election/children?parentId=' + encodeURIComponent(parentId);
+    if (scope) url += '&scope=' + encodeURIComponent(scope);
+    return url;
+  }
+  function fill(select, items) {
+    var keep = select.value;
+    var placeholder = select.getAttribute('data-cascade-placeholder')
+      || ('All ' + (select.getAttribute('data-cascade-plural') || select.getAttribute('data-cascade-label') || ''));
+    select.innerHTML = '';
+    var blank = document.createElement('option');
+    blank.value = '';
+    blank.textContent = items.length ? placeholder : ('No ' + (select.getAttribute('data-cascade-plural') || 'options').toLowerCase() + ' available');
+    select.appendChild(blank);
+    items.forEach(function (item) {
+      var option = document.createElement('option');
+      option.value = String(item.id);
+      option.textContent = item.code ? item.name + ' — ' + item.code : item.name;
+      if (option.value === keep) option.selected = true;
+      select.appendChild(option);
+    });
+    select.disabled = !items.length;
+  }
+  function dependants(select) {
+    return selects.filter(function (candidate) {
+      return candidate.getAttribute('data-cascade-parent') === select.id;
+    });
+  }
+  function resetBranch(select) {
+    dependants(select).forEach(function (child) {
+      fill(child, []);
+      resetBranch(child);
+    });
+  }
+  function load(select, parentValue) {
+    fetch(endpoint(parentValue), { headers: { accept: 'application/json' } })
+      .then(function (res) { return res.ok ? res.json() : { items: [] }; })
+      .then(function (data) {
+        fill(select, data.items || []);
+        resetBranch(select);
+      })
+      .catch(function () { fill(select, []); });
+  }
+
+  selects.forEach(function (select) {
+    select.addEventListener('change', function () {
+      dependants(select).forEach(function (child) { load(child, select.value); });
+    });
+    /* Hydrate a select whose parent already carries a value. */
+    var parent = document.getElementById(select.getAttribute('data-cascade-parent') || '');
+    if (parent && parent.value) load(select, parent.value);
+  });
+})();
+</script>

@@ -699,6 +699,91 @@ sector and an official search never suggests a media file.
   `views/partials/public-footer.ejs` (`.suggest*`), so any new `input[type="search"]` on those pages is wired
   automatically.
 
+## Election results & the situation room
+
+The whole election workflow lives in one admin group (**Admin → Election**) and one public page
+(**/live**, with three tabs on a single horizontal line: **Live Stream · Live Results · Past Results**).
+
+### Constituency settings (`/admin/election/constituencies`)
+
+One generic `constituencies` table models the Nigerian electoral tree:
+
+```
+State → Senatorial Zone → { National Assembly Constituency, LGA }
+LGA → State Constituency → Ward → Polling Unit
+```
+
+- Every row has `level`, `parentId`, `name`, optional `code`, sort order and an active flag; the admin page
+  filters by level and creates/edits/deletes entries, refusing to delete a node that still has children or
+  election records.
+- The campaign state is seeded once (`seedElectionBaseline()` → “Benue State”, `[SEED] Election constituency
+  tree ready`), so the administration can start adding zones immediately.
+- **Every form on the site uses these names in dependent dropdowns** (`views/partials/election-filters.ejs`
+  + `election-cascade.ejs`, fed by `GET /api/election/children?parentId=…`): choosing a senatorial zone only
+  offers *its* LGAs and federal constituencies, choosing a ward only offers *its* polling units, and so on.
+  The API validates the parent level, so a child can never be attached to the wrong branch.
+
+### Agents (`/admin/election/agents`)
+
+- Any administrator can be assigned to any level; an assignment covers **that constituency and everything
+  beneath it** (assign a Ward → every polling unit in it).
+- Agents sign in with their normal admin account and only see their own jurisdiction in the upload/incident
+  cascades (`?scope=jurisdiction`), and the server re-checks the assignment on every submit.
+
+### Uploading results (`/admin/election/upload`)
+
+- Cascading jurisdiction selects → ballot accounting (registered, accredited, valid, rejected, total cast) →
+  votes per party (APC, PDP, LP, NNPP, SDP, ADC, APGA, Others) → **result sheet** (image or PDF, 12 MB) and a
+  comment. One row per polling unit; re-uploading replaces the figures, keeps the previous sheet unless a new
+  one is attached, and resets the record to `submitted`.
+- The ancestor ids (state → zone → federal → LGA → state constituency → ward → polling unit) are copied onto
+  the row, so filtering/aggregation never has to walk the tree.
+
+### Verification & publishing (`/admin/election/results`)
+
+- Same cascade filters plus a status filter; each row offers **Verify**, **Publish / Unpublish**,
+  **To Past / To live** and **Reject**; a bulk bar applies one action to *every* result matching the current
+  filters (this is how the administration publishes “by state, zone, federal constituency, LGA, state
+  constituency, ward or polling unit”).
+- **Only published results are public.** `isPublished` + `status = published` gate the public queries; the
+  `isFinal` flag moves a result from **Live Results** to **Past Results**.
+- **CSV export** of the filtered set (`/admin/election/results/export.csv`).
+
+### Public results (`/live?tab=results`, `/live?tab=past`)
+
+- Stat cards: **leading party pie** (conic-gradient, no chart library), turnout %, polling units reported
+  (against the units in the selected scope), valid-vote rate and ballot accounting.
+- Party leaderboard bars, searchable polling-unit table (leading party, party votes, valid, rejected, sheet
+  link) and the same seven-level cascade filters.
+- **Live updates:** the page polls `/api/live/results` every 25 s and reloads the moment a newer result is
+  published (a red “Live” chip shows the last update).
+
+### Situation room (`/admin/election/incidents`)
+
+- Agents file an incident (`/admin/election/incidents/new`) with place, category, severity, title, description
+  and photo evidence. Filing triggers an immediate alert: dashboard badge + an
+  `election_incident_alert` e-mail to every administrator holding `election.view` (fire-and-forget, so a slow
+  mail server never blocks the agent).
+- The room lists incidents with severity colouring and **Acknowledge / Resolve / Reopen** actions; the
+  dashboard counts open, acknowledged and critical incidents.
+
+### Dashboard (`/admin/election`)
+
+Polling units, published/awaiting-verification/rejected counts, turnout, leading party, per-zone progress,
+latest uploads and open incidents. `/admin/api/election/summary` feeds a 15 s poller, so **the dashboard
+updates automatically as agents upload** — no page reload.
+
+### Permissions
+
+`election.view`, `.constituencies`, `.agents`, `.upload`, `.verify`, `.publish`, `.incidents`, plus an
+**Election Officer** role (dashboard + election + profile). Agents normally receive only
+`election.view` + `election.upload`.
+
+### Tables
+
+`constituencies`, `constituency_agents`, `election_results`, `election_incidents` (created by
+`sequelize.sync()`); result sheets/photos live in `public/uploads/results`.
+
 ## Search-engine optimisation (SEO)
 
 - **Keywords.** `SEO_KEYWORDS` in `app.js` holds **73** curated phrases — including the campaign's headline
@@ -884,6 +969,7 @@ The boot log reads `[SEED] Branded e-mail layout applied to n template(s).`
 | `event_published` | an event is published (create or toggle) — sent to **every active supporter** | `fullName`, `eventTitle`, `eventDate`, `eventLocation`, `eventDescription`, `eventUrl` |
 | `contact_acknowledgement` / `admin_new_contact` | public contact form | `fullName`, `subject`, `message`, `scorecardUrl`, `adminContactUrl` |
 | `contact_reply` | admin replies to a contact message | `replyMessage`, `originalMessage` |
+| `election_incident_alert` | an agent files an election incident (sent to every administrator with `election.view`) | `incidentTitle`, `incidentSeverity`, `incidentCategory`, `incidentPlace`, `incidentDescription`, `incidentUrl` |
 
 The **welcome subject** is exactly `Welcome to the "Yes, Father" Movement, {{fullName}}`.
 

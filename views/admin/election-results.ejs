@@ -1,0 +1,111 @@
+<%- include('../partials/admin-header', { title: title, activeModule: activeModule }) %>
+
+<% if (flash.success && flash.success.length) { %>
+  <div class="flash flash--success"><% flash.success.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+<% if (flash.error && flash.error.length) { %>
+  <div class="flash flash--error"><% flash.error.forEach(m => { %><div><%= m %></div><% }); %></div>
+<% } %>
+
+<%
+  var filterPairs = Object.keys(filters || {}).map(function (key) { return key + '=' + encodeURIComponent(filters[key]); }).join('&');
+  var csvUrl = '/admin/election/results/export.csv' + (filterPairs ? '?' + filterPairs : '');
+%>
+
+<section class="card">
+  <div class="card__head">
+    <div>
+      <h2 style="margin:0;">Results &amp; publishing</h2>
+      <p style="margin:.25rem 0 0;color:var(--ink-500);font-size:.85rem;">
+        Verify what agents upload, then publish — only published results appear on the public Live Results / Past Results tabs.
+      </p>
+    </div>
+    <a href="<%= csvUrl %>" class="btn btn--outline btn--sm">Export CSV</a>
+  </div>
+
+  <div style="padding:0 1.25rem 1rem;">
+    <%- include('../partials/election-filters', { options: options, filters: filters, search: '', levelLabels: levelLabels, parentLevel: parentLevel, filterAction: '/admin/election/results', filterTab: '' }) %>
+  </div>
+
+  <div style="padding:0 1.25rem 1.25rem;display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;">
+    <span class="badge badge--gray">Submitted: <%= counts.submitted || 0 %></span>
+    <span class="badge badge--green">Verified: <%= counts.verified || 0 %></span>
+    <span class="badge badge--green">Published: <%= counts.published || 0 %></span>
+    <span class="badge badge--gray">Rejected: <%= counts.rejected || 0 %></span>
+    <% if (canPublish) { %>
+      <form action="/admin/election/results/bulk" method="POST" style="margin-left:auto;display:flex;gap:.4rem;flex-wrap:wrap;" onsubmit="return confirm('Apply this action to every result matching the current filters?');">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <% Object.keys(filters || {}).forEach(function (key) { %><input type="hidden" name="<%= key %>" value="<%= filters[key] %>"><% }); %>
+        <% if (statusFilter) { %><input type="hidden" name="status" value="<%= statusFilter %>"><% } %>
+        <select name="action" class="form-select" style="max-width:220px;">
+          <option value="publish">Publish matching results</option>
+          <option value="unpublish">Unpublish matching results</option>
+          <option value="final">Move matching results to Past Results</option>
+          <option value="unfinal">Return matching results to Live Results</option>
+        </select>
+        <button type="submit" class="btn btn--primary btn--sm">Apply to all</button>
+      </form>
+    <% } %>
+  </div>
+</section>
+
+<section class="card card--flat">
+  <div class="card__head" style="padding:1.1rem 1.25rem;margin:0;border-bottom:1px solid rgba(6,61,34,.08);">
+    <h2 style="margin:0;">Uploaded results <span class="badge badge--gray"><%= rows.length %></span></h2>
+  </div>
+  <% if (!rows.length) { %>
+    <p class="empty-state" style="margin:0;padding:1.5rem;">No results match these filters.</p>
+  <% } else { %>
+    <div class="el-table-wrap">
+      <table class="el-table">
+        <thead>
+          <tr>
+            <th>Polling unit</th><th>Ward · LGA</th><th class="num">Party votes</th><th>Leading</th>
+            <th class="num">Registered</th><th>Status</th><th>Sheet</th><th></th>
+          </tr>
+        </thead>
+        <tbody>
+          <% rows.forEach(function (row) { %>
+            <tr>
+              <td><strong><%= row.pollingUnit %></strong><br><small><%= row.zone %></small></td>
+              <td><%= row.ward %><br><small><%= row.lga %></small></td>
+              <td class="num"><%= row.total.toLocaleString('en-GB') %></td>
+              <td><span class="el-chip"><%= row.leading %></span></td>
+              <td class="num"><%= Number(row.registeredVoters || 0).toLocaleString('en-GB') %></td>
+              <td>
+                <span class="badge <%= row.isPublished ? 'badge--green' : (row.status === 'rejected' ? 'badge--gray' : 'badge--amber') %>"><%= row.isPublished ? 'Published' : row.status %></span>
+                <% if (row.isFinal) { %><span class="badge badge--gray">Final</span><% } %>
+              </td>
+              <td>
+                <% if (row.resultSheetPath) { %><a href="<%= row.resultSheetPath %>" target="_blank" rel="noopener">View</a><% } else { %>—<% } %>
+              </td>
+              <td style="text-align:right;white-space:nowrap;">
+                <form action="/admin/election/results/<%= row.id %>/status" method="POST" style="display:inline-flex;gap:.3rem;flex-wrap:wrap;justify-content:flex-end;">
+                  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                  <button type="submit" name="action" value="verify" class="btn btn--outline btn--xs">Verify</button>
+                  <% if (canPublish) { %>
+                    <button type="submit" name="action" value="<%= row.isPublished ? 'unpublish' : 'publish' %>" class="btn btn--primary btn--xs"><%= row.isPublished ? 'Unpublish' : 'Publish' %></button>
+                    <button type="submit" name="action" value="<%= row.isFinal ? 'unfinal' : 'final' %>" class="btn btn--outline btn--xs"><%= row.isFinal ? 'To live' : 'To past' %></button>
+                  <% } %>
+                  <button type="submit" name="action" value="reject" class="btn btn--danger btn--xs" onclick="return confirm('Reject this result?');">Reject</button>
+                </form>
+              </td>
+            </tr>
+          <% }); %>
+        </tbody>
+      </table>
+    </div>
+  <% } %>
+</section>
+
+<style>
+  .el-table-wrap{overflow-x:auto;}
+  .el-table{width:100%;border-collapse:collapse;font-size:.84rem;min-width:760px;}
+  .el-table th,.el-table td{padding:.6rem .8rem;text-align:left;border-bottom:1px solid rgba(6,61,34,.07);vertical-align:top;}
+  .el-table th{background:var(--green-50);font-size:.66rem;letter-spacing:.07em;text-transform:uppercase;color:var(--ink-500);}
+  .el-table .num{text-align:right;font-variant-numeric:tabular-nums;}
+  .el-table small{color:var(--ink-500);font-size:.74rem;}
+  .el-chip{display:inline-block;padding:.14rem .5rem;border-radius:999px;background:var(--green-100);color:var(--green-800);font-size:.72rem;font-weight:800;}
+</style>
+
+<%- include('../partials/admin-footer') %>

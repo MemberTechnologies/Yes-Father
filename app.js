@@ -58,7 +58,7 @@ const HOST = process.env.HOST || '0.0.0.0';
 const APP_URL = (process.env.APP_URL || 'http://localhost:3000').replace(/\/+$/, '');
 /* Bumped with every release. Logged at startup and exposed by /healthz so a
    deployment can prove which build is actually running. */
-const APP_REVISION = process.env.APP_REVISION || '2026-12-06-r23';
+const APP_REVISION = process.env.APP_REVISION || '2026-12-06-r24';
 
 /* ---------------------------------------------------------------------------
    AI model defaults.
@@ -103,8 +103,10 @@ const ASSISTANT_UPLOAD_DIR = path.join(UPLOAD_ROOT, 'assistant');
 const CONTENT_UPLOAD_DIR = path.join(UPLOAD_ROOT, 'content');
 /* Hero slideshow media (images and silent videos). */
 const HERO_UPLOAD_DIR = path.join(UPLOAD_ROOT, 'hero');
+/* Election result sheets and incident photos. */
+const RESULTS_UPLOAD_DIR = path.join(UPLOAD_ROOT, 'results');
 
-[UPLOAD_ROOT, MEDIA_UPLOAD_DIR, SCORECARD_UPLOAD_DIR, AVATAR_UPLOAD_DIR, ASSISTANT_UPLOAD_DIR, CONTENT_UPLOAD_DIR, HERO_UPLOAD_DIR].forEach((d) => {
+[UPLOAD_ROOT, MEDIA_UPLOAD_DIR, SCORECARD_UPLOAD_DIR, AVATAR_UPLOAD_DIR, ASSISTANT_UPLOAD_DIR, CONTENT_UPLOAD_DIR, HERO_UPLOAD_DIR, RESULTS_UPLOAD_DIR].forEach((d) => {
   if (!fs.existsSync(d)) fs.mkdirSync(d, { recursive: true });
 });
 
@@ -612,6 +614,124 @@ db.LeadershipOfficial = sequelize.define(
   { tableName: 'leadership_officials' }
 );
 
+/* ---------------------------------------------------------------------------
+   ELECTION MANAGEMENT
+
+   One generic `constituencies` table models the whole Nigerian electoral tree:
+     state → zone → { federal, lga }   and   lga → state_constituency → ward → polling_unit
+   `parentId` always points one level up, so the admin forms and the public
+   filters can cascade (zone → its own LGAs, ward → its own polling units…).
+   ------------------------------------------------------------------------- */
+db.Constituency = sequelize.define(
+  'Constituency',
+  {
+    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+    level: {
+      type: DataTypes.ENUM('state', 'zone', 'federal', 'lga', 'state_constituency', 'ward', 'polling_unit'),
+      allowNull: false,
+    },
+    parentId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
+    name: { type: DataTypes.STRING(160), allowNull: false },
+    code: { type: DataTypes.STRING(60), allowNull: true },
+    sortOrder: { type: DataTypes.INTEGER, defaultValue: 0 },
+    isActive: { type: DataTypes.BOOLEAN, defaultValue: true },
+  },
+  { tableName: 'constituencies', indexes: [{ fields: ['level', 'parent_id'] }] }
+);
+
+/* Which administrator may submit results / incidents for which constituency. */
+db.ConstituencyAgent = sequelize.define(
+  'ConstituencyAgent',
+  {
+    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+    constituencyId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false },
+    administratorId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false },
+  },
+  {
+    tableName: 'constituency_agents',
+    indexes: [{ unique: true, fields: ['constituency_id', 'administrator_id'] }, { fields: ['administrator_id'] }],
+  }
+);
+
+/* One row per polling unit (re-uploading replaces the figures and resets the
+   status to `submitted`). The ancestor ids are copied in at upload time so the
+   dashboards can filter/aggregate without walking the tree. */
+db.ElectionResult = sequelize.define(
+  'ElectionResult',
+  {
+    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+    pollingUnitId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false, unique: true },
+    wardId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
+    stateConstituencyId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
+    lgaId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
+    federalId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
+    zoneId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
+    stateId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
+    registeredVoters: { type: DataTypes.INTEGER.UNSIGNED, defaultValue: 0 },
+    accreditedVoters: { type: DataTypes.INTEGER.UNSIGNED, defaultValue: 0 },
+    validVotes: { type: DataTypes.INTEGER.UNSIGNED, defaultValue: 0 },
+    rejectedVotes: { type: DataTypes.INTEGER.UNSIGNED, defaultValue: 0 },
+    totalVotesCast: { type: DataTypes.INTEGER.UNSIGNED, defaultValue: 0 },
+    partyVotes: { type: DataTypes.TEXT('long'), allowNull: true },
+    resultSheetPath: { type: DataTypes.STRING(500), allowNull: true },
+    comment: { type: DataTypes.TEXT, allowNull: true },
+    status: { type: DataTypes.ENUM('submitted', 'verified', 'published', 'rejected'), defaultValue: 'submitted' },
+    isPublished: { type: DataTypes.BOOLEAN, defaultValue: false },
+    isFinal: { type: DataTypes.BOOLEAN, defaultValue: false },
+    uploadedBy: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
+    verifiedBy: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
+    publishedBy: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
+    verifiedAt: { type: DataTypes.DATE, allowNull: true },
+    publishedAt: { type: DataTypes.DATE, allowNull: true },
+  },
+  {
+    tableName: 'election_results',
+    indexes: [
+      { fields: ['is_published', 'is_final'] },
+      { fields: ['state_id', 'zone_id', 'lga_id'] },
+      { fields: ['ward_id'] },
+    ],
+  }
+);
+
+/* Incidents filed by agents — the situation room watches this table (and admins
+   receive an alert e-mail) as soon as anything is reported. */
+db.ElectionIncident = sequelize.define(
+  'ElectionIncident',
+  {
+    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+    constituencyId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false },
+    level: { type: DataTypes.STRING(40), allowNull: true },
+    pollingUnitId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
+    wardId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
+    stateConstituencyId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
+    lgaId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
+    federalId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
+    zoneId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
+    stateId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
+    category: {
+      type: DataTypes.ENUM('violence', 'ballot_snatching', 'vote_buying', 'intimidation', 'late_materials', 'equipment_failure', 'misinformation', 'other'),
+      defaultValue: 'other',
+    },
+    severity: { type: DataTypes.ENUM('low', 'medium', 'high', 'critical'), defaultValue: 'medium' },
+    title: { type: DataTypes.STRING(200), allowNull: false },
+    description: { type: DataTypes.TEXT, allowNull: true },
+    photoPath: { type: DataTypes.STRING(500), allowNull: true },
+    status: { type: DataTypes.ENUM('open', 'acknowledged', 'resolved'), defaultValue: 'open' },
+    reportedBy: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
+    acknowledgedBy: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
+    resolvedBy: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
+    resolvedAt: { type: DataTypes.DATE, allowNull: true },
+  },
+  {
+    tableName: 'election_incidents',
+    indexes: [
+      { fields: ['status', 'severity'] },
+      { fields: ['state_id', 'zone_id', 'lga_id'] },
+    ],
+  }
+);
+
 db.Notification = sequelize.define(
   'Notification',
   {
@@ -806,6 +926,7 @@ async function runSeeders(firstRun) {
   await repairAiModelConfig();
   await seedDefaultEmailTemplates();
   await upgradeEmailTemplates();
+  await seedElectionBaseline();
   await seedDefaultMediaCategories();
   await seedDefaultManifestoSectors();
   await rebrandLegacyWordmark();
@@ -882,6 +1003,13 @@ async function seedPermissions() {
     { module: 'leadership', action: 'edit', label: 'Edit leadership officials' },
     { module: 'leadership', action: 'delete', label: 'Delete leadership officials' },
     { module: 'leadership', action: 'publish', label: 'Publish leadership officials' },
+    { module: 'election', action: 'view', label: 'View the election dashboard and situation room' },
+    { module: 'election', action: 'constituencies', label: 'Manage constituency settings' },
+    { module: 'election', action: 'agents', label: 'Assign agents to constituencies' },
+    { module: 'election', action: 'upload', label: 'Upload results and file incidents' },
+    { module: 'election', action: 'verify', label: 'Verify uploaded results' },
+    { module: 'election', action: 'publish', label: 'Publish election results' },
+    { module: 'election', action: 'incidents', label: 'Manage the situation room' },
     { module: 'media', action: 'view', label: 'View media library' },
     { module: 'media', action: 'create', label: 'Upload media' },
     { module: 'media', action: 'edit', label: 'Edit media' },
@@ -935,6 +1063,7 @@ async function seedRoles() {
     { name: 'Content Editor', slug: 'content-editor', description: 'Manages public website content', isSystem: true },
     { name: 'Media Manager', slug: 'media-manager', description: 'Manages media and live streams', isSystem: true },
     { name: 'Communications Officer', slug: 'communications-officer', description: 'Manages contact messages, news and events', isSystem: true },
+    { name: 'Election Officer', slug: 'election-officer', description: 'Runs election-day results, agents and the situation room', isSystem: true },
   ];
   for (const r of roles) {
     await db.Role.findOrCreate({ where: { slug: r.slug }, defaults: r });
@@ -960,6 +1089,12 @@ async function seedRoles() {
   if (commsOfficer) {
     const perms = await db.Permission.findAll({ where: { module: { [Op.in]: ['dashboard', 'contact_messages', 'news', 'events', 'profile'] } } });
     await commsOfficer.setPermissions(perms);
+  }
+
+  const electionOfficer = await db.Role.findOne({ where: { slug: 'election-officer' } });
+  if (electionOfficer) {
+    const perms = await db.Permission.findAll({ where: { module: { [Op.in]: ['dashboard', 'election', 'profile'] } } });
+    await electionOfficer.setPermissions(perms);
   }
 
   console.log('[SEED] Roles and role permissions ready.');
@@ -1272,6 +1407,7 @@ const CAMPAIGN_EMAIL = (process.env.CAMPAIGN_EMAIL || 'campaign@yes-father.com')
 const HUMAN_FACING_TEMPLATES = new Set([
   'welcome_supporter', 'contact_acknowledgement', 'contact_reply', 'admin_new_contact',
   'event_published', 'login_notice', 'failed_login_alert', 'password_changed',
+  'election_incident_alert',
 ]);
 const EMAIL_TEMPLATE_MARKER = '<!--yf-email-v2-->';
 const EMAIL_FONT = "'Segoe UI',Helvetica,Arial,sans-serif";
@@ -1476,6 +1612,20 @@ function buildDefaultEmailTemplates() {
       }),
       plainBody: 'Hello {{fullName}},\n\nYour password was changed at {{changeTime}} (GMT+1).\n\nSign in: {{loginUrl}}\n\nIf you did not make this change, reset your password and contact {{campaignEmail}}.\n\nYes, Father Campaign Team',
     },
+    {
+      key: 'election_incident_alert',
+      name: 'Election Incident Alert (Situation Room)',
+      subject: 'ALERT ({{incidentSeverity}}): {{incidentTitle}}',
+      htmlBody: emailTemplate({
+        heading: 'ALERT — {{incidentSeverity}} incident: {{incidentTitle}}',
+        body:
+          '<p style="margin:0;">A new election incident has just been reported to the situation room and needs attention now.</p>'
+          + emailPanel('<strong>Place:</strong> {{incidentPlace}}<br><strong>Category:</strong> {{incidentCategory}}<br><strong>Severity:</strong> {{incidentSeverity}}')
+          + '<p style="margin:16px 0 0;">{{incidentDescription}}</p>'
+          + emailButton('{{incidentUrl}}', 'Open the situation room', 'danger'),
+      }),
+      plainBody: 'NEW ELECTION INCIDENT: {{incidentTitle}}\n\nSeverity: {{incidentSeverity}}\nCategory: {{incidentCategory}}\nPlace: {{incidentPlace}}\n\n{{incidentDescription}}\n\nSituation room: {{incidentUrl}}\n\nYes, Father Campaign Team',
+    },
   ];
   return templates;
 }
@@ -1516,6 +1666,17 @@ async function upgradeEmailTemplates() {
     }
   }
   if (upgraded) console.log(`[SEED] Branded e-mail layout applied to ${upgraded} template(s).`);
+}
+
+/* The electoral tree needs a root before anything can be attached to it, so the
+   campaign state is seeded once. Every other level (zones, LGAs, wards, polling
+   units…) is created by the administration in Constituency Settings. */
+async function seedElectionBaseline() {
+  await db.Constituency.findOrCreate({
+    where: { level: 'state', name: 'Benue State' },
+    defaults: { level: 'state', name: 'Benue State', code: 'NG-BE', parentId: null, sortOrder: 0, isActive: true },
+  });
+  console.log('[SEED] Election constituency tree ready (root state present).');
 }
 
 /* The six pillars shown on the home page are real manifesto sectors. They are
@@ -1836,6 +1997,8 @@ const MULTIPART_UPLOAD_ROUTES = [
   /^\/admin\/site-config\/portrait$/,
   /^\/admin\/site-config\/hero$/,
   /^\/account\/avatar$/,
+  /^\/admin\/election\/upload$/,
+  /^\/admin\/election\/incidents$/,
 ];
 
 app.use((req, res, next) => {
@@ -2136,8 +2299,326 @@ function applySeo(res, overrides = {}) {
   seo.keywordsText = seo.keywords.join(', ');
 }
 
-/* Static assets are already mounted above (before session/CSRF), so asset
-   requests never touch the session store. */
+/* ---------------------------------------------------------------------------
+   ELECTION HELPERS — levels, cascades, agent jurisdictions and aggregation
+   ------------------------------------------------------------------------- */
+const ELECTION_LEVELS = ['state', 'zone', 'federal', 'lga', 'state_constituency', 'ward', 'polling_unit'];
+const ELECTION_LEVEL_LABELS = {
+  state: 'State',
+  zone: 'Senatorial Zone',
+  federal: 'National Assembly Constituency',
+  lga: 'LGA',
+  state_constituency: 'State Constituency',
+  ward: 'Ward',
+  polling_unit: 'Polling Unit',
+};
+/* Each child level hangs off exactly one parent level (federal and lga are
+   both children of a senatorial zone). */
+const ELECTION_PARENT_LEVEL = {
+  state: null,
+  zone: 'state',
+  federal: 'zone',
+  lga: 'zone',
+  state_constituency: 'lga',
+  ward: 'state_constituency',
+  polling_unit: 'ward',
+};
+const ELECTION_LEVEL_COLUMNS = {
+  state: 'stateId',
+  zone: 'zoneId',
+  federal: 'federalId',
+  lga: 'lgaId',
+  state_constituency: 'stateConstituencyId',
+  ward: 'wardId',
+  polling_unit: 'pollingUnitId',
+};
+const ELECTION_CHILD_LEVELS = {
+  state: ['zone'],
+  zone: ['federal', 'lga'],
+  lga: ['state_constituency'],
+  state_constituency: ['ward'],
+  ward: ['polling_unit'],
+};
+const ELECTION_INCIDENT_CATEGORIES = [
+  'violence', 'ballot_snatching', 'vote_buying', 'intimidation',
+  'late_materials', 'equipment_failure', 'misinformation', 'other',
+];
+const ELECTION_SEVERITIES = ['low', 'medium', 'high', 'critical'];
+const ELECTION_PARTIES = [
+  { code: 'APC', name: 'All Progressives Congress', color: '#0a6b3d' },
+  { code: 'PDP', name: "Peoples Democratic Party", color: '#c0392b' },
+  { code: 'LP', name: 'Labour Party', color: '#7b1fa2' },
+  { code: 'NNPP', name: 'New Nigeria Peoples Party', color: '#1976d2' },
+  { code: 'SDP', name: 'Social Democratic Party', color: '#f9a825' },
+  { code: 'ADC', name: 'African Democratic Congress', color: '#00897b' },
+  { code: 'APGA', name: 'All Progressives Grand Alliance', color: '#5d4037' },
+  { code: 'OTHERS', name: 'Other parties', color: '#78909c' },
+];
+const ELECTION_PARTY_CODES = ELECTION_PARTIES.map((party) => party.code);
+
+function electionLevelLabel(level) {
+  return ELECTION_LEVEL_LABELS[level] || String(level || '');
+}
+
+/* Walks up the tree: { state: row, zone: row, … } for a constituency id. */
+async function constituencyChain(constituencyId) {
+  const chain = {};
+  let currentId = Number(constituencyId) || null;
+  let guard = 0;
+  while (currentId && guard < 8) {
+    const row = await db.Constituency.findByPk(currentId);
+    if (!row) break;
+    chain[row.level] = row;
+    currentId = row.parentId || null;
+    guard += 1;
+  }
+  return chain;
+}
+
+/* Denormalised ancestor ids stored on results and incidents. */
+function electionChainIds(chain) {
+  return {
+    stateId: chain.state ? chain.state.id : null,
+    zoneId: chain.zone ? chain.zone.id : null,
+    federalId: chain.federal ? chain.federal.id : null,
+    lgaId: chain.lga ? chain.lga.id : null,
+    stateConstituencyId: chain.state_constituency ? chain.state_constituency.id : null,
+    wardId: chain.ward ? chain.ward.id : null,
+    pollingUnitId: chain.polling_unit ? chain.polling_unit.id : null,
+  };
+}
+
+/* Every constituency an agent may report on: the assigned nodes plus all of
+   their descendants. */
+async function agentConstituencyIds(adminId) {
+  const assignments = await db.ConstituencyAgent.findAll({
+    where: { administratorId: adminId },
+    attributes: ['constituencyId'],
+  });
+  const ids = new Set(assignments.map((row) => row.constituencyId));
+  if (!ids.size) return ids;
+  let frontier = [...ids];
+  let guard = 0;
+  while (frontier.length && guard < 10) {
+    const children = await db.Constituency.findAll({
+      where: { parentId: { [Op.in]: frontier } },
+      attributes: ['id'],
+    });
+    frontier = children.map((row) => row.id).filter((id) => !ids.has(id));
+    frontier.forEach((id) => ids.add(id));
+    guard += 1;
+  }
+  return ids;
+}
+
+/* True when the chain contains a node the agent is responsible for. */
+function chainWithinJurisdiction(chain, allowedIds) {
+  if (!allowedIds || !allowedIds.size) return false;
+  return Object.values(chain).some((row) => allowedIds.has(row.id));
+}
+
+/* Polling units under a constituency (used for turnout/reporting progress). */
+async function descendantPollingUnitIds(level, id) {
+  if (!ELECTION_LEVELS.includes(level) || !id) return [];
+  if (level === 'polling_unit') return [Number(id)];
+  let frontier = [Number(id)];
+  let currentLevel = level;
+  let guard = 0;
+  while (ELECTION_CHILD_LEVELS[currentLevel] && guard < 8) {
+    const nextLevels = ELECTION_CHILD_LEVELS[currentLevel];
+    const rows = await db.Constituency.findAll({
+      where: { parentId: { [Op.in]: frontier }, level: { [Op.in]: nextLevels } },
+      attributes: ['id'],
+    });
+    frontier = rows.map((row) => row.id);
+    if (!frontier.length) return [];
+    currentLevel = nextLevels[0];
+    guard += 1;
+  }
+  return currentLevel === 'polling_unit' ? frontier : [];
+}
+
+function electionPartyVotes(raw) {
+  let parsed = [];
+  try { parsed = JSON.parse(raw || '[]'); } catch (_) { parsed = []; }
+  if (!Array.isArray(parsed)) parsed = [];
+  const map = new Map(parsed.map((row) => [String(row.party || '').toUpperCase(), Math.max(0, parseInt(row.votes, 10) || 0)]));
+  return ELECTION_PARTY_CODES.map((code) => ({ party: code, votes: map.get(code) || 0 }));
+}
+
+function electionNumber(value, max = 5000000) {
+  const parsed = parseInt(value, 10);
+  if (!Number.isFinite(parsed) || parsed < 0) return 0;
+  return Math.min(parsed, max);
+}
+
+/* Public results: filters published rows, aggregates totals and resolves the
+   polling-unit / ward / LGA / zone names for display. */
+async function buildElectionResults(filters = {}, { mode = 'live', search = '' } = {}) {
+  const where = { isPublished: true, status: 'published', isFinal: mode === 'past' };
+  Object.entries(filters).forEach(([level, id]) => {
+    const column = ELECTION_LEVEL_COLUMNS[level];
+    if (column) where[column] = id;
+  });
+  const rows = await db.ElectionResult.findAll({
+    where,
+    order: [['publishedAt', 'DESC'], ['id', 'DESC']],
+    limit: 500,
+  });
+
+  const needed = new Set();
+  rows.forEach((row) => {
+    [row.pollingUnitId, row.wardId, row.lgaId, row.zoneId, row.stateConstituencyId].forEach((id) => {
+      if (id) needed.add(id);
+    });
+  });
+  const names = new Map();
+  if (needed.size) {
+    const list = await db.Constituency.findAll({
+      where: { id: { [Op.in]: [...needed] } },
+      attributes: ['id', 'name'],
+    });
+    list.forEach((row) => names.set(row.id, row.name));
+  }
+  const nameOf = (id) => (id && names.get(id) ? names.get(id) : '');
+
+  const tokens = String(search || '').toLowerCase().split(/\s+/).filter(Boolean);
+  const display = rows.map((row) => {
+    const votes = electionPartyVotes(row.partyVotes);
+    const total = votes.reduce((sum, item) => sum + item.votes, 0);
+    const leading = votes.slice().sort((a, b) => b.votes - a.votes)[0];
+    const pollingUnit = nameOf(row.pollingUnitId);
+    const ward = nameOf(row.wardId);
+    const lga = nameOf(row.lgaId);
+    const zone = nameOf(row.zoneId);
+    return {
+      id: row.id,
+      pollingUnit,
+      ward,
+      lga,
+      zone,
+      registeredVoters: row.registeredVoters || 0,
+      accreditedVoters: row.accreditedVoters || 0,
+      validVotes: row.validVotes || 0,
+      rejectedVotes: row.rejectedVotes || 0,
+      totalVotesCast: row.totalVotesCast || 0,
+      total,
+      votes,
+      leadingParty: leading && leading.votes > 0 ? leading.party : '—',
+      leadingVotes: leading ? leading.votes : 0,
+      resultSheetPath: row.resultSheetPath,
+      comment: row.comment,
+      publishedAt: row.publishedAt,
+      isFinal: row.isFinal,
+      haystack: [pollingUnit, ward, lga, zone].join(' ').toLowerCase(),
+    };
+  });
+
+  const filtered = tokens.length ? display.filter((row) => tokens.every((token) => row.haystack.includes(token))) : display;
+
+  const totals = filtered.reduce((acc, row) => {
+    acc.registered += row.registeredVoters;
+    acc.accredited += row.accreditedVoters;
+    acc.valid += row.validVotes;
+    acc.rejected += row.rejectedVotes;
+    acc.cast += row.totalVotesCast;
+    row.votes.forEach((vote) => { acc.parties[vote.party] = (acc.parties[vote.party] || 0) + vote.votes; });
+    return acc;
+  }, { registered: 0, accredited: 0, valid: 0, rejected: 0, cast: 0, parties: {} });
+
+  const partyTotals = ELECTION_PARTIES
+    .map((party) => ({ ...party, votes: totals.parties[party.code] || 0 }))
+    .sort((a, b) => b.votes - a.votes);
+  const totalPartyVotes = partyTotals.reduce((sum, party) => sum + party.votes, 0);
+  partyTotals.forEach((party) => {
+    party.share = totalPartyVotes ? Math.round((party.votes / totalPartyVotes) * 1000) / 10 : 0;
+  });
+  const leader = partyTotals[0] && partyTotals[0].votes > 0 ? partyTotals[0] : null;
+  const runnerUp = partyTotals[1] && partyTotals[1].votes > 0 ? partyTotals[1] : null;
+
+  const deepest = ELECTION_LEVELS.slice().reverse().find((level) => filters[level]);
+  let scopePUs = 0;
+  if (deepest) {
+    scopePUs = (await descendantPollingUnitIds(deepest, filters[deepest])).length;
+  } else {
+    scopePUs = await db.Constituency.count({ where: { level: 'polling_unit' } });
+  }
+  const reported = filtered.length;
+  const latest = filtered.reduce((max, row) => {
+    const value = row.publishedAt ? new Date(row.publishedAt).getTime() : 0;
+    return value > max ? value : max;
+  }, 0);
+
+  return {
+    rows: filtered.slice(0, 200),
+    totals,
+    partyTotals: partyTotals.filter((party) => party.votes > 0),
+    leader,
+    runnerUp,
+    margin: leader && runnerUp ? leader.votes - runnerUp.votes : (leader ? leader.votes : 0),
+    turnout: totals.registered ? Math.round((totals.accredited / totals.registered) * 1000) / 10 : 0,
+    validRate: totals.cast ? Math.round((totals.valid / totals.cast) * 1000) / 10 : 0,
+    reported,
+    scopePUs,
+    progress: scopePUs ? Math.min(100, Math.round((reported / scopePUs) * 1000) / 10) : 0,
+    totalRows: filtered.length,
+    updatedAt: latest ? new Date(latest).toISOString() : null,
+    mode,
+  };
+}
+
+/* Root states for the first select of every cascade. */
+async function electionStates() {
+  return db.Constituency.findAll({
+    where: { level: 'state', isActive: true },
+    order: [['sortOrder', 'ASC'], ['name', 'ASC']],
+    attributes: ['id', 'name'],
+  });
+}
+
+/* Options for every level of a filter cascade, pre-selected from the query so
+   the server-rendered form matches the filters; the browser keeps them in sync
+   afterwards through /api/election/children. */
+async function electionFilterOptions(filters = {}) {
+  const children = async (level, parentId) => (parentId
+    ? db.Constituency.findAll({
+      where: { parentId, level, isActive: true },
+      order: [['sortOrder', 'ASC'], ['name', 'ASC']],
+      attributes: ['id', 'name', 'code'],
+      limit: 2000,
+    })
+    : []);
+  const [states, zones, federal, lgas, stateConstituencies, wards, pollingUnits] = await Promise.all([
+    electionStates(),
+    children('zone', filters.state),
+    children('federal', filters.zone),
+    children('lga', filters.zone),
+    children('state_constituency', filters.lga),
+    children('ward', filters.state_constituency),
+    children('polling_unit', filters.ward),
+  ]);
+  return {
+    state: states,
+    zone: zones,
+    federal,
+    lga: lgas,
+    state_constituency: stateConstituencies,
+    ward: wards,
+    polling_unit: pollingUnits,
+  };
+}
+
+/* Reads the seven cascade values from a query string / form body into ids. */
+function electionFilterIds(source = {}) {
+  const ids = {};
+  ELECTION_LEVELS.forEach((level) => {
+    const raw = source[level];
+    const value = parseInt(Array.isArray(raw) ? raw[0] : raw, 10);
+    if (Number.isFinite(value) && value > 0) ids[level] = value;
+  });
+  return ids;
+}
+
 
 app.use(async (req, res, next) => {
   res.locals.APP_NAME = APP_NAME;
@@ -2601,6 +3082,7 @@ const storage = multer.diskStorage({
     if (req.uploadTarget === 'assistant') dest = ASSISTANT_UPLOAD_DIR;
     if (req.uploadTarget === 'content') dest = CONTENT_UPLOAD_DIR;
     if (req.uploadTarget === 'hero') dest = HERO_UPLOAD_DIR;
+    if (req.uploadTarget === 'results') dest = RESULTS_UPLOAD_DIR;
     cb(null, dest);
   },
   filename: (req, file, cb) => {
@@ -2677,6 +3159,42 @@ async function saveCompressedAvatar(file) {
     width: AVATAR_MAX_DIMENSION,
     height: AVATAR_MAX_DIMENSION,
   };
+}
+
+/* ---------------------------------------------------------------------------
+   RESULT SHEETS & INCIDENT PHOTOS
+   Images or PDFs stored in public/uploads/results. The field name differs per
+   form (resultSheet / photo), so the parser is built from a small factory.
+   ------------------------------------------------------------------------- */
+const RESULT_SHEET_MAX_BYTES = 12 * 1024 * 1024;
+
+function resultsUploader(field) {
+  return multer({
+    storage,
+    limits: { fileSize: RESULT_SHEET_MAX_BYTES, files: 1 },
+    fileFilter: (req, file, cb) => {
+      const mime = String(file.mimetype || '');
+      if (!mime.startsWith('image/') && mime !== 'application/pdf') {
+        return cb(new Error('Upload the file as an image or PDF.'));
+      }
+      return cb(null, true);
+    },
+  }).single(field);
+}
+
+function resultSheetMiddleware(req, res, next) {
+  req.uploadTarget = 'results';
+  return resultsUploader('resultSheet')(req, res, (err) => (err ? next(err) : next()));
+}
+
+function incidentPhotoMiddleware(req, res, next) {
+  req.uploadTarget = 'results';
+  return resultsUploader('photo')(req, res, (err) => (err ? next(err) : next()));
+}
+
+function resultsUploadPath(req, field = 'resultSheet') {
+  const file = req.file || (req.files && req.files[field] && req.files[field][0]);
+  return file && file.filename ? `/uploads/results/${file.filename}` : null;
 }
 
 /* ---------------------------------------------------------------------------
@@ -3474,6 +3992,9 @@ app.get('/api/search/suggest', suggestLimiter, async (req, res, next) => {
 
 app.get('/live', async (req, res, next) => {
   try {
+    const requestedTab = String(req.query.tab || 'stream').toLowerCase();
+    const tab = ['stream', 'results', 'past'].includes(requestedTab) ? requestedTab : 'stream';
+
     const [liveNow, upcoming, archived] = await Promise.all([
       db.LiveStream.findOne({ where: { status: 'live', isPublic: true } }),
       db.LiveStream.findAll({
@@ -3488,27 +4009,116 @@ app.get('/live', async (req, res, next) => {
       }),
     ]);
 
+    const filters = electionFilterIds(req.query);
+    const search = String(req.query.q || '').trim().slice(0, 80);
+    let results = null;
+    let states = [];
+    let options = null;
+    if (tab !== 'stream') {
+      [results, states, options] = await Promise.all([
+        buildElectionResults(filters, { mode: tab === 'past' ? 'past' : 'live', search }),
+        electionStates(),
+        electionFilterOptions(filters),
+      ]);
+    }
+
+    const seoByTab = {
+      stream: {
+        title: 'Live Campaign Broadcasts & Rallies — Yes, Father Movement',
+        description:
+          'Watch live campaign broadcasts, rallies and community engagements from the Yes, Father movement across Benue State.',
+      },
+      results: {
+        title: 'Live Election Results 2027 — Benue State Collation | Yes, Father',
+        description:
+          'Live, polling-unit-level election results from the Yes, Father situation room — turnout, party totals and the leading party by state, senatorial zone, federal constituency, LGA, state constituency, ward and polling unit.',
+      },
+      past: {
+        title: 'Past Election Results — Benue State Archive | Yes, Father',
+        description:
+          'Finalised, published polling-unit results for Benue State — the same verified figures the Yes, Father situation room collated on election day.',
+      },
+    };
     applySeo(res, {
-      title: 'Live Campaign Broadcasts & Rallies — Yes, Father Movement',
-      description:
-        'Watch live campaign broadcasts, rallies and community engagements from the Yes, Father movement across Benue State.',
-      keywords: ['Benue campaign live stream', 'Alia rally live', 'Yes Father broadcast', 'Benue campaign events'],
+      title: seoByTab[tab].title,
+      description: seoByTab[tab].description,
+      keywords: ['Benue election results', 'live election results Benue State', 'Benue 2027 election results', 'polling unit results Benue'],
+      image: results && results.rows.length ? undefined : undefined,
       jsonLd: [{
         '@context': 'https://schema.org',
         '@type': 'CollectionPage',
-        url: `${APP_URL}/live`,
-        name: 'Live Campaign Broadcasts',
+        url: `${APP_URL}/live${tab === 'stream' ? '' : `?tab=${tab}`}`,
+        name: tab === 'stream' ? 'Live Campaign Broadcasts' : (tab === 'past' ? 'Past Election Results' : 'Live Election Results'),
         isPartOf: { '@id': `${APP_URL}/#website` },
       }],
     });
     res.render('public/live', {
       title: `Live Streaming — ${APP_NAME}`,
+      tab,
       liveNow,
       upcoming,
       archived,
+      results,
+      states,
+      options,
+      filters,
+      search,
+      parties: ELECTION_PARTIES,
+      levels: ELECTION_LEVELS,
+      levelLabels: ELECTION_LEVEL_LABELS,
+      parentLevel: ELECTION_PARENT_LEVEL,
     });
   } catch (err) { next(err); }
 });
+
+/* Live JSON feed for the public results tab: the page polls it and refreshes
+   itself the moment a new result is published. */
+app.get('/api/live/results', async (req, res, next) => {
+  try {
+    const mode = String(req.query.tab) === 'past' ? 'past' : 'live';
+    const results = await buildElectionResults(electionFilterIds(req.query), {
+      mode,
+      search: String(req.query.q || '').trim().slice(0, 80),
+    });
+    res.set('Cache-Control', 'no-store').json({
+      updatedAt: results.updatedAt,
+      reported: results.reported,
+      scopePUs: results.scopePUs,
+      progress: results.progress,
+      turnout: results.turnout,
+      leader: results.leader ? { party: results.leader.code, votes: results.leader.votes, share: results.leader.share } : null,
+      totals: results.totals,
+    });
+  } catch (err) { next(err); }
+});
+
+/* Dependent-dropdown feed: children of one constituency (or the root states). */
+app.get('/api/election/children', async (req, res, next) => {
+  try {
+    const parentId = parseInt(req.query.parentId, 10);
+    let rows;
+    if (Number.isFinite(parentId) && parentId > 0) {
+      const parent = await db.Constituency.findByPk(parentId, { attributes: ['id', 'level'] });
+      if (!parent) return res.json({ items: [] });
+      const levels = ELECTION_CHILD_LEVELS[parent.level] || [];
+      rows = await db.Constituency.findAll({
+        where: { parentId: parent.id, level: { [Op.in]: levels }, isActive: true },
+        order: [['sortOrder', 'ASC'], ['name', 'ASC']],
+        attributes: ['id', 'name', 'level', 'code'],
+      });
+    } else {
+      const level = String(req.query.level || 'state');
+      rows = await db.Constituency.findAll({
+        where: { level: ELECTION_LEVELS.includes(level) ? level : 'state', parentId: null, isActive: true },
+        order: [['sortOrder', 'ASC'], ['name', 'ASC']],
+        attributes: ['id', 'name', 'level', 'code'],
+      });
+    }
+    const visible = await electionJurisdictionRows(req, rows);
+    res.set('Cache-Control', 'no-store').json({ items: visible.map((row) => ({ id: row.id, name: row.name, level: row.level, code: row.code })) });
+  } catch (err) { next(err); }
+});
+
 
 app.get('/contact', (req, res) => {
   applySeo(res, {
@@ -5013,6 +5623,806 @@ function removeScorecardFile(publicPath) {
   const abs = path.join(SCORECARD_UPLOAD_DIR, path.basename(publicPath));
   try { if (fs.existsSync(abs)) fs.unlinkSync(abs); } catch (_) { /* best effort */ }
 }
+
+/* ---------------------------------------------------------------------------
+   ELECTION ADMINISTRATION
+   Dashboard, constituency settings, agents, results/publishing, agent uploads
+   and the situation room. Everything is guarded by `election.*` permissions;
+   uploads additionally honour each agent's assigned jurisdiction.
+   ------------------------------------------------------------------------- */
+
+/* Shared filter builder for the admin result lists. */
+function adminResultWhere(source = {}) {
+  const where = {};
+  const ids = electionFilterIds(source);
+  Object.entries(ids).forEach(([level, id]) => {
+    const column = ELECTION_LEVEL_COLUMNS[level];
+    if (column) where[column] = id;
+  });
+  const status = String(source.status || '');
+  if (['submitted', 'verified', 'published', 'rejected'].includes(status)) where.status = status;
+  if (String(source.published) === '1') where.isPublished = true;
+  if (String(source.published) === '0') where.isPublished = false;
+  return where;
+}
+
+/* Party totals + turnout from result rows (dashboard and JSON feed). */
+function aggregateElectionRows(rows) {
+  const totals = { registered: 0, accredited: 0, valid: 0, rejected: 0, cast: 0, parties: {} };
+  rows.forEach((row) => {
+    totals.registered += row.registeredVoters || 0;
+    totals.accredited += row.accreditedVoters || 0;
+    totals.valid += row.validVotes || 0;
+    totals.rejected += row.rejectedVotes || 0;
+    totals.cast += row.totalVotesCast || 0;
+    electionPartyVotes(row.partyVotes).forEach((vote) => {
+      totals.parties[vote.party] = (totals.parties[vote.party] || 0) + vote.votes;
+    });
+  });
+  const parties = ELECTION_PARTIES
+    .map((party) => ({ ...party, votes: totals.parties[party.code] || 0 }))
+    .sort((a, b) => b.votes - a.votes);
+  const totalPartyVotes = parties.reduce((sum, party) => sum + party.votes, 0);
+  parties.forEach((party) => {
+    party.share = totalPartyVotes ? Math.round((party.votes / totalPartyVotes) * 1000) / 10 : 0;
+  });
+  return {
+    totals,
+    parties,
+    totalPartyVotes,
+    leader: parties[0] && parties[0].votes > 0 ? parties[0] : null,
+    turnout: totals.registered ? Math.round((totals.accredited / totals.registered) * 1000) / 10 : 0,
+  };
+}
+
+/* Dashboard + JSON summary share one query set. */
+async function electionSummary() {
+  const [puCount, results, incidents, zones] = await Promise.all([
+    db.Constituency.count({ where: { level: 'polling_unit' } }),
+    db.ElectionResult.findAll({
+      attributes: ['id', 'status', 'isPublished', 'zoneId', 'partyVotes', 'registeredVoters', 'accreditedVoters', 'validVotes', 'rejectedVotes', 'totalVotesCast'],
+      limit: 5000,
+    }),
+    db.ElectionIncident.findAll({ attributes: ['id', 'status', 'severity'], limit: 2000 }),
+    db.Constituency.findAll({ where: { level: 'zone' }, attributes: ['id', 'name'], order: [['name', 'ASC']] }),
+  ]);
+  const byStatus = { submitted: 0, verified: 0, published: 0, rejected: 0 };
+  results.forEach((row) => { byStatus[row.status] = (byStatus[row.status] || 0) + 1; });
+  const incidentStatus = { open: 0, acknowledged: 0, resolved: 0 };
+  const incidentSeverity = { low: 0, medium: 0, high: 0, critical: 0 };
+  incidents.forEach((row) => {
+    incidentStatus[row.status] = (incidentStatus[row.status] || 0) + 1;
+    if (row.status !== 'resolved') incidentSeverity[row.severity] = (incidentSeverity[row.severity] || 0) + 1;
+  });
+  const publishedRows = results.filter((row) => row.isPublished);
+  const published = aggregateElectionRows(publishedRows);
+  const perZone = zones.map((zone) => {
+    const zoneRows = results.filter((row) => row.zoneId === zone.id);
+    const agg = aggregateElectionRows(zoneRows.filter((row) => row.isPublished));
+    return {
+      id: zone.id,
+      name: zone.name,
+      reported: zoneRows.filter((row) => row.isPublished).length,
+      uploaded: zoneRows.length,
+      leader: agg.leader ? agg.leader.code : '—',
+      leaderShare: agg.leader ? agg.leader.share : 0,
+    };
+  }).filter((zone) => zone.uploaded > 0);
+  return {
+    puCount,
+    resultsTotal: results.length,
+    byStatus,
+    publishedTotals: published.totals,
+    turnout: published.turnout,
+    leader: published.leader ? { party: published.leader.code, votes: published.leader.votes, share: published.leader.share } : null,
+    parties: published.parties.filter((party) => party.votes > 0),
+    incidents: { total: incidents.length, status: incidentStatus, severity: incidentSeverity },
+    perZone,
+    progress: puCount ? Math.min(100, Math.round((results.length / puCount) * 1000) / 10) : 0,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+/* id → name lookup for the admin lists. */
+async function constituencyNames(ids = []) {
+  const unique = [...new Set(ids.filter((id) => Number.isFinite(Number(id)) && Number(id) > 0).map(Number))];
+  if (!unique.length) return new Map();
+  const rows = await db.Constituency.findAll({ where: { id: { [Op.in]: unique } }, attributes: ['id', 'name'] });
+  return new Map(rows.map((row) => [row.id, row.name]));
+}
+
+app.get('/admin/election', requireAdmin, requirePermission('election.view'), async (req, res, next) => {
+  try {
+    const [summary, recentResults, recentIncidents] = await Promise.all([
+      electionSummary(),
+      db.ElectionResult.findAll({ order: [['id', 'DESC']], limit: 8 }),
+      db.ElectionIncident.findAll({
+        where: { status: { [Op.ne]: 'resolved' } },
+        order: [['id', 'DESC']],
+        limit: 6,
+      }),
+    ]);
+    const names = await constituencyNames([
+      ...recentResults.flatMap((row) => [row.pollingUnitId, row.wardId, row.lgaId, row.zoneId]),
+      ...recentIncidents.map((row) => row.constituencyId),
+    ]);
+    const nameOf = (id) => names.get(id) || '—';
+    res.render('admin/election-dashboard', {
+      title: `Election Dashboard — ${APP_NAME}`,
+      layout: false,
+      activeModule: 'election',
+      summary,
+      recentResults: recentResults.map((row) => ({
+        id: row.id,
+        status: row.status,
+        isPublished: row.isPublished,
+        pollingUnit: nameOf(row.pollingUnitId),
+        ward: nameOf(row.wardId),
+        lga: nameOf(row.lgaId),
+        total: electionPartyVotes(row.partyVotes).reduce((sum, vote) => sum + vote.votes, 0),
+        leading: (electionPartyVotes(row.partyVotes).sort((a, b) => b.votes - a.votes)[0] || {}).party || '—',
+        createdAt: row.createdAt,
+      })),
+      recentIncidents: recentIncidents.map((row) => ({ ...row.toJSON(), place: nameOf(row.constituencyId) })),
+      parties: ELECTION_PARTIES,
+    });
+  } catch (err) { next(err); }
+});
+
+app.get('/admin/api/election/summary', requireAdmin, requirePermission('election.view'), async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'no-store').json(await electionSummary());
+  } catch (err) { next(err); }
+});
+
+/* -------- Constituency settings -------- */
+app.get('/admin/election/constituencies', requireAdmin, requirePermission('election.constituencies'), async (req, res, next) => {
+  try {
+    const level = ELECTION_LEVELS.includes(String(req.query.level)) ? String(req.query.level) : 'state';
+    const parentRaw = parseInt(req.query.parentId, 10);
+    const parentId = Number.isFinite(parentRaw) && parentRaw > 0 ? parentRaw : null;
+    const where = { level };
+    if (parentId) where.parentId = parentId;
+    const [rows, counts, states, parents] = await Promise.all([
+      db.Constituency.findAll({ where, order: [['sortOrder', 'ASC'], ['name', 'ASC']], limit: 300 }),
+      db.Constituency.findAll({
+        attributes: ['level', [sequelize.fn('COUNT', sequelize.col('id')), 'count']],
+        group: ['level'],
+        raw: true,
+      }),
+      electionStates(),
+      db.Constituency.findAll({
+        where: { level: { [Op.in]: [...new Set(Object.values(ELECTION_PARENT_LEVEL).filter(Boolean))] } },
+        order: [['level', 'ASC'], ['name', 'ASC']],
+        attributes: ['id', 'name', 'level'],
+        limit: 5000,
+      }),
+    ]);
+    res.render('admin/election-constituencies', {
+      title: `Constituency Settings — ${APP_NAME}`,
+      layout: false,
+      activeModule: 'election',
+      level,
+      parentId,
+      rows,
+      counts: Object.fromEntries(counts.map((row) => [row.level, Number(row.count)])),
+      states,
+      parents,
+      levels: ELECTION_LEVELS,
+      levelLabels: ELECTION_LEVEL_LABELS,
+      parentLevel: ELECTION_PARENT_LEVEL,
+      childLevels: ELECTION_CHILD_LEVELS,
+    });
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/election/constituencies', requireAdmin, requirePermission('election.constituencies'), async (req, res, next) => {
+  try {
+    const level = String(req.body.level || '');
+    if (!ELECTION_LEVELS.includes(level)) {
+      req.flash('error', 'Choose a valid constituency level.');
+      return res.redirect('/admin/election/constituencies');
+    }
+    const name = sanitizePlainText(req.body.name, 160);
+    if (!name) {
+      req.flash('error', 'A name is required.');
+      return res.redirect(`/admin/election/constituencies?level=${level}`);
+    }
+    const parentLevel = ELECTION_PARENT_LEVEL[level];
+    let parentId = null;
+    if (parentLevel) {
+      const candidate = parseInt(req.body.parentId, 10);
+      const parent = Number.isFinite(candidate) ? await db.Constituency.findByPk(candidate) : null;
+      if (!parent || parent.level !== parentLevel) {
+        req.flash('error', `Select the ${electionLevelLabel(parentLevel)} this ${electionLevelLabel(level)} belongs to.`);
+        return res.redirect(`/admin/election/constituencies?level=${level}`);
+      }
+      parentId = parent.id;
+    }
+    await db.Constituency.create({
+      level,
+      parentId,
+      name,
+      code: sanitizePlainText(req.body.code, 60) || null,
+      sortOrder: electionNumber(req.body.sortOrder, 9999),
+      isActive: true,
+    });
+    req.flash('success', `${electionLevelLabel(level)} “${name}” added.`);
+    res.redirect(`/admin/election/constituencies?level=${level}${parentId ? `&parentId=${parentId}` : ''}`);
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/election/constituencies/:id', requireAdmin, requirePermission('election.constituencies'), async (req, res, next) => {
+  try {
+    const row = await db.Constituency.findByPk(req.params.id);
+    if (!row) { req.flash('error', 'Constituency not found.'); return res.redirect('/admin/election/constituencies'); }
+    const name = sanitizePlainText(req.body.name, 160);
+    if (name) row.name = name;
+    row.code = sanitizePlainText(req.body.code, 60) || null;
+    row.sortOrder = electionNumber(req.body.sortOrder, 9999);
+    row.isActive = String(req.body.isActive) === 'true' || req.body.isActive === true;
+    await row.save();
+    req.flash('success', 'Constituency updated.');
+    res.redirect(`/admin/election/constituencies?level=${row.level}`);
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/election/constituencies/:id/delete', requireAdmin, requirePermission('election.constituencies'), async (req, res, next) => {
+  try {
+    const row = await db.Constituency.findByPk(req.params.id);
+    if (!row) { req.flash('error', 'Constituency not found.'); return res.redirect('/admin/election/constituencies'); }
+    const [children, results, incidents] = await Promise.all([
+      db.Constituency.count({ where: { parentId: row.id } }),
+      row.level === 'polling_unit' ? db.ElectionResult.count({ where: { pollingUnitId: row.id } }) : 0,
+      db.ElectionIncident.count({ where: { constituencyId: row.id } }),
+    ]);
+    if (children > 0) {
+      req.flash('error', `“${row.name}” still has ${children} child constituent${children === 1 ? 'y' : 'ies'} — remove those first.`);
+    } else if (results > 0 || incidents > 0) {
+      req.flash('error', `“${row.name}” already has election records and cannot be deleted.`);
+    } else {
+      await db.ConstituencyAgent.destroy({ where: { constituencyId: row.id } });
+      await row.destroy();
+      req.flash('success', `“${row.name}” deleted.`);
+    }
+    res.redirect(`/admin/election/constituencies?level=${row.level}`);
+  } catch (err) { next(err); }
+});
+
+/* -------- Agents & assignments -------- */
+app.get('/admin/election/agents', requireAdmin, requirePermission('election.agents'), async (req, res, next) => {
+  try {
+    const [assignments, admins] = await Promise.all([
+      db.ConstituencyAgent.findAll({ order: [['id', 'DESC']], limit: 500 }),
+      db.Administrator.findAll({
+        where: { isActive: true },
+        attributes: ['id', 'fullName', 'email', 'isSuperAdmin'],
+        order: [['fullName', 'ASC']],
+      }),
+    ]);
+    const [nameMap, adminMap] = await Promise.all([
+      constituencyNames(assignments.map((row) => row.constituencyId)),
+      Promise.resolve(new Map(admins.map((admin) => [admin.id, admin]))),
+    ]);
+    const rows = assignments.map((row) => ({
+      id: row.id,
+      administratorId: row.administratorId,
+      adminName: adminMap.get(row.administratorId) ? adminMap.get(row.administratorId).fullName : `Admin #${row.administratorId}`,
+      adminEmail: adminMap.get(row.administratorId) ? adminMap.get(row.administratorId).email : '',
+      constituencyId: row.constituencyId,
+      place: nameMap.get(row.constituencyId) || `Constituency #${row.constituencyId}`,
+    }));
+    res.render('admin/election-agents', {
+      title: `Agents & Assignments — ${APP_NAME}`,
+      layout: false,
+      activeModule: 'election',
+      rows,
+      admins,
+      options: await electionFilterOptions({}),
+      levels: ELECTION_LEVELS,
+      levelLabels: ELECTION_LEVEL_LABELS,
+      parentLevel: ELECTION_PARENT_LEVEL,
+    });
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/election/agents', requireAdmin, requirePermission('election.agents'), async (req, res, next) => {
+  try {
+    const administratorId = parseInt(req.body.administratorId, 10);
+    const admin = Number.isFinite(administratorId)
+      ? await db.Administrator.findByPk(administratorId, { attributes: ['id', 'fullName'] })
+      : null;
+    if (!admin) {
+      req.flash('error', 'Choose the administrator who becomes the agent.');
+      return res.redirect('/admin/election/agents');
+    }
+    const ids = electionFilterIds(req.body);
+    const deepest = ELECTION_LEVELS.slice().reverse().find((level) => ids[level]);
+    const constituency = deepest ? await db.Constituency.findByPk(ids[deepest]) : null;
+    if (!constituency) {
+      req.flash('error', 'Choose the constituency the agent will cover.');
+      return res.redirect('/admin/election/agents');
+    }
+    const [, created] = await db.ConstituencyAgent.findOrCreate({
+      where: { constituencyId: constituency.id, administratorId: admin.id },
+      defaults: { constituencyId: constituency.id, administratorId: admin.id },
+    });
+    req.flash(created ? 'success' : 'info', created
+      ? `${admin.fullName} is now an agent for ${constituency.name} (${electionLevelLabel(constituency.level)}).`
+      : `${admin.fullName} already covers ${constituency.name}.`);
+    res.redirect('/admin/election/agents');
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/election/agents/:id/delete', requireAdmin, requirePermission('election.agents'), async (req, res, next) => {
+  try {
+    await db.ConstituencyAgent.destroy({ where: { id: req.params.id } });
+    req.flash('success', 'Agent assignment removed.');
+    res.redirect('/admin/election/agents');
+  } catch (err) { next(err); }
+});
+
+/* -------- Results review, verification and publishing -------- */
+app.get('/admin/election/results', requireAdmin, requirePermission('election.verify'), async (req, res, next) => {
+  try {
+    const where = adminResultWhere(req.query);
+    const [rows, counts] = await Promise.all([
+      db.ElectionResult.findAll({ where, order: [['id', 'DESC']], limit: 100 }),
+      db.ElectionResult.findAll({
+        attributes: ['status', [sequelize.fn('COUNT', sequelize.col('id')), 'count']],
+        group: ['status'],
+        raw: true,
+      }),
+    ]);
+    const names = await constituencyNames(rows.flatMap((row) => [row.pollingUnitId, row.wardId, row.lgaId, row.stateConstituencyId, row.zoneId]));
+    const adminIds = [...new Set(rows.map((row) => row.uploadedBy).filter(Boolean))];
+    const admins = adminIds.length
+      ? await db.Administrator.findAll({ where: { id: { [Op.in]: adminIds } }, attributes: ['id', 'fullName'] })
+      : [];
+    const adminMap = new Map(admins.map((admin) => [admin.id, admin.fullName]));
+    const canPublish = await adminHasPermission(req.admin, 'election.publish');
+    res.render('admin/election-results', {
+      title: `Results & Publishing — ${APP_NAME}`,
+      layout: false,
+      activeModule: 'election',
+      rows: rows.map((row) => {
+        const votes = electionPartyVotes(row.partyVotes);
+        const total = votes.reduce((sum, vote) => sum + vote.votes, 0);
+        const leading = votes.slice().sort((a, b) => b.votes - a.votes)[0];
+        return {
+          id: row.id,
+          pollingUnit: names.get(row.pollingUnitId) || '—',
+          ward: names.get(row.wardId) || '—',
+          lga: names.get(row.lgaId) || '—',
+          zone: names.get(row.zoneId) || '—',
+          registeredVoters: row.registeredVoters,
+          accreditedVoters: row.accreditedVoters,
+          validVotes: row.validVotes,
+          rejectedVotes: row.rejectedVotes,
+          totalVotesCast: row.totalVotesCast,
+          votes,
+          total,
+          leading: leading && leading.votes > 0 ? leading.party : '—',
+          status: row.status,
+          isPublished: row.isPublished,
+          isFinal: row.isFinal,
+          resultSheetPath: row.resultSheetPath,
+          comment: row.comment,
+          uploadedBy: adminMap.get(row.uploadedBy) || '—',
+          createdAt: row.createdAt,
+        };
+      }),
+      counts: Object.fromEntries(counts.map((row) => [row.status, Number(row.count)])),
+      canPublish,
+      filters: electionFilterIds(req.query),
+      options: await electionFilterOptions(electionFilterIds(req.query)),
+      statusFilter: String(req.query.status || ''),
+      parties: ELECTION_PARTIES,
+      levels: ELECTION_LEVELS,
+      levelLabels: ELECTION_LEVEL_LABELS,
+      parentLevel: ELECTION_PARENT_LEVEL,
+    });
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/election/results/:id/status', requireAdmin, requirePermission('election.verify'), async (req, res, next) => {
+  try {
+    const row = await db.ElectionResult.findByPk(req.params.id);
+    if (!row) { req.flash('error', 'Result not found.'); return res.redirect('/admin/election/results'); }
+    const action = String(req.body.action || '');
+    if (['publish', 'unpublish', 'final', 'unfinal'].includes(action)) {
+      const allowed = await adminHasPermission(req.admin, 'election.publish');
+      if (!allowed) { req.flash('error', 'You do not have permission to publish results.'); return res.redirect('/admin/election/results'); }
+    }
+    if (action === 'publish') {
+      row.isPublished = true;
+      row.status = 'published';
+      row.publishedBy = req.admin.id;
+      row.publishedAt = new Date();
+    } else if (action === 'unpublish') {
+      row.isPublished = false;
+      row.status = row.verifiedAt ? 'verified' : 'submitted';
+      row.publishedAt = null;
+    } else if (action === 'verify') {
+      row.status = row.isPublished ? 'published' : 'verified';
+      row.verifiedBy = req.admin.id;
+      row.verifiedAt = new Date();
+    } else if (action === 'reject') {
+      row.status = 'rejected';
+      row.isPublished = false;
+      row.isFinal = false;
+    } else if (action === 'final') {
+      row.isFinal = true;
+    } else if (action === 'unfinal') {
+      row.isFinal = false;
+    } else {
+      req.flash('error', 'Unknown action.');
+      return res.redirect('/admin/election/results');
+    }
+    await row.save();
+    await db.ActivityLog.create({
+      actorType: 'admin', actorId: req.admin.id, action: `election.result.${action}`,
+      module: 'election', targetId: String(row.id), ipHash: hashIp(req.ip),
+    }).catch(() => {});
+    req.flash('success', `Result #${row.id} → ${row.status}${row.isFinal ? ' (final)' : ''}.`);
+    res.redirect(req.body.returnTo === 'dashboard' ? '/admin/election' : '/admin/election/results');
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/election/results/bulk', requireAdmin, requirePermission('election.publish'), async (req, res, next) => {
+  try {
+    const action = String(req.body.action || '');
+    const where = adminResultWhere(req.body);
+    const patch = {};
+    if (action === 'publish') {
+      Object.assign(patch, { isPublished: true, status: 'published', publishedBy: req.admin.id, publishedAt: new Date() });
+    } else if (action === 'unpublish') {
+      Object.assign(patch, { isPublished: false, status: 'verified', publishedAt: null });
+    } else if (action === 'final') {
+      Object.assign(patch, { isFinal: true });
+    } else if (action === 'unfinal') {
+      Object.assign(patch, { isFinal: false });
+    } else {
+      req.flash('error', 'Unknown bulk action.');
+      return res.redirect('/admin/election/results');
+    }
+    const [count] = await db.ElectionResult.update(patch, { where });
+    await db.ActivityLog.create({
+      actorType: 'admin', actorId: req.admin.id, action: `election.result.bulk_${action}`,
+      module: 'election', targetId: `${count} row(s)`, ipHash: hashIp(req.ip),
+    }).catch(() => {});
+    req.flash('success', `${count} result${count === 1 ? '' : 's'} updated (${action}).`);
+    res.redirect('/admin/election/results');
+  } catch (err) { next(err); }
+});
+
+app.get('/admin/election/results/export.csv', requireAdmin, requirePermission('election.verify'), async (req, res, next) => {
+  try {
+    const rows = await db.ElectionResult.findAll({ where: adminResultWhere(req.query), order: [['id', 'ASC']], limit: 20000 });
+    const names = await constituencyNames(rows.flatMap((row) => [row.pollingUnitId, row.wardId, row.lgaId, row.stateConstituencyId, row.zoneId]));
+    const header = ['id', 'polling_unit', 'ward', 'lga', 'state_constituency', 'zone', 'registered', 'accredited', 'valid', 'rejected', 'total_cast', ...ELECTION_PARTY_CODES, 'leading', 'status', 'published', 'final'];
+    const lines = [header.join(',')];
+    rows.forEach((row) => {
+      const votes = electionPartyVotes(row.partyVotes);
+      const total = votes.reduce((sum, vote) => sum + vote.votes, 0);
+      const leading = votes.slice().sort((a, b) => b.votes - a.votes)[0];
+      const cells = [
+        row.id,
+        names.get(row.pollingUnitId) || '',
+        names.get(row.wardId) || '',
+        names.get(row.lgaId) || '',
+        names.get(row.stateConstituencyId) || '',
+        names.get(row.zoneId) || '',
+        row.registeredVoters, row.accreditedVoters, row.validVotes, row.rejectedVotes, row.totalVotesCast,
+        ...votes.map((vote) => vote.votes),
+        total && leading ? leading.party : '',
+        row.status, row.isPublished ? 'yes' : 'no', row.isFinal ? 'yes' : 'no',
+      ];
+      lines.push(cells.map((cell) => `"${String(cell == null ? '' : cell).replace(/"/g, '""')}"`).join(','));
+    });
+    res.set('Content-Type', 'text/csv; charset=utf-8');
+    res.set('Content-Disposition', 'attachment; filename="yes-father-election-results.csv"');
+    res.send(lines.join('\n'));
+  } catch (err) { next(err); }
+});
+
+/* Cascades opened by an election agent only offer their own jurisdiction. */
+async function electionJurisdictionRows(req, rows) {
+  if (String(req.query.scope || '') !== 'jurisdiction' || !req.session || !req.session.adminId) return rows;
+  const admin = await db.Administrator.findByPk(req.session.adminId, { include: [{ model: db.Role, as: 'roles' }] });
+  if (!admin) return [];
+  if (await adminHasPermission(admin, 'election.publish')) return rows;
+  const allowed = await agentConstituencyIds(admin.id);
+  return rows.filter((row) => allowed.has(row.id));
+}
+
+/* -------- Agent result upload -------- */
+app.get('/admin/election/upload', requireAdmin, requirePermission('election.upload'), async (req, res, next) => {
+  try {
+    const unrestricted = await adminHasPermission(req.admin, 'election.publish');
+    const allowed = unrestricted ? null : await agentConstituencyIds(req.admin.id);
+    const recent = await db.ElectionResult.findAll({ where: { uploadedBy: req.admin.id }, order: [['id', 'DESC']], limit: 8 });
+    const names = await constituencyNames(recent.flatMap((row) => [row.pollingUnitId, row.wardId, row.lgaId]));
+    res.render('admin/election-upload', {
+      title: `Upload Result — ${APP_NAME}`,
+      layout: false,
+      activeModule: 'election',
+      unrestricted,
+      jurisdictionSize: allowed ? allowed.size : null,
+      recent: recent.map((row) => ({
+        id: row.id,
+        pollingUnit: names.get(row.pollingUnitId) || '—',
+        ward: names.get(row.wardId) || '—',
+        lga: names.get(row.lgaId) || '—',
+        status: row.status,
+        isPublished: row.isPublished,
+        total: electionPartyVotes(row.partyVotes).reduce((sum, vote) => sum + vote.votes, 0),
+        createdAt: row.createdAt,
+      })),
+      parties: ELECTION_PARTIES,
+      levels: ELECTION_LEVELS,
+      levelLabels: ELECTION_LEVEL_LABELS,
+      parentLevel: ELECTION_PARENT_LEVEL,
+    });
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/election/upload', requireAdmin, requirePermission('election.upload'), resultSheetMiddleware, csrfAfterUpload, async (req, res, next) => {
+  try {
+    const ids = electionFilterIds(req.body);
+    const pollingUnitId = ids.polling_unit;
+    if (!pollingUnitId) {
+      req.flash('error', 'Choose the polling unit this result belongs to.');
+      return res.redirect('/admin/election/upload');
+    }
+    const chain = await constituencyChain(pollingUnitId);
+    if (!chain.polling_unit) {
+      req.flash('error', 'That polling unit could not be found.');
+      return res.redirect('/admin/election/upload');
+    }
+    const unrestricted = await adminHasPermission(req.admin, 'election.publish');
+    if (!unrestricted) {
+      const allowed = await agentConstituencyIds(req.admin.id);
+      if (!chainWithinJurisdiction(chain, allowed)) {
+        req.flash('error', 'You can only submit results for the jurisdiction you are assigned to.');
+        return res.redirect('/admin/election/upload');
+      }
+    }
+
+    const votes = ELECTION_PARTY_CODES.map((code) => ({ party: code, votes: electionNumber(req.body[`party_${code}`]) }));
+    const registered = electionNumber(req.body.registeredVoters);
+    const accredited = electionNumber(req.body.accreditedVoters);
+    const partyTotal = votes.reduce((sum, vote) => sum + vote.votes, 0);
+    const valid = electionNumber(req.body.validVotes) || partyTotal;
+    const rejected = electionNumber(req.body.rejectedVotes);
+    const cast = electionNumber(req.body.totalVotesCast) || (valid + rejected);
+
+    if (registered && accredited > registered) {
+      req.flash('error', 'Accredited voters cannot exceed registered voters.');
+      return res.redirect('/admin/election/upload');
+    }
+    if (!partyTotal && !valid) {
+      req.flash('error', 'Enter the votes recorded for at least one party.');
+      return res.redirect('/admin/election/upload');
+    }
+
+    const sheet = resultsUploadPath(req);
+    const existing = await db.ElectionResult.findOne({ where: { pollingUnitId } });
+    const payload = {
+      ...electionChainIds(chain),
+      registeredVoters: registered,
+      accreditedVoters: accredited,
+      validVotes: valid,
+      rejectedVotes: rejected,
+      totalVotesCast: cast,
+      partyVotes: JSON.stringify(votes),
+      comment: sanitizePlainText(req.body.comment, 1000) || null,
+      status: 'submitted',
+      isPublished: false,
+      isFinal: false,
+      uploadedBy: req.admin.id,
+      verifiedBy: null,
+      verifiedAt: null,
+      publishedBy: null,
+      publishedAt: null,
+    };
+    if (sheet) payload.resultSheetPath = sheet;
+
+    if (existing) {
+      if (!sheet) payload.resultSheetPath = existing.resultSheetPath;
+      await existing.update(payload);
+    } else {
+      await db.ElectionResult.create({ pollingUnitId, ...payload });
+    }
+
+    await db.ActivityLog.create({
+      actorType: 'admin', actorId: req.admin.id, action: 'election.result.upload',
+      module: 'election', targetId: String(pollingUnitId), ipHash: hashIp(req.ip),
+    }).catch(() => {});
+
+    req.flash('success', `Result for ${chain.polling_unit.name} saved and sent for verification.`);
+    res.redirect('/admin/election/upload');
+  } catch (err) { next(err); }
+});
+
+/* -------- Situation room (incidents) -------- */
+/* Active administrators who may act on election matters (permission `election.view`). */
+async function electionAlertRecipients() {
+  const permission = await db.Permission.findOne({ where: { key: 'election.view' } });
+  if (!permission) return [];
+  const roleLinks = await db.RolePermission.findAll({ where: { permissionId: permission.id }, attributes: ['roleId'] });
+  const directLinks = await db.AdministratorPermission.findAll({ where: { permissionId: permission.id }, attributes: ['administratorId'] });
+  const adminLinks = roleLinks.length
+    ? await db.AdministratorRole.findAll({ where: { roleId: { [Op.in]: roleLinks.map((row) => row.roleId) } }, attributes: ['administratorId'] })
+    : [];
+  const ids = [...new Set([...adminLinks, ...directLinks].map((row) => row.administratorId))];
+  const admins = await db.Administrator.findAll({
+    where: {
+      isActive: true,
+      ...(ids.length ? { [Op.or]: [{ id: { [Op.in]: ids } }, { isSuperAdmin: true }] } : { isSuperAdmin: true }),
+    },
+    attributes: ['email', 'fullName'],
+  });
+  return admins;
+}
+
+/* Fire-and-forget alert to the situation room. */
+async function alertSituationRoom(incident, place) {
+  try {
+    const recipients = await electionAlertRecipients();
+    if (!recipients.length) return 0;
+    let sent = 0;
+    for (const admin of recipients) {
+      const ok = await sendTemplatedEmail('election_incident_alert', admin.email, mailVariables({
+        fullName: admin.fullName || 'Situation Room',
+        incidentTitle: incident.title,
+        incidentSeverity: String(incident.severity).toUpperCase(),
+        incidentCategory: String(incident.category).replace(/_/g, ' '),
+        incidentPlace: place,
+        incidentDescription: incident.description || '(no description supplied)',
+        incidentUrl: `${APP_URL}/admin/election/incidents`,
+      }));
+      if (ok) sent += 1;
+    }
+    console.log(`[ELECTION] Incident #${incident.id} alert sent to ${sent}/${recipients.length} administrator(s).`);
+    return sent;
+  } catch (err) {
+    console.warn('[ELECTION] Incident alert failed:', err.message);
+    return 0;
+  }
+}
+
+app.get('/admin/election/incidents', requireAdmin, requirePermission('election.incidents'), async (req, res, next) => {
+  try {
+    const where = {};
+    const status = String(req.query.status || '');
+    if (['open', 'acknowledged', 'resolved'].includes(status)) where.status = status;
+    const severity = String(req.query.severity || '');
+    if (ELECTION_SEVERITIES.includes(severity)) where.severity = severity;
+    Object.entries(electionFilterIds(req.query)).forEach(([level, id]) => {
+      const column = ELECTION_LEVEL_COLUMNS[level];
+      if (column) where[column] = id;
+    });
+    const rows = await db.ElectionIncident.findAll({ where, order: [['id', 'DESC']], limit: 100 });
+    const names = await constituencyNames(rows.map((row) => row.constituencyId));
+    const reporters = [...new Set(rows.map((row) => row.reportedBy).filter(Boolean))];
+    const admins = reporters.length ? await db.Administrator.findAll({ where: { id: { [Op.in]: reporters } }, attributes: ['id', 'fullName'] }) : [];
+    const adminMap = new Map(admins.map((admin) => [admin.id, admin.fullName]));
+    const counts = rows.reduce((acc, row) => {
+      acc[row.status] = (acc[row.status] || 0) + 1;
+      return acc;
+    }, { open: 0, acknowledged: 0, resolved: 0 });
+    res.render('admin/election-incidents', {
+      title: `Situation Room — ${APP_NAME}`,
+      layout: false,
+      activeModule: 'election',
+      rows: rows.map((row) => ({
+        ...row.toJSON(),
+        place: names.get(row.constituencyId) || `Constituency #${row.constituencyId}`,
+        reporter: adminMap.get(row.reportedBy) || '—',
+      })),
+      counts,
+      status,
+      severity,
+      options: await electionFilterOptions(electionFilterIds(req.query)),
+      categories: ELECTION_INCIDENT_CATEGORIES,
+      severities: ELECTION_SEVERITIES,
+      levels: ELECTION_LEVELS,
+      levelLabels: ELECTION_LEVEL_LABELS,
+      parentLevel: ELECTION_PARENT_LEVEL,
+    });
+  } catch (err) { next(err); }
+});
+
+app.get('/admin/election/incidents/new', requireAdmin, requirePermission('election.upload'), async (req, res, next) => {
+  try {
+    const unrestricted = await adminHasPermission(req.admin, 'election.publish');
+    const allowed = unrestricted ? null : await agentConstituencyIds(req.admin.id);
+    res.render('admin/election-incident-new', {
+      title: `File Incident Report — ${APP_NAME}`,
+      layout: false,
+      activeModule: 'election',
+      unrestricted,
+      jurisdictionSize: allowed ? allowed.size : null,
+      categories: ELECTION_INCIDENT_CATEGORIES,
+      severities: ELECTION_SEVERITIES,
+      levels: ELECTION_LEVELS,
+      levelLabels: ELECTION_LEVEL_LABELS,
+      parentLevel: ELECTION_PARENT_LEVEL,
+    });
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/election/incidents', requireAdmin, requirePermission('election.upload'), incidentPhotoMiddleware, csrfAfterUpload, async (req, res, next) => {
+  try {
+    const ids = electionFilterIds(req.body);
+    const deepest = ELECTION_LEVELS.slice().reverse().find((level) => ids[level]);
+    const constituency = deepest ? await db.Constituency.findByPk(ids[deepest]) : null;
+    if (!constituency) {
+      req.flash('error', 'Choose the constituency where the incident happened.');
+      return res.redirect('/admin/election/incidents/new');
+    }
+    const unrestricted = await adminHasPermission(req.admin, 'election.publish');
+    if (!unrestricted) {
+      const allowed = await agentConstituencyIds(req.admin.id);
+      if (!allowed.has(constituency.id)) {
+        req.flash('error', 'You can only report incidents inside your assigned jurisdiction.');
+        return res.redirect('/admin/election/incidents/new');
+      }
+    }
+    const title = sanitizePlainText(req.body.title, 200);
+    if (!title) {
+      req.flash('error', 'Give the incident a short title.');
+      return res.redirect('/admin/election/incidents/new');
+    }
+    const chain = await constituencyChain(constituency.id);
+    const incident = await db.ElectionIncident.create({
+      constituencyId: constituency.id,
+      level: constituency.level,
+      ...electionChainIds(chain),
+      category: ELECTION_INCIDENT_CATEGORIES.includes(String(req.body.category)) ? String(req.body.category) : 'other',
+      severity: ELECTION_SEVERITIES.includes(String(req.body.severity)) ? String(req.body.severity) : 'medium',
+      title,
+      description: sanitizePlainText(req.body.description, 2000) || null,
+      photoPath: resultsUploadPath(req, 'photo'),
+      status: 'open',
+      reportedBy: req.admin.id,
+    });
+    await db.ActivityLog.create({
+      actorType: 'admin', actorId: req.admin.id, action: 'election.incident.report',
+      module: 'election', targetId: String(incident.id), ipHash: hashIp(req.ip),
+    }).catch(() => {});
+    await alertSituationRoom(incident, `${constituency.name} (${electionLevelLabel(constituency.level)})`);
+    req.flash('success', 'Incident reported — the situation room has been alerted.');
+    res.redirect(unrestricted ? '/admin/election/incidents' : '/admin/election/upload');
+  } catch (err) { next(err); }
+});
+
+app.post('/admin/election/incidents/:id/status', requireAdmin, requirePermission('election.incidents'), async (req, res, next) => {
+  try {
+    const incident = await db.ElectionIncident.findByPk(req.params.id);
+    if (!incident) { req.flash('error', 'Incident not found.'); return res.redirect('/admin/election/incidents'); }
+    const action = String(req.body.action || '');
+    if (action === 'acknowledge') {
+      incident.status = 'acknowledged';
+      incident.acknowledgedBy = req.admin.id;
+    } else if (action === 'resolve') {
+      incident.status = 'resolved';
+      incident.resolvedBy = req.admin.id;
+      incident.resolvedAt = new Date();
+    } else if (action === 'reopen') {
+      incident.status = 'open';
+      incident.resolvedBy = null;
+      incident.resolvedAt = null;
+    } else {
+      req.flash('error', 'Unknown action.');
+      return res.redirect('/admin/election/incidents');
+    }
+    await incident.save();
+    req.flash('success', `Incident #${incident.id} is now ${incident.status}.`);
+    res.redirect('/admin/election/incidents');
+  } catch (err) { next(err); }
+});
 
 app.get('/admin/scorecard', requireAdmin, requirePermission('scorecard.view'), async (req, res, next) => {
   try {

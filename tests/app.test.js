@@ -812,6 +812,258 @@ test('only permitted admins can add, edit, publish and delete leadership officia
   }
 });
 
+test('election: constituency tree, agent upload, publishing and the public results tabs', async () => {
+  const stamp = Date.now();
+  const tag = `QA${stamp}`;
+  const ids = {};
+  const admin = new Session();
+  try {
+    /* ---------------------------------------------------------------- admin */
+    const loginPage = await admin.get('/admin/login');
+    const signIn = await admin.post('/admin/login', {
+      _csrf: extractCsrf(loginPage.html),
+      email: process.env.SUPER_ADMIN_EMAIL,
+      password: process.env.SUPER_ADMIN_PASSWORD,
+    });
+    assert.equal(signIn.status, 302, 'the administrator could not sign in');
+
+    const states = await query("SELECT id FROM constituencies WHERE level = 'state' ORDER BY id ASC LIMIT 1");
+    assert.ok(states.length, 'the root state must be seeded');
+    ids.state = states[0].id;
+
+    /* --------------------------------------------- create the whole chain */
+    const manager = await admin.get('/admin/election/constituencies?level=zone');
+    assert.equal(manager.status, 200, 'the constituency settings page does not render');
+    const token = extractCsrf(manager.html);
+
+    const createNode = async (level, parentId, name) => {
+      const res = await admin.post('/admin/election/constituencies', {
+        _csrf: token, level, parentId: parentId || '', name, code: '', sortOrder: '0',
+      });
+      assert.equal(res.status, 302, `creating a ${level} failed`);
+      const rows = await query('SELECT id FROM constituencies WHERE level = ? AND name = ?', [level, name]);
+      assert.equal(rows.length, 1, `the ${level} was not stored`);
+      return rows[0].id;
+    };
+
+    ids.zone = await createNode('zone', ids.state, `QA Zone ${tag}`);
+    ids.federal = await createNode('federal', ids.zone, `QA Federal ${tag}`);
+    ids.lga = await createNode('lga', ids.zone, `QA LGA ${tag}`);
+    ids.stateConstituency = await createNode('state_constituency', ids.lga, `QA State Constituency ${tag}`);
+    ids.ward = await createNode('ward', ids.stateConstituency, `QA Ward ${tag}`);
+    ids.pollingUnit = await createNode('polling_unit', ids.ward, `QA Polling Unit ${tag}`);
+
+    /* the dependent-dropdown API only offers the children of the selected parent */
+    const zones = await (await fetch(`${server.base}/api/election/children?parentId=${ids.state}`)).json();
+    assert.ok(zones.items.some((item) => item.id === ids.zone), 'the zone is missing from the state children');
+    const lgas = await (await fetch(`${server.base}/api/election/children?parentId=${ids.zone}`)).json();
+    assert.ok(lgas.items.some((item) => item.id === ids.lga && item.level === 'lga'), 'the LGA is missing from the zone children');
+    assert.ok(!lgas.items.some((item) => item.id === ids.federal && item.level === 'lga'), 'federal constituencies must not be offered as LGAs');
+
+    /* ------------------------------------------------------ upload a result */
+    const uploadForm = await admin.get('/admin/election/upload');
+    assert.equal(uploadForm.status, 200, 'the upload page does not render');
+    const upload = await admin.post('/admin/election/upload', {
+      _csrf: extractCsrf(uploadForm.html),
+      state: ids.state, zone: ids.zone, federal: ids.federal, lga: ids.lga,
+      state_constituency: ids.stateConstituency, ward: ids.ward, polling_unit: ids.pollingUnit,
+      registeredVoters: '120', accreditedVoters: '70', validVotes: '66', rejectedVotes: '2', totalVotesCast: '68',
+      party_APC: '45', party_PDP: '18', party_LP: '3',
+      comment: 'QA fixture result',
+    });
+    assert.equal(upload.status, 302, `the upload answered ${upload.status}`);
+
+    const stored = await query('SELECT * FROM election_results WHERE polling_unit_id = ?', [ids.pollingUnit]);
+    assert.equal(stored.length, 1, 'the result was not stored');
+    ids.result = stored[0].id;
+    assert.equal(stored[0].status, 'submitted', 'a new result must await verification');
+    assert.equal(Number(stored[0].is_published), 0, 'a new result must not be public');
+    assert.equal(stored[0].zone_id, ids.zone, 'the zone was not denormalised onto the result');
+    assert.equal(stored[0].lga_id, ids.lga, 'the LGA was not denormalised onto the result');
+    assert.equal(stored[0].ward_id, ids.ward, 'the ward was not denormalised onto the result');
+
+    /* unpublished results stay invisible to the public */
+    const beforePublish = await new Session().get(`/live?tab=results&polling_unit=${ids.pollingUnit}`);
+    assert.ok(!beforePublish.html.includes(`QA Polling Unit ${tag}`), 'an unpublished result leaked to the public page');
+
+    /* ---------------------------------------------------------- publish it */
+    const resultsPage = await admin.get('/admin/election/results');
+    assert.equal(resultsPage.status, 200, 'the results manager does not render');
+    assert.ok(resultsPage.html.includes(`QA Polling Unit ${tag}`), 'the uploaded result is missing from the admin list');
+    const publish = await admin.post(`/admin/election/results/${ids.result}/status`, {
+      _csrf: extractCsrf(resultsPage.html), action: 'publish',
+    });
+    assert.equal(publish.status, 302, 'publishing failed');
+    const publishedRow = await query('SELECT status, is_published FROM election_results WHERE id = ?', [ids.result]);
+    assert.equal(publishedRow[0].status, 'published');
+    assert.equal(Number(publishedRow[0].is_published), 1);
+
+    /* ------------------------------------------------ public live results */
+    const livePage = await new Session().get(`/live?tab=results&polling_unit=${ids.pollingUnit}`);
+    assert.equal(livePage.status, 200);
+    assert.ok(livePage.html.includes('live-tabs'), 'the Live Stream / Live Results / Past Results tabs are missing');
+    assert.ok(livePage.html.includes(`QA Polling Unit ${tag}`), 'the published result is missing from the public page');
+    assert.ok(livePage.html.includes('APC'), 'the leading party is not shown');
+    assert.ok(livePage.html.includes('conic-gradient'), 'the party pie chart is missing');
+
+    const feed = await (await fetch(`${server.base}/api/live/results?tab=results&polling_unit=${ids.pollingUnit}`)).json();
+    assert.equal(feed.reported, 1, 'the JSON feed does not report the unit');
+    assert.equal(feed.leader.party, 'APC', 'the JSON feed does not report the leading party');
+    assert.equal(feed.totals.registered, 120);
+    assert.equal(feed.totals.valid, 66);
+
+    /* --------------------------------------------- move it to Past Results */
+    const toPast = await admin.post(`/admin/election/results/${ids.result}/status`, {
+      _csrf: extractCsrf(resultsPage.html), action: 'final',
+    });
+    assert.equal(toPast.status, 302);
+    const liveAfter = await new Session().get(`/live?tab=results&polling_unit=${ids.pollingUnit}`);
+    assert.ok(!liveAfter.html.includes(`QA Polling Unit ${tag}`), 'a finalised result still shows on Live Results');
+    const pastPage = await new Session().get(`/live?tab=past&polling_unit=${ids.pollingUnit}`);
+    assert.ok(pastPage.html.includes(`QA Polling Unit ${tag}`), 'the finalised result is missing from Past Results');
+
+    /* ------------------------------------------------- file an incident */
+    const incidentForm = await admin.get('/admin/election/incidents/new');
+    const incident = await admin.post('/admin/election/incidents', {
+      _csrf: extractCsrf(incidentForm.html),
+      state: ids.state, zone: ids.zone, lga: ids.lga, state_constituency: ids.stateConstituency,
+      ward: ids.ward, polling_unit: ids.pollingUnit,
+      category: 'ballot_snatching', severity: 'high',
+      title: `QA incident ${tag}`, description: 'QA fixture incident for the situation room.',
+    });
+    assert.equal(incident.status, 302, `filing the incident answered ${incident.status}`);
+    const incidents = await query('SELECT * FROM election_incidents WHERE title = ?', [`QA incident ${tag}`]);
+    assert.equal(incidents.length, 1, 'the incident was not stored');
+    ids.incident = incidents[0].id;
+    assert.equal(incidents[0].status, 'open');
+    assert.equal(incidents[0].severity, 'high');
+
+    const room = await admin.get('/admin/election/incidents');
+    assert.ok(room.html.includes(`QA incident ${tag}`), 'the incident is missing from the situation room');
+    const ack = await admin.post(`/admin/election/incidents/${ids.incident}/status`, {
+      _csrf: extractCsrf(room.html), action: 'acknowledge',
+    });
+    assert.equal(ack.status, 302);
+    const acked = await query('SELECT status FROM election_incidents WHERE id = ?', [ids.incident]);
+    assert.equal(acked[0].status, 'acknowledged');
+
+    /* --------------------------------------------------- dashboard summary */
+    const summary = await (await fetch(`${server.base}/admin/api/election/summary`, {
+      headers: { cookie: admin.cookieHeader() },
+    })).json();
+    assert.ok(summary.puCount >= 1, 'the summary does not count polling units');
+    assert.ok(summary.resultsTotal >= 1, 'the summary does not count results');
+    assert.ok(summary.incidents.total >= 1, 'the summary does not count incidents');
+  } finally {
+    if (ids.incident) await query('DELETE FROM election_incidents WHERE id = ?', [ids.incident]);
+    if (ids.result) await query('DELETE FROM election_results WHERE id = ?', [ids.result]);
+    await query('DELETE FROM election_results WHERE polling_unit_id IN (SELECT id FROM constituencies WHERE name LIKE ?)', [`%${tag}%`]);
+    await query('DELETE FROM constituency_agents WHERE constituency_id IN (SELECT id FROM constituencies WHERE name LIKE ?)', [`%${tag}%`]);
+    for (const level of ['polling_unit', 'ward', 'state_constituency', 'lga', 'federal', 'zone']) {
+      await query('DELETE FROM constituencies WHERE level = ? AND name LIKE ?', [level, `%${tag}%`]);
+    }
+  }
+});
+
+test('election: an agent may only upload results inside their assigned jurisdiction', async () => {
+  const stamp = Date.now();
+  const tag = `AG${stamp}`;
+  const ids = {};
+  let agentEmail = null;
+  try {
+    const insertNode = async (level, parentId, name) => (await query(
+      'INSERT INTO constituencies (level, parent_id, name, sort_order, is_active, created_at, updated_at) VALUES (?,?,?,0,1,NOW(),NOW())',
+      [level, parentId, name]
+    )).insertId;
+
+    ids.state = (await query("SELECT id FROM constituencies WHERE level = 'state' ORDER BY id ASC LIMIT 1"))[0].id;
+    ids.zone = await insertNode('zone', ids.state, `QA Agent Zone ${tag}`);
+    ids.lga = await insertNode('lga', ids.zone, `QA Agent LGA ${tag}`);
+    ids.stateConstituency = await insertNode('state_constituency', ids.lga, `QA Agent Constituency ${tag}`);
+    ids.wardA = await insertNode('ward', ids.stateConstituency, `QA Agent Ward A ${tag}`);
+    ids.wardB = await insertNode('ward', ids.stateConstituency, `QA Agent Ward B ${tag}`);
+    ids.puA = await insertNode('polling_unit', ids.wardA, `QA Agent PU A ${tag}`);
+    ids.puB = await insertNode('polling_unit', ids.wardB, `QA Agent PU B ${tag}`);
+
+    /* the super admin creates the agent account (no role: only election.upload) */
+    const owner = new Session();
+    const ownerLogin = await owner.get('/admin/login');
+    await owner.post('/admin/login', {
+      _csrf: extractCsrf(ownerLogin.html),
+      email: process.env.SUPER_ADMIN_EMAIL,
+      password: process.env.SUPER_ADMIN_PASSWORD,
+    });
+    const adminsPage = await owner.get('/admin/administrators');
+    agentEmail = `qa-agent-${stamp}@yes-father.test`;
+    const created = await owner.post('/admin/administrators', {
+      _csrf: extractCsrf(adminsPage.html),
+      fullName: `QA Agent ${tag}`,
+      email: agentEmail,
+      password: 'QaAgent!2026',
+      roleIds: '',
+    });
+    assert.equal(created.status, 302, 'the agent account could not be created');
+    const agentRow = await query('SELECT id FROM administrators WHERE email = ?', [agentEmail]);
+    assert.equal(agentRow.length, 1, 'the agent account is missing');
+    ids.agent = agentRow[0].id;
+
+    /* direct permissions + jurisdiction assignment */
+    const perms = await query("SELECT id, `key` FROM permissions WHERE `key` IN ('election.view','election.upload')");
+    for (const perm of perms) {
+      await query('INSERT INTO administrator_permissions (administrator_id, permission_id, created_at, updated_at) VALUES (?,?,NOW(),NOW())', [ids.agent, perm.id]);
+    }
+    await query('INSERT INTO constituency_agents (constituency_id, administrator_id, created_at, updated_at) VALUES (?,?,NOW(),NOW())', [ids.wardA, ids.agent]);
+
+    /* sign in as the agent */
+    const agent = new Session();
+    const agentLogin = await agent.get('/admin/login');
+    const agentSignIn = await agent.post('/admin/login', {
+      _csrf: extractCsrf(agentLogin.html), email: agentEmail, password: 'QaAgent!2026',
+    });
+    assert.equal(agentSignIn.status, 302, 'the agent could not sign in');
+
+    const uploadPage = await agent.get('/admin/election/upload');
+    assert.equal(uploadPage.status, 200, 'the agent cannot open the upload page');
+    assert.ok(uploadPage.html.includes('assigned jurisdiction'), 'the agent is not told about the jurisdiction scope');
+
+    /* inside the ward → accepted */
+    const inside = await agent.post('/admin/election/upload', {
+      _csrf: extractCsrf(uploadPage.html),
+      state: ids.state, zone: ids.zone, lga: ids.lga, state_constituency: ids.stateConstituency,
+      ward: ids.wardA, polling_unit: ids.puA,
+      registeredVoters: '50', accreditedVoters: '30', validVotes: '28', rejectedVotes: '1', totalVotesCast: '29',
+      party_APC: '20', party_PDP: '8', comment: 'agent upload',
+    });
+    assert.equal(inside.status, 302, 'the agent upload did not redirect');
+    const insideRows = await query('SELECT id FROM election_results WHERE polling_unit_id = ?', [ids.puA]);
+    assert.equal(insideRows.length, 1, 'the agent could not upload inside their ward');
+    assert.equal(Number((await query('SELECT is_published FROM election_results WHERE id = ?', [insideRows[0].id]))[0].is_published), 0, 'an agent upload must not auto-publish');
+
+    /* outside the ward → refused */
+    const outside = await agent.post('/admin/election/upload', {
+      _csrf: extractCsrf(uploadPage.html),
+      state: ids.state, zone: ids.zone, lga: ids.lga, state_constituency: ids.stateConstituency,
+      ward: ids.wardB, polling_unit: ids.puB,
+      registeredVoters: '50', accreditedVoters: '30', validVotes: '28', rejectedVotes: '1', totalVotesCast: '29',
+      party_APC: '20', party_PDP: '8', comment: 'should be refused',
+    });
+    assert.equal(outside.status, 302);
+    const outsideRows = await query('SELECT id FROM election_results WHERE polling_unit_id = ?', [ids.puB]);
+    assert.equal(outsideRows.length, 0, 'the agent uploaded outside their jurisdiction');
+  } finally {
+    await query('DELETE FROM election_results WHERE polling_unit_id IN (SELECT id FROM constituencies WHERE name LIKE ?)', [`%${tag}%`]);
+    await query('DELETE FROM election_incidents WHERE constituency_id IN (SELECT id FROM constituencies WHERE name LIKE ?)', [`%${tag}%`]);
+    if (ids.agent) {
+      await query('DELETE FROM constituency_agents WHERE administrator_id = ?', [ids.agent]);
+      await query('DELETE FROM administrator_permissions WHERE administrator_id = ?', [ids.agent]);
+      await query('DELETE FROM administrators WHERE id = ?', [ids.agent]);
+    }
+    for (const level of ['polling_unit', 'ward', 'state_constituency', 'lga', 'zone']) {
+      await query('DELETE FROM constituencies WHERE level = ? AND name LIKE ?', [level, `%${tag}%`]);
+    }
+  }
+});
+
 test('the account page avatar uploads and removes a profile photo by clicking it', async () => {
   const stamp = Date.now();
   const email = `qa-avatar-${stamp}@yes-father.test`;
